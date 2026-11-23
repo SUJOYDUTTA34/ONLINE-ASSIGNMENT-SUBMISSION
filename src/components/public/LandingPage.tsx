@@ -29,6 +29,8 @@ import {
   LogIn,
   UserPlus,
   Share2,
+  Menu,
+  X,
 } from 'lucide-react';
 
 interface LandingPageProps {
@@ -39,6 +41,7 @@ interface LandingPageProps {
 export const LandingPage: React.FC<LandingPageProps> = ({ onOpenLogin, onOpenRegister }) => {
   const [howItWorksRole, setHowItWorksRole] = useState<'student' | 'faculty'>('student');
   const [liveTab, setLiveTab] = useState<'courses' | 'submissions' | 'feedback'>('courses');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const stats = storage.getSystemStats();
   const coursesList = storage.getCourses();
@@ -146,25 +149,25 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenLogin, onOpenReg
           </div>
 
           {/* Desktop Navigation Links */}
-          <div className="hidden md:flex items-center gap-6 lg:gap-8 text-sm font-medium text-slate-600 dark:text-slate-300">
-            <a href="#features" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors">
+          <div className="hidden lg:flex items-center gap-6 xl:gap-8 text-sm font-medium text-slate-600 dark:text-slate-300">
+            <a href="#features" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors whitespace-nowrap">
               Features
             </a>
-            <a href="#how-it-works" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors">
+            <a href="#how-it-works" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors whitespace-nowrap">
               How It Works
             </a>
-            <a href="#statistics" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors">
+            <a href="#statistics" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors whitespace-nowrap">
               Statistics
             </a>
-            <a href="#contact-authority" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors font-semibold text-blue-600 dark:text-blue-400">
+            <a href="#contact-authority" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors font-semibold text-blue-600 dark:text-blue-400 whitespace-nowrap">
               Contact Authority
             </a>
-            <a href="#about" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors">
+            <a href="#about" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors whitespace-nowrap">
               About
             </a>
           </div>
 
-          {/* Action Buttons - Fully Responsive on Mobile, Tablet, Laptop, PC with Dark/Light Toggle */}
+          {/* Action Buttons & Mobile Menu Toggle */}
           <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             <ThemeToggle
               id="landing-navbar-theme-toggle"
@@ -178,7 +181,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenLogin, onOpenReg
               size="compact"
               onClick={onOpenLogin}
               icon={<LogIn className="w-3.5 h-3.5" />}
-              className="px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs"
+              className="hidden sm:inline-flex px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs whitespace-nowrap"
             >
               Sign In
             </ShinyButton>
@@ -189,13 +192,97 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenLogin, onOpenReg
               size="compact"
               onClick={onOpenRegister}
               icon={<UserPlus className="w-3.5 h-3.5" />}
-              className="px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs"
+              className="hidden sm:inline-flex px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs whitespace-nowrap"
             >
               <span className="hidden sm:inline">Create Account</span>
               <span className="sm:hidden">Register</span>
             </ShinyButton>
+
+            {/* Mobile / Tablet Hamburger Toggle */}
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+              className="lg:hidden p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              aria-label="Toggle Navigation Menu"
+            >
+              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
           </div>
         </div>
+
+        {/* Mobile / Tablet Dropdown Menu */}
+        <AnimatePresence>
+          {mobileMenuOpen && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              className="lg:hidden bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 py-4 space-y-3 shadow-xl"
+            >
+              <a
+                href="#features"
+                onClick={() => setMobileMenuOpen(false)}
+                className="block text-sm font-medium text-slate-700 dark:text-slate-200 py-1.5 hover:text-blue-600"
+              >
+                Features
+              </a>
+              <a
+                href="#how-it-works"
+                onClick={() => setMobileMenuOpen(false)}
+                className="block text-sm font-medium text-slate-700 dark:text-slate-200 py-1.5 hover:text-blue-600"
+              >
+                How It Works
+              </a>
+              <a
+                href="#statistics"
+                onClick={() => setMobileMenuOpen(false)}
+                className="block text-sm font-medium text-slate-700 dark:text-slate-200 py-1.5 hover:text-blue-600"
+              >
+                Statistics
+              </a>
+              <a
+                href="#contact-authority"
+                onClick={() => setMobileMenuOpen(false)}
+                className="block text-sm font-semibold text-blue-600 dark:text-blue-400 py-1.5"
+              >
+                Contact Authority
+              </a>
+              <a
+                href="#about"
+                onClick={() => setMobileMenuOpen(false)}
+                className="block text-sm font-medium text-slate-700 dark:text-slate-200 py-1.5 hover:text-blue-600"
+              >
+                About
+              </a>
+
+              {/* Mobile Auth Action Buttons */}
+              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-col gap-2 sm:hidden">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenLogin();
+                  }}
+                  className="w-full py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center justify-center gap-2"
+                >
+                  <LogIn className="w-4 h-4" />
+                  Sign In
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenRegister();
+                  }}
+                  className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white flex items-center justify-center gap-2 shadow-sm"
+                >
+                  <UserPlus className="w-4 h-4" />
+                  Create Account
+                </button>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </nav>
 
       {/* Hero Section with Interactive SonarGrid */}
