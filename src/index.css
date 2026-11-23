@@ -2,6 +2,12 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+html, body {
+  overflow-x: hidden;
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
 @keyframes shimmer {
   0% {
     transform: translateX(-100%);
@@ -29,6 +35,28 @@
 
 .animate-indeterminate {
   animation: indeterminate 1.8s infinite ease-in-out;
+}
+
+@keyframes pulse-fade {
+  0% {
+    opacity: 0.6;
+    transform: scale(0.98);
+    box-shadow: 0 0 0 0 rgba(59, 130, 246, 0.4);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.02);
+    box-shadow: 0 0 20px 4px rgba(59, 130, 246, 0.3);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+    box-shadow: 0 0 0 0 rgba(59, 130, 246, 0);
+  }
+}
+
+.animate-pulse-fade {
+  animation: pulse-fade 0.8s ease-in-out;
 }
 
 /* Compact Table Mode */

@@ -1,0 +1,25 @@
+{
+  "id": "/",
+  "name": "Scholaris Academic Portal",
+  "short_name": "Scholaris",
+  "description": "Secure academic portal for assignments, student submissions, and grading.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#070b14",
+  "theme_color": "#2563eb",
+  "icons": [
+    {
+      "src": "/favicon.jpg",
+      "sizes": "192x192",
+      "type": "image/jpeg",
+      "purpose": "any"
+    },
+    {
+      "src": "/favicon.jpg",
+      "sizes": "512x512",
+      "type": "image/jpeg",
+      "purpose": "any maskable"
+    }
+  ]
+}
