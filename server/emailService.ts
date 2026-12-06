@@ -4,13 +4,18 @@ import nodemailer from "nodemailer";
 const SITE_NAME = process.env.SITE_NAME || "Scholaris — Online Assignment Portal";
 const SITE_URL =
   process.env.SITE_URL || "https://online-assignment-submission.sujoydutta830.workers.dev";
+const CLOUD_RENDER_API_BASE = (
+  process.env.CLOUD_EMAIL_RELAY_URL ||
+  process.env.VITE_API_BASE_URL ||
+  "https://online-assignment-submission-n17w.onrender.com"
+).replace(/\/+$/, "");
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function resolveSmtpHost(): string {
   if (process.env.SMTP_HOST?.trim()) return process.env.SMTP_HOST.trim();
-  const user = (process.env.SMTP_USER || "").trim().toLowerCase();
-  if (user.endsWith("@gmail.com") || user.endsWith("@googlemail.com")) {
+  const user = (process.env.SMTP_USER || process.env.GMAIL_USER || "").trim().toLowerCase();
+  if (process.env.GMAIL_USER?.trim() || user.endsWith("@gmail.com") || user.endsWith("@googlemail.com")) {
     return "smtp.gmail.com";
   }
   return "";
@@ -18,8 +23,8 @@ function resolveSmtpHost(): string {
 
 function hasSmtpConfig(): boolean {
   const host = resolveSmtpHost();
-  const user = (process.env.SMTP_USER || "").trim();
-  const pass = (process.env.SMTP_PASS || "").replace(/\s+/g, "");
+  const user = (process.env.SMTP_USER || process.env.GMAIL_USER || "").trim();
+  const pass = (process.env.SMTP_PASS || process.env.GMAIL_APP_PASSWORD || "").replace(/\s+/g, "");
   return Boolean(host && user && pass);
 }
 
@@ -41,7 +46,9 @@ export function getEmailProviderName(): string {
 function getSenderEmail(): string {
   return (
     process.env.EMAIL_FROM ||
+    process.env.SMTP_FROM ||
     process.env.SMTP_USER ||
+    process.env.GMAIL_USER ||
     process.env.EMAIL_REPLY_TO ||
     "noreply@online-assignment-portal.local"
   ).trim();
@@ -52,22 +59,25 @@ function getReplyToEmail(): string {
     process.env.EMAIL_REPLY_TO ||
     process.env.EMAIL_FROM ||
     process.env.SMTP_USER ||
+    process.env.GMAIL_USER ||
     ""
   ).trim();
 }
 
 function createTransporter() {
+  const host = resolveSmtpHost();
+  const user = (process.env.SMTP_USER || process.env.GMAIL_USER || "").trim();
+  const pass = (process.env.SMTP_PASS || process.env.GMAIL_APP_PASSWORD || "").replace(/\s+/g, "");
   const port = Number(process.env.SMTP_PORT) || 587;
-  const pass = (process.env.SMTP_PASS || "").replace(/\s+/g, "");
   return nodemailer.createTransport({
-    host: resolveSmtpHost(),
+    host,
     port,
     secure: port === 465,
     connectionTimeout: 8000,
     greetingTimeout: 8000,
     socketTimeout: 10000,
     auth: {
-      user: (process.env.SMTP_USER || "").trim(),
+      user,
       pass,
     },
   });
@@ -92,6 +102,7 @@ export async function sendHtmlEmail(options: {
   subject: string;
   text: string;
   html: string;
+  skipCloudRelay?: boolean;
 }): Promise<{ sent: boolean; provider?: string; error?: string }> {
   const recipient = (options.to || "").trim();
   if (!recipient || !EMAIL_REGEX.test(recipient)) {
@@ -104,7 +115,7 @@ export async function sendHtmlEmail(options: {
 
   const errors: string[] = [];
 
-  // 1. Brevo HTTP API (Port 443 — works on Render Free Tier without domain verification)
+  // 1. Brevo HTTP API (Port 443 — works on Render Free Tier & Cloud Run)
   if (process.env.BREVO_API_KEY?.trim()) {
     try {
       const senderEmail = getSenderEmail();
@@ -189,14 +200,13 @@ export async function sendHtmlEmail(options: {
     }
   }
 
-  // 3. Standard SMTP fallback (works locally or on paid Render plans)
+  // 3. Standard SMTP / Gmail App Password fallback
   if (hasSmtpConfig()) {
     try {
       const transporter = createTransporter();
+      const smtpUser = (process.env.SMTP_USER || process.env.GMAIL_USER || "").trim();
       await transporter.sendMail({
-        from:
-          process.env.SMTP_FROM ||
-          `"${SITE_NAME}" <${(process.env.SMTP_USER || "").trim()}>`,
+        from: process.env.SMTP_FROM || `"${SITE_NAME}" <${smtpUser}>`,
         ...(getReplyToEmail() ? { replyTo: getReplyToEmail() } : {}),
         to: recipient,
         subject: options.subject,
@@ -211,18 +221,52 @@ export async function sendHtmlEmail(options: {
     }
   }
 
-  if (errors.length > 0) {
-    return {
-      sent: false,
-      provider: getEmailProviderName(),
-      error: errors.join(" | "),
-    };
+  // 4. Automatic Cloud Relay Fallback (when local env has no email provider configured and not running on Render itself)
+  if (
+    !options.skipCloudRelay &&
+    !process.env.RENDER &&
+    CLOUD_RENDER_API_BASE &&
+    !CLOUD_RENDER_API_BASE.includes("localhost")
+  ) {
+    try {
+      const res = await fetchWithTimeout(
+        `${CLOUD_RENDER_API_BASE}/api/send-email`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            to: recipient,
+            subject: options.subject,
+            text: options.text,
+            html: options.html,
+          }),
+        },
+        7000
+      );
+
+      if (res.ok) {
+        const relayJson: any = await res.json().catch(() => ({}));
+        return {
+          sent: true,
+          provider: relayJson?.provider ? `cloud_relay:${relayJson.provider}` : "cloud_relay",
+        };
+      }
+      const relayErr: any = await res.json().catch(() => ({}));
+      if (relayErr?.error) {
+        errors.push(`Cloud Relay: ${relayErr.error}`);
+      }
+    } catch {
+      // Cloud relay unreachable or timed out
+    }
   }
 
   return {
     sent: false,
-    provider: "none",
-    error: "No email provider configured (set BREVO_API_KEY, EMAIL_WEBHOOK_URL, or SMTP_*).",
+    provider: getEmailProviderName(),
+    error:
+      errors.length > 0
+        ? errors.join(" | ")
+        : "No email provider configured (set BREVO_API_KEY, EMAIL_WEBHOOK_URL, or SMTP_HOST/SMTP_USER/SMTP_PASS).",
   };
 }
 

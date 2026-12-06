@@ -8,6 +8,9 @@ const DB_NAME = process.env.DB_NAME || "online_assignment_submission";
 const DB_SSL = process.env.DB_SSL === "true" || DB_PORT === 4000 || DB_HOST.includes("tidbcloud.com");
 
 let pool: mysql.Pool | null = null;
+let cachedMysqlAvailable: boolean | null = null;
+let lastProbeTimestamp = 0;
+const PROBE_COOLDOWN_MS = 30_000;
 
 /**
  * Returns a lazy-initialized MySQL connection pool.
@@ -23,6 +26,7 @@ export function getDbPool(): mysql.Pool {
       waitForConnections: true,
       connectionLimit: 10,
       queueLimit: 0,
+      connectTimeout: 2500,
       charset: "utf8mb4",
       ...(DB_SSL
         ? {
@@ -40,18 +44,49 @@ export function getDbPool(): mysql.Pool {
 /**
  * Verifies connectivity to the configured MySQL database.
  */
-export async function testDbConnection(): Promise<{ connected: boolean; database: string; error?: string }> {
+export async function testDbConnection(): Promise<{
+  connected: boolean;
+  database: string;
+  mode: "mysql" | "local-store";
+  error?: string;
+}> {
   try {
     const db = getDbPool();
     await db.query("SELECT 1");
-    return { connected: true, database: DB_NAME };
+    cachedMysqlAvailable = true;
+    lastProbeTimestamp = Date.now();
+    return { connected: true, database: DB_NAME, mode: "mysql" };
   } catch (err: any) {
+    cachedMysqlAvailable = false;
+    lastProbeTimestamp = Date.now();
     return {
       connected: false,
       database: DB_NAME,
+      mode: "local-store",
       error: err?.message || "Unable to connect to MySQL",
     };
   }
+}
+
+/**
+ * Fast cached check of whether live MySQL is reachable.
+ * Avoids repeated ECONNREFUSED socket attempts when running with the local JSON store.
+ */
+export async function isMysqlAvailable(): Promise<boolean> {
+  const now = Date.now();
+  if (cachedMysqlAvailable !== null && now - lastProbeTimestamp < PROBE_COOLDOWN_MS) {
+    return cachedMysqlAvailable;
+  }
+  const status = await testDbConnection();
+  return status.connected;
+}
+
+/**
+ * Marks MySQL as unavailable if a runtime query encounters a connection error.
+ */
+export function markMysqlUnavailable(): void {
+  cachedMysqlAvailable = false;
+  lastProbeTimestamp = Date.now();
 }
 
 /**

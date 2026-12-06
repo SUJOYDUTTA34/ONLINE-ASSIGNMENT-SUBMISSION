@@ -22,6 +22,17 @@ import {
   removeSessionToken,
 } from '../lib/security';
 
+export interface ResetPasswordRequestResult {
+  success: boolean;
+  message?: string;
+  emailSent?: boolean;
+  provider?: string;
+  deliveredTo?: string[];
+  recipientEmail?: string;
+  code?: string;
+  emailError?: string;
+}
+
 interface AuthContextType {
   user: User | null;
   isAuthenticated: boolean;
@@ -32,7 +43,7 @@ interface AuthContextType {
   logout: () => void;
   switchDemoUser: (role: UserRole) => void;
   updateProfile: (updatedData: Partial<User>) => Promise<boolean>;
-  resetPasswordRequest: (email: string) => Promise<{ success: boolean; message?: string; deliveredTo?: string; code?: string }>;
+  resetPasswordRequest: (email: string) => Promise<ResetPasswordRequestResult>;
   verifyResetCode: (email: string, code: string) => Promise<{ valid: boolean; message?: string }>;
   confirmResetPassword: (email: string, code: string, newPassword: string) => Promise<{ success: boolean; message?: string }>;
   deleteAccount: () => Promise<{ success: boolean; message?: string }>;
@@ -375,15 +386,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   /**
    * Server-verified Password Reset Request:
-   * - Resolves user from MySQL (or synced local fallback)
+   * - Resolves user from MySQL / server localStore (or synced local fallback)
    * - Generates 6-digit OTP on the backend and confirms real email delivery
    * - Never advances or hides delivery failures
    */
-  const resetPasswordRequest = async (email: string) => {
+  const resetPasswordRequest = async (email: string): Promise<ResetPasswordRequestResult> => {
     const cleanEmail = email.trim();
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       return {
         success: false,
+        emailSent: false,
         message: 'Please enter a valid registered email address.',
       };
     }
@@ -411,14 +423,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!serverRes.success || !serverRes.emailSent) {
       return {
         success: false,
+        emailSent: false,
         code: serverRes.code,
+        emailError: serverRes.error,
         message:
           serverRes.error ||
           'Unable to send the 6-digit verification code to your email right now.',
       };
     }
 
-    const deliveredTo = serverRes.deliveredTo || cleanEmail;
+    const deliveredAddress = serverRes.deliveredTo || cleanEmail;
     if (target) {
       storage.addAuditLog({
         userId: target.id,
@@ -427,15 +441,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         action: 'PASSWORD_RESET_REQUESTED',
         entityType: 'Auth',
         entityId: target.id,
-        details: `6-digit recovery OTP dispatched to ${deliveredTo} (Expires in 15 minutes)`,
+        details: `6-digit recovery OTP dispatched to ${deliveredAddress} (Expires in 15 minutes)`,
         ipAddress: '127.0.0.1',
       });
     }
 
     return {
       success: true,
-      deliveredTo,
-      message: `A 6-digit verification code has been sent to ${deliveredTo}. Please check your inbox and spam folder.`,
+      emailSent: true,
+      deliveredTo: [deliveredAddress],
+      recipientEmail: deliveredAddress,
+      message: `A 6-digit verification code has been sent to ${deliveredAddress}. Please check your inbox and spam folder.`,
     };
   };
 
@@ -443,9 +459,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
    * Verifies the 6-digit recovery code against the server before allowing password entry.
    */
   const verifyResetCode = async (email: string, code: string) => {
+    const cleanEmail = email.trim();
+    const cleanCode = code.trim();
+    if (!/^\d{6}$/.test(cleanCode)) {
+      return { valid: false, message: 'Please enter the 6-digit verification code.' };
+    }
+
     const res = await verifyForgotPasswordCode({
-      email: email.trim(),
-      code: code.trim(),
+      email: cleanEmail,
+      code: cleanCode,
     });
     if (!res.valid) {
       return {

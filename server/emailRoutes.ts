@@ -1,5 +1,6 @@
 import express from "express";
-import { getDbPool } from "./db";
+import { getDbPool, isMysqlAvailable, markMysqlUnavailable } from "./db";
+import { getLocalStore } from "./localStore";
 import {
   sendHtmlEmail,
   getRequestTelemetry,
@@ -149,19 +150,33 @@ export function createEmailRouter(): express.Router {
       } = req.body || {};
 
       const telemetry = await getRequestTelemetry(req, timezone);
-      const db = getDbPool();
 
       let targetStudentEmail = studentEmail;
       let targetStudentName = studentName || "Student";
 
       if (!targetStudentEmail && studentId) {
-        const [rows]: any = await db.query(
-          "SELECT name, email FROM users WHERE id = ? LIMIT 1",
-          [studentId]
-        );
-        if (rows.length > 0) {
-          targetStudentEmail = rows[0].email;
-          targetStudentName = rows[0].name || targetStudentName;
+        if (await isMysqlAvailable()) {
+          try {
+            const db = getDbPool();
+            const [rows]: any = await db.query(
+              "SELECT name, email FROM users WHERE id = ? LIMIT 1",
+              [studentId]
+            );
+            if (rows.length > 0) {
+              targetStudentEmail = rows[0].email;
+              targetStudentName = rows[0].name || targetStudentName;
+            }
+          } catch {
+            markMysqlUnavailable();
+          }
+        }
+        if (!targetStudentEmail) {
+          const store = getLocalStore();
+          const u = store.users.find((user) => user.id === studentId);
+          if (u) {
+            targetStudentEmail = u.email;
+            targetStudentName = u.name || targetStudentName;
+          }
         }
       }
 
@@ -185,7 +200,6 @@ export function createEmailRouter(): express.Router {
 
       const studentRes = await sendHtmlEmail({ to: targetStudentEmail, ...studentPayload });
 
-      // Confirmation copy to Faculty if email available
       let facultySent = false;
       if (facultyEmail && facultyEmail.toLowerCase() !== targetStudentEmail.toLowerCase()) {
         const facPayload = buildApprovedMarksPublishedEmail({
@@ -214,20 +228,43 @@ export function createEmailRouter(): express.Router {
   // 6. New Course Assigned to Teacher / Faculty
   router.post("/course-assigned", async (req, res) => {
     try {
-      const { facultyId, facultyEmail, facultyName, courseCode, courseName, departmentName, semester, credits, assignedBy } =
-        req.body || {};
-      const db = getDbPool();
+      const {
+        facultyId,
+        facultyEmail,
+        facultyName,
+        courseCode,
+        courseName,
+        departmentName,
+        semester,
+        credits,
+        assignedBy,
+      } = req.body || {};
 
       let targetEmail = facultyEmail;
       let targetName = facultyName || "Faculty Member";
       if (!targetEmail && facultyId) {
-        const [rows]: any = await db.query(
-          "SELECT name, email FROM users WHERE id = ? LIMIT 1",
-          [facultyId]
-        );
-        if (rows.length > 0) {
-          targetEmail = rows[0].email;
-          targetName = rows[0].name || targetName;
+        if (await isMysqlAvailable()) {
+          try {
+            const db = getDbPool();
+            const [rows]: any = await db.query(
+              "SELECT name, email FROM users WHERE id = ? LIMIT 1",
+              [facultyId]
+            );
+            if (rows.length > 0) {
+              targetEmail = rows[0].email;
+              targetName = rows[0].name || targetName;
+            }
+          } catch {
+            markMysqlUnavailable();
+          }
+        }
+        if (!targetEmail) {
+          const store = getLocalStore();
+          const u = store.users.find((user) => user.id === facultyId);
+          if (u) {
+            targetEmail = u.email;
+            targetName = u.name || targetName;
+          }
         }
       }
 
@@ -274,10 +311,8 @@ export function createEmailRouter(): express.Router {
         return res.status(400).json({ success: false, error: "title and courseCode required" });
       }
 
-      const db = getDbPool();
       const recipientsMap = new Map<string, { email: string; name: string; role: string }>();
 
-      // Seed any explicitly supplied recipients first
       if (Array.isArray(extraRecipients)) {
         for (const r of extraRecipients) {
           if (r?.email) {
@@ -290,53 +325,46 @@ export function createEmailRouter(): express.Router {
         }
       }
 
-      // Query MySQL for all Course Faculty (instructors or department faculty) & Enrolled/Active Students
-      let enrolledCount = 0;
-      try {
+      const populateFromLocalStore = () => {
+        const store = getLocalStore();
+        let enrolledCount = 0;
         if (courseId) {
-          const [ciRows]: any = await db.query(
-            `SELECT u.name, u.email, u.role
-             FROM course_instructors ci
-             JOIN users u ON ci.faculty_id = u.id
-             WHERE ci.course_id = ?`,
-            [courseId]
-          );
-          for (const row of ciRows) {
-            if (row.email) {
-              recipientsMap.set(row.email.toLowerCase(), {
-                email: row.email,
-                name: row.name,
-                role: row.role || "faculty",
-              });
+          const course = store.courses.find((c) => c.id === courseId);
+          if (course) {
+            const fIds: string[] = Array.isArray(course.facultyIds)
+              ? course.facultyIds
+              : course.facultyId
+              ? [course.facultyId]
+              : [];
+            for (const fid of fIds) {
+              const fac = store.users.find((u) => u.id === fid);
+              if (fac?.email) {
+                recipientsMap.set(fac.email.toLowerCase(), {
+                  email: fac.email,
+                  name: fac.name,
+                  role: fac.role || "faculty",
+                });
+              }
             }
-          }
-
-          const [ceRows]: any = await db.query(
-            `SELECT u.name, u.email, u.role
-             FROM course_enrollments ce
-             JOIN users u ON ce.student_id = u.id
-             WHERE ce.course_id = ?`,
-            [courseId]
-          );
-          enrolledCount = ceRows.length;
-          for (const row of ceRows) {
-            if (row.email) {
-              recipientsMap.set(row.email.toLowerCase(), {
-                email: row.email,
-                name: row.name,
-                role: row.role || "student",
-              });
+            const sIds: string[] = Array.isArray(course.enrolledStudentIds) ? course.enrolledStudentIds : [];
+            enrolledCount = sIds.length;
+            for (const sid of sIds) {
+              const stu = store.users.find((u) => u.id === sid);
+              if (stu?.email) {
+                recipientsMap.set(stu.email.toLowerCase(), {
+                  email: stu.email,
+                  name: stu.name,
+                  role: stu.role || "student",
+                });
+              }
             }
           }
         }
 
-        // Also include all active Course Faculty (focal instructors) & Students if Admin announced a new course or course has no explicit enrollments yet
-        const [allUsers]: any = await db.query(
-          "SELECT name, email, role, department_id FROM users WHERE status = 'active' AND role IN ('faculty', 'student')"
-        );
-        for (const u of allUsers) {
-          if (!u.email) continue;
-          const sameDept = !departmentId || u.department_id === departmentId;
+        for (const u of store.users) {
+          if (!u.email || u.status !== "active") continue;
+          if (u.role !== "faculty" && u.role !== "student") continue;
+          const sameDept = !departmentId || u.departmentId === departmentId;
           const shouldIncludeStudent =
             u.role === "student" &&
             ((announcementType === "new_course" && sameDept) || (enrolledCount === 0 && sameDept) || !courseId);
@@ -351,8 +379,75 @@ export function createEmailRouter(): express.Router {
             }
           }
         }
-      } catch (dbErr: any) {
-        console.warn("[EmailAnnounce] DB recipient lookup fallback:", dbErr?.message);
+      };
+
+      if (!(await isMysqlAvailable())) {
+        populateFromLocalStore();
+      } else {
+        try {
+          const db = getDbPool();
+          let enrolledCount = 0;
+          if (courseId) {
+            const [ciRows]: any = await db.query(
+              `SELECT u.name, u.email, u.role
+               FROM course_instructors ci
+               JOIN users u ON ci.faculty_id = u.id
+               WHERE ci.course_id = ?`,
+              [courseId]
+            );
+            for (const row of ciRows) {
+              if (row.email) {
+                recipientsMap.set(row.email.toLowerCase(), {
+                  email: row.email,
+                  name: row.name,
+                  role: row.role || "faculty",
+                });
+              }
+            }
+
+            const [ceRows]: any = await db.query(
+              `SELECT u.name, u.email, u.role
+               FROM course_enrollments ce
+               JOIN users u ON ce.student_id = u.id
+               WHERE ce.course_id = ?`,
+              [courseId]
+            );
+            enrolledCount = ceRows.length;
+            for (const row of ceRows) {
+              if (row.email) {
+                recipientsMap.set(row.email.toLowerCase(), {
+                  email: row.email,
+                  name: row.name,
+                  role: row.role || "student",
+                });
+              }
+            }
+          }
+
+          const [allUsers]: any = await db.query(
+            "SELECT name, email, role, department_id FROM users WHERE status = 'active' AND role IN ('faculty', 'student')"
+          );
+          for (const u of allUsers) {
+            if (!u.email) continue;
+            const sameDept = !departmentId || u.department_id === departmentId;
+            const shouldIncludeStudent =
+              u.role === "student" &&
+              ((announcementType === "new_course" && sameDept) || (enrolledCount === 0 && sameDept) || !courseId);
+            if (u.role === "faculty" || shouldIncludeStudent) {
+              const key = u.email.toLowerCase();
+              if (!recipientsMap.has(key)) {
+                recipientsMap.set(key, {
+                  email: u.email,
+                  name: u.name,
+                  role: u.role,
+                });
+              }
+            }
+          }
+        } catch {
+          markMysqlUnavailable();
+          populateFromLocalStore();
+        }
       }
 
       let sentCount = 0;

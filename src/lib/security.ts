@@ -363,8 +363,8 @@ export function generatePasswordResetToken(
 ): { success: boolean; token?: string; expiresAt?: number; code?: string; error?: string } {
   const normEmail = email.toLowerCase().trim();
 
-  // Rate limit: Max 3 password reset requests per 15 minutes per email
-  const rateLimit = checkRateLimit(`pwd_reset_${normEmail}`, 3, 15 * 60 * 1000, 15 * 60 * 1000);
+  // Rate limit: Max 6 password reset requests per 15 minutes per email
+  const rateLimit = checkRateLimit(`pwd_reset_${normEmail}`, 6, 15 * 60 * 1000, 5 * 60 * 1000);
   if (!rateLimit.allowed) {
     return {
       success: false,
@@ -399,6 +399,52 @@ export function generatePasswordResetToken(
   saveResetTokens(existing);
 
   return { success: true, token, expiresAt, code: displayCode };
+}
+
+/**
+ * Pre-verifies the 6-digit password reset token on Step 2 without consuming it yet.
+ */
+export function verifyResetTokenOnly(
+  email: string,
+  enteredCode: string
+): { valid: boolean; userId?: string; error?: string } {
+  const normEmail = email.toLowerCase().trim();
+  const cleanCode = enteredCode.trim();
+
+  const tokens = getResetTokens();
+  const recordIndex = tokens.findIndex((t) => t.email === normEmail);
+
+  if (recordIndex === -1) {
+    return { valid: false, error: 'No active password recovery request found for this email.' };
+  }
+
+  const record = tokens[recordIndex];
+
+  if (record.used) {
+    return { valid: false, error: 'This recovery code has already been used. Please request a new one.' };
+  }
+
+  if (Date.now() > record.expiresAt) {
+    return { valid: false, error: 'Verification code has expired. Reset codes are valid for 15 minutes only.' };
+  }
+
+  if (record.attempts >= 3) {
+    record.used = true;
+    saveResetTokens(tokens);
+    return { valid: false, error: 'Too many incorrect attempts. This recovery token has been invalidated.' };
+  }
+
+  if (record.token !== cleanCode) {
+    record.attempts += 1;
+    saveResetTokens(tokens);
+    const remaining = Math.max(0, 3 - record.attempts);
+    return {
+      valid: false,
+      error: `Invalid verification code. (${remaining} attempt${remaining === 1 ? '' : 's'} remaining)`,
+    };
+  }
+
+  return { valid: true, userId: record.userId };
 }
 
 /**

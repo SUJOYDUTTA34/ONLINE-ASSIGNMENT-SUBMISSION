@@ -48,7 +48,7 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
   const [loading, setLoading] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
 
-  // Reset modal state cleanly whenever opened/closed and check backend email status
+  // Reset modal state cleanly whenever opened and check backend email status
   useEffect(() => {
     if (!isOpen) return;
     setStep(1);
@@ -68,7 +68,7 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
     let active = true;
     fetchEmailStatus().then((status) => {
       if (!active) return;
-      if (status && !status.configured) {
+      if (status && !status.configured && status.provider === 'none') {
         setEmailConfigWarning(
           'Email service is not configured on the backend server (missing BREVO_API_KEY, EMAIL_WEBHOOK_URL, or SMTP_* in .env). Verification codes cannot be sent until configured.'
         );
@@ -102,7 +102,8 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
     setLoading(false);
 
     if (res.success) {
-      setDeliveredTo(res.deliveredTo || trimmedEmail);
+      const targetAddress = res.recipientEmail || res.deliveredTo?.[0] || trimmedEmail;
+      setDeliveredTo(targetAddress);
       setCode('');
       setResendCooldown(30);
       setStep(2);
@@ -120,10 +121,11 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
     setLoading(false);
 
     if (res.success) {
-      setDeliveredTo(res.deliveredTo || email.trim());
+      const targetAddress = res.recipientEmail || res.deliveredTo?.[0] || email.trim();
+      setDeliveredTo(targetAddress);
       setCode('');
       setResendCooldown(30);
-      setInfoMessage(`A fresh 6-digit code was sent to ${res.deliveredTo || email.trim()}.`);
+      setInfoMessage(`A fresh 6-digit code was sent to ${targetAddress}.`);
     } else {
       setError(res.message || 'Failed to resend verification code.');
     }
@@ -204,7 +206,11 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
               </div>
               <div className="flex items-center gap-1.5">
                 <ThemeToggle id="forgot-password-theme-toggle" variant="button" className="h-7 w-7 !p-1 rounded-lg" />
-                <button onClick={onClose} className="text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer p-1">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer p-1"
+                >
                   <X className="w-4 h-4" />
                 </button>
               </div>
@@ -232,7 +238,7 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
               </motion.div>
             )}
 
-            {infoMessage && (
+            {infoMessage && !error && (
               <motion.div
                 initial={{ opacity: 0, y: -6 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -255,14 +261,14 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
                   className="space-y-4"
                 >
                   <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                    Enter your registered student or faculty email address. A 6-digit verification code will be sent to your inbox.
+                    Enter your registered student, faculty, or administrator email address. A 6-digit verification code will be sent directly to your inbox.
                   </p>
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                       Registered Email Address (Gmail or College Email)
                     </label>
                     <div className="relative">
-                      <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                      <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                       <input
                         type="email"
                         value={email}
@@ -301,7 +307,7 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
                       A 6-digit verification code was sent to <span className="font-semibold">{deliveredTo || email}</span>.
                     </p>
                     <p className="text-[11px] text-blue-700 dark:text-blue-300">
-                      Valid for <span className="font-semibold">15 minutes</span> (max 3 attempts). Check your inbox and Spam/Junk folder.
+                      Valid for <span className="font-semibold">15 minutes</span> (up to 3 verification attempts). Please check your inbox and Spam/Junk folder.
                     </p>
                   </div>
                   <div>
@@ -315,7 +321,7 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
                       onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                       placeholder="000000"
                       maxLength={6}
-                      className="w-full px-3 py-2 text-center tracking-widest text-base font-mono font-bold rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                      className="w-full px-3 py-2 text-center tracking-widest text-base font-mono tabular-nums font-bold rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
                       required
                     />
                   </div>
@@ -335,19 +341,19 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
                         setInfoMessage(null);
                         setStep(1);
                       }}
-                      className="inline-flex items-center gap-1 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 cursor-pointer"
+                      className="inline-flex items-center gap-1 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 cursor-pointer whitespace-nowrap shrink-0"
                     >
                       <ArrowLeft className="w-3.5 h-3.5" />
-                      Change Email
+                      <span>Change Email</span>
                     </button>
                     <button
                       type="button"
                       onClick={handleResendCode}
                       disabled={resendCooldown > 0 || loading}
-                      className="inline-flex items-center gap-1 font-semibold text-blue-600 dark:text-blue-400 hover:underline disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                      className="inline-flex items-center gap-1 font-semibold text-blue-600 dark:text-blue-400 hover:underline disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap shrink-0"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
-                      {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend Code'}
+                      <span>{resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend Code'}</span>
                     </button>
                   </div>
                 </motion.form>

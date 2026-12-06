@@ -66,6 +66,7 @@ async function startServer() {
       subject: subject || "Portal Notification",
       text: text || "",
       html: html || `<p>${text || ""}</p>`,
+      skipCloudRelay: true,
     });
 
     if (!result.sent) {
@@ -440,9 +441,9 @@ async function startServer() {
     console.log(`Server running on http://localhost:${PORT}`);
     const dbStatus = await testDbConnection();
     if (dbStatus.connected) {
-      console.log(`[MySQL] Connected to database "${dbStatus.database}"`);
+      console.log(`[Database] Connected to MySQL database "${dbStatus.database}"`);
     } else {
-      console.warn(`[MySQL] Not connected (${dbStatus.error}). Check DB_HOST/DB_USER/DB_PASSWORD/DB_NAME in .env`);
+      console.log(`[Database] Using persistent server-side JSON store (mode: ${dbStatus.mode})`);
     }
     if (isEmailConfigured()) {
       console.log(`[Email] Provider configured: ${getEmailProviderName()}`);
