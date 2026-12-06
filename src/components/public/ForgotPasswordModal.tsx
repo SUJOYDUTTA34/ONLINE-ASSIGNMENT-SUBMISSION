@@ -1,10 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { PasswordStrength } from '@/components/ui/password-strength';
 import { ShinyButton } from '@/components/ui/shiny-button';
 import { useAuth } from '../../context/AuthContext';
 import { fetchEmailStatus } from '../../services/dbSync';
 import { ThemeToggle } from '../common/ThemeToggle';
+import { HumanVerificationBox, HumanProofValue } from '../common/HumanVerificationBox';
 import {
   X,
   Mail,
@@ -16,6 +17,7 @@ import {
   RefreshCw,
   Eye,
   EyeOff,
+  Loader2,
 } from 'lucide-react';
 
 interface ForgotPasswordModalProps {
@@ -47,10 +49,32 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
   const [emailConfigWarning, setEmailConfigWarning] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
+  const [remainingResends, setRemainingResends] = useState<number | null>(null);
+  const [otpStatus, setOtpStatus] = useState<'idle' | 'checking' | 'valid' | 'invalid'>('idle');
+  const [humanProof, setHumanProof] = useState<HumanProofValue | null>(null);
+  const [humanResetKey, setHumanResetKey] = useState(0);
+  const [showResendHumanCheck, setShowResendHumanCheck] = useState(false);
+  const [resendHumanKey, setResendHumanKey] = useState(0);
+
+  const verifyingRef = useRef(false);
+  const lastCheckedCodeRef = useRef('');
+  const latestCodeRef = useRef('');
+  const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const clearAdvanceTimer = () => {
+    if (advanceTimerRef.current) {
+      clearTimeout(advanceTimerRef.current);
+      advanceTimerRef.current = null;
+    }
+  };
 
   // Reset modal state cleanly whenever opened and check backend email status
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      clearAdvanceTimer();
+      return;
+    }
+    clearAdvanceTimer();
     setStep(1);
     setEmail('');
     setDeliveredTo('');
@@ -64,6 +88,14 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
     setEmailConfigWarning(null);
     setLoading(false);
     setResendCooldown(0);
+    setRemainingResends(null);
+    setOtpStatus('idle');
+    setHumanProof(null);
+    setHumanResetKey((k) => k + 1);
+    setShowResendHumanCheck(false);
+    verifyingRef.current = false;
+    lastCheckedCodeRef.current = '';
+    latestCodeRef.current = '';
 
     let active = true;
     fetchEmailStatus().then((status) => {
@@ -77,6 +109,7 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
 
     return () => {
       active = false;
+      clearAdvanceTimer();
     };
   }, [isOpen]);
 
@@ -96,60 +129,140 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
       setError('Please enter a valid registered email address.');
       return;
     }
+    if (!humanProof) {
+      setError('Please complete the "I\'m not a robot" verification check first.');
+      return;
+    }
 
     setLoading(true);
-    const res = await resetPasswordRequest(trimmedEmail);
+    const res = await resetPasswordRequest(trimmedEmail, humanProof);
     setLoading(false);
 
     if (res.success) {
       const targetAddress = res.recipientEmail || res.deliveredTo?.[0] || trimmedEmail;
       setDeliveredTo(targetAddress);
       setCode('');
-      setResendCooldown(30);
+      setOtpStatus('idle');
+      lastCheckedCodeRef.current = '';
+      latestCodeRef.current = '';
+      setResendCooldown(res.cooldownSeconds || 60);
+      setRemainingResends(res.remainingResends ?? 2);
+      setShowResendHumanCheck(false);
+      setHumanProof(null);
+      setHumanResetKey((k) => k + 1);
       setStep(2);
     } else {
+      if (res.retryAfterSeconds) {
+        setResendCooldown(res.retryAfterSeconds);
+      }
+      if (res.remainingResends !== undefined) {
+        setRemainingResends(res.remainingResends);
+      }
+      setHumanProof(null);
+      setHumanResetKey((k) => k + 1);
       setError(res.message || 'Unable to send verification code. Please try again.');
     }
   };
 
-  const handleResendCode = async () => {
-    if (resendCooldown > 0 || loading) return;
+  const executeResendWithProof = async (proof: HumanProofValue) => {
+    if (resendCooldown > 0 || loading || remainingResends === 0) return;
+    clearAdvanceTimer();
     setError(null);
     setInfoMessage(null);
+    setOtpStatus('idle');
+    lastCheckedCodeRef.current = '';
+    latestCodeRef.current = '';
+    setShowResendHumanCheck(false);
     setLoading(true);
-    const res = await resetPasswordRequest(email.trim());
+    const res = await resetPasswordRequest(email.trim(), proof);
     setLoading(false);
 
     if (res.success) {
       const targetAddress = res.recipientEmail || res.deliveredTo?.[0] || email.trim();
       setDeliveredTo(targetAddress);
       setCode('');
-      setResendCooldown(30);
+      setResendCooldown(res.cooldownSeconds || 60);
+      setRemainingResends(res.remainingResends ?? 0);
       setInfoMessage(`A fresh 6-digit code was sent to ${targetAddress}.`);
     } else {
+      if (res.retryAfterSeconds) {
+        setResendCooldown(res.retryAfterSeconds);
+      }
+      if (res.remainingResends !== undefined) {
+        setRemainingResends(res.remainingResends);
+      }
       setError(res.message || 'Failed to resend verification code.');
     }
   };
 
-  const handleStep2 = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleResendCodeClick = () => {
+    if (resendCooldown > 0 || loading || remainingResends === 0) return;
     setError(null);
     setInfoMessage(null);
-    const cleanCode = code.trim();
-    if (!/^\d{6}$/.test(cleanCode)) {
-      setError('Please enter the 6-digit verification code.');
+    setResendHumanKey((k) => k + 1);
+    setShowResendHumanCheck(true);
+  };
+
+  const verifyOtpAutomatically = async (candidateCode: string, force = false) => {
+    const cleanCode = candidateCode.trim();
+    if (!/^\d{6}$/.test(cleanCode)) return;
+    if (verifyingRef.current) return;
+    if (!force && lastCheckedCodeRef.current === cleanCode) return;
+
+    verifyingRef.current = true;
+    lastCheckedCodeRef.current = cleanCode;
+    setError(null);
+    setInfoMessage(null);
+    setOtpStatus('checking');
+    setLoading(true);
+
+    const res = await verifyResetCode(email.trim(), cleanCode);
+
+    verifyingRef.current = false;
+    setLoading(false);
+
+    // Ignore stale response if user modified the input while checking
+    if (latestCodeRef.current !== cleanCode) return;
+
+    if (res.valid) {
+      setOtpStatus('valid');
+      setError(null);
+      clearAdvanceTimer();
+      advanceTimerRef.current = setTimeout(() => {
+        setStep(3);
+      }, 450);
+    } else {
+      setOtpStatus('invalid');
+      setError(res.message || 'Invalid or expired 6-digit verification code.');
+    }
+  };
+
+  const handleOtpInputChange = (rawValue: string) => {
+    const digits = rawValue.replace(/\D/g, '').slice(0, 6);
+    clearAdvanceTimer();
+    latestCodeRef.current = digits;
+    setCode(digits);
+
+    if (digits.length < 6) {
+      lastCheckedCodeRef.current = '';
+      setOtpStatus('idle');
+      setError(null);
       return;
     }
 
-    setLoading(true);
-    const res = await verifyResetCode(email.trim(), cleanCode);
-    setLoading(false);
+    // Automatically detect and verify when all 6 digits are entered or pasted
+    verifyOtpAutomatically(digits);
+  };
 
-    if (res.valid) {
-      setStep(3);
-    } else {
-      setError(res.message || 'Invalid or expired 6-digit verification code.');
+  const handleStep2 = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanCode = code.trim();
+    if (!/^\d{6}$/.test(cleanCode)) {
+      setOtpStatus('invalid');
+      setError('Please enter the 6-digit verification code.');
+      return;
     }
+    await verifyOtpAutomatically(cleanCode, true);
   };
 
   const handleStep3 = async (e: React.FormEvent) => {
@@ -279,10 +392,14 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
                       />
                     </div>
                   </div>
+                  <HumanVerificationBox
+                    resetTrigger={humanResetKey}
+                    onProofChange={setHumanProof}
+                  />
                   <ShinyButton
                     type="submit"
                     variant="primary"
-                    disabled={loading}
+                    disabled={loading || !humanProof}
                     icon={<ArrowRight className="w-4 h-4" />}
                     iconPosition="right"
                     className="w-full mt-2"
@@ -311,34 +428,79 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
                     </p>
                   </div>
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                      6-Digit Security Code
-                    </label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                        6-Digit Security Code
+                      </label>
+                      <span className="text-[11px] text-slate-400 dark:text-slate-500">
+                        Auto-verifies at 6 digits
+                      </span>
+                    </div>
                     <input
                       type="text"
                       inputMode="numeric"
+                      autoComplete="one-time-code"
+                      autoFocus
                       value={code}
-                      onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                      onChange={(e) => handleOtpInputChange(e.target.value)}
                       placeholder="000000"
                       maxLength={6}
-                      className="w-full px-3 py-2 text-center tracking-widest text-base font-mono tabular-nums font-bold rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                      disabled={otpStatus === 'valid'}
+                      className={`w-full px-3 py-2.5 text-center tracking-widest text-base font-mono tabular-nums font-bold rounded-xl border bg-white dark:bg-slate-800 text-slate-900 dark:text-white outline-none transition-colors ${
+                        otpStatus === 'valid'
+                          ? 'border-emerald-500 ring-2 ring-emerald-500/20'
+                          : otpStatus === 'invalid'
+                          ? 'border-rose-500 ring-2 ring-rose-500/20'
+                          : 'border-slate-300 dark:border-slate-700 focus:border-blue-500'
+                      }`}
                       required
                     />
+                    <div className="min-h-[20px] mt-1.5 flex items-center justify-center text-xs">
+                      {otpStatus === 'checking' && (
+                        <span className="inline-flex items-center gap-1.5 text-blue-600 dark:text-blue-400 font-medium">
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          Checking verification code...
+                        </span>
+                      )}
+                      {otpStatus === 'valid' && (
+                        <span className="inline-flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-semibold">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          OTP verified! Opening password reset...
+                        </span>
+                      )}
+                      {otpStatus === 'invalid' && (
+                        <span className="inline-flex items-center gap-1.5 text-rose-600 dark:text-rose-400 font-medium">
+                          <AlertCircle className="w-3.5 h-3.5" />
+                          Incorrect code — edit to re-check automatically
+                        </span>
+                      )}
+                    </div>
                   </div>
-                  <ShinyButton
-                    type="submit"
-                    variant="primary"
-                    disabled={loading}
-                    className="w-full mt-2"
-                  >
-                    {loading ? 'Verifying Code...' : 'Verify Code & Continue'}
-                  </ShinyButton>
-                  <div className="flex items-center justify-between pt-1 text-xs">
+                  {showResendHumanCheck && remainingResends !== 0 && resendCooldown === 0 && (
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                        Complete the robot check to resend a new OTP:
+                      </p>
+                      <HumanVerificationBox
+                        compact
+                        resetTrigger={resendHumanKey}
+                        onProofChange={(proof) => {
+                          if (proof) executeResendWithProof(proof);
+                        }}
+                      />
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between pt-1 text-xs gap-2">
                     <button
                       type="button"
                       onClick={() => {
+                        clearAdvanceTimer();
                         setError(null);
                         setInfoMessage(null);
+                        setOtpStatus('idle');
+                        setShowResendHumanCheck(false);
+                        setHumanProof(null);
+                        setHumanResetKey((k) => k + 1);
                         setStep(1);
                       }}
                       className="inline-flex items-center gap-1 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 cursor-pointer whitespace-nowrap shrink-0"
@@ -348,12 +510,18 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={handleResendCode}
-                      disabled={resendCooldown > 0 || loading}
+                      onClick={handleResendCodeClick}
+                      disabled={resendCooldown > 0 || loading || remainingResends === 0}
                       className="inline-flex items-center gap-1 font-semibold text-blue-600 dark:text-blue-400 hover:underline disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer whitespace-nowrap shrink-0"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
-                      <span>{resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend Code'}</span>
+                      <span>
+                        {remainingResends === 0
+                          ? 'Resend limit reached'
+                          : resendCooldown > 0
+                          ? `Resend in ${resendCooldown}s`
+                          : `Resend Code${remainingResends !== null ? ` (${remainingResends} left)` : ''}`}
+                      </span>
                     </button>
                   </div>
                 </motion.form>

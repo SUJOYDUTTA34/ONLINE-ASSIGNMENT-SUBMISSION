@@ -175,21 +175,39 @@ export async function fetchEmailStatus(): Promise<{
   }
 }
 
+export interface HumanChallengePayload {
+  success: boolean;
+  challengeToken: string;
+  prompt: string;
+  expiresAt: number;
+}
+
+export async function fetchHumanChallenge(): Promise<HumanChallengePayload | null> {
+  try {
+    const res = await fetch(getApiUrl('/api/db/auth/human-challenge'), {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) return null;
+    return await safeJsonResponse<HumanChallengePayload>(res);
+  } catch {
+    return null;
+  }
+}
+
 export async function requestForgotPasswordCode(params: {
   email: string;
-  fallbackUser?: {
-    id: string;
-    name: string;
-    email: string;
-    alternateEmail?: string;
-    role: string;
-    status?: string;
-  };
+  challengeToken?: string;
+  challengeAnswer?: string;
+  honeypot?: string;
 }): Promise<{
   success: boolean;
   emailSent?: boolean;
   deliveredTo?: string;
   expiresAt?: number;
+  cooldownSeconds?: number;
+  remainingResends?: number;
+  retryAfterSeconds?: number;
   code?: string;
   notFound?: boolean;
   networkError?: boolean;
@@ -216,6 +234,8 @@ export async function requestForgotPasswordCode(params: {
         emailSent: false,
         code: json.code,
         notFound: json.notFound,
+        retryAfterSeconds: json.retryAfterSeconds,
+        remainingResends: json.remainingResends,
         error: json.error || `Failed to dispatch verification email (HTTP ${res.status}).`,
       };
     }
@@ -534,16 +554,35 @@ export async function completeAccountDeletionOnServer(
 
 export async function verifyCredentialsWithServer(
   identifier: string,
-  password: string
-): Promise<{ valid: boolean; notFound?: boolean; user?: any } | null> {
+  password: string,
+  humanProof?: { challengeToken?: string; challengeAnswer?: string; honeypot?: string }
+): Promise<{
+  valid: boolean;
+  notFound?: boolean;
+  botBlocked?: boolean;
+  error?: string;
+  user?: any;
+} | null> {
   try {
     const res = await fetch(getApiUrl('/api/db/auth/verify-credentials'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier, password }),
+      body: JSON.stringify({
+        identifier,
+        password,
+        ...(humanProof || {}),
+      }),
     });
+    const json = await safeJsonResponse(res);
+    if (res.status === 403 || res.status === 429) {
+      return {
+        valid: false,
+        botBlocked: true,
+        error: json?.error || 'Request blocked by security firewall.',
+      };
+    }
     if (!res.ok) return null;
-    return await res.json();
+    return json;
   } catch {
     return null;
   }

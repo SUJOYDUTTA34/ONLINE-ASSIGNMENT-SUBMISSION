@@ -22,6 +22,12 @@ import {
   removeSessionToken,
 } from '../lib/security';
 
+export interface HumanProofPayload {
+  challengeToken?: string;
+  challengeAnswer?: string;
+  honeypot?: string;
+}
+
 export interface ResetPasswordRequestResult {
   success: boolean;
   message?: string;
@@ -29,6 +35,9 @@ export interface ResetPasswordRequestResult {
   provider?: string;
   deliveredTo?: string[];
   recipientEmail?: string;
+  cooldownSeconds?: number;
+  remainingResends?: number;
+  retryAfterSeconds?: number;
   code?: string;
   emailError?: string;
 }
@@ -37,13 +46,21 @@ interface AuthContextType {
   user: User | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (email: string, password?: string, rememberMe?: boolean) => Promise<{ success: boolean; message?: string }>;
+  login: (
+    email: string,
+    password?: string,
+    rememberMe?: boolean,
+    humanProof?: HumanProofPayload
+  ) => Promise<{ success: boolean; message?: string }>;
   loginWithGoogle: () => Promise<{ success: boolean; message?: string }>;
   register: (data: Partial<User> & { password?: string }) => Promise<{ success: boolean; message?: string }>;
   logout: () => void;
   switchDemoUser: (role: UserRole) => void;
   updateProfile: (updatedData: Partial<User>) => Promise<boolean>;
-  resetPasswordRequest: (email: string) => Promise<ResetPasswordRequestResult>;
+  resetPasswordRequest: (
+    email: string,
+    humanProof?: HumanProofPayload
+  ) => Promise<ResetPasswordRequestResult>;
   verifyResetCode: (email: string, code: string) => Promise<{ valid: boolean; message?: string }>;
   confirmResetPassword: (email: string, code: string, newPassword: string) => Promise<{ success: boolean; message?: string }>;
   deleteAccount: () => Promise<{ success: boolean; message?: string }>;
@@ -95,7 +112,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     restoreSession();
   }, []);
 
-  const login = async (email: string, password?: string, _rememberMe?: boolean) => {
+  const login = async (
+    email: string,
+    password?: string,
+    _rememberMe?: boolean,
+    humanProof?: HumanProofPayload
+  ) => {
     setIsLoading(true);
     const identifier = email.trim();
     const cleanPass = (password || '').trim();
@@ -105,11 +127,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: false, message: 'Please enter both your ID/Email and Password.' };
     }
 
-    // 1. Verify against live MySQL/TiDB backend first
+    // 1. Verify against live MySQL/TiDB / server store with anti-bot proof
     let foundUser: User | undefined;
-    const serverAuth = await verifyCredentialsWithServer(identifier, cleanPass);
+    const serverAuth = await verifyCredentialsWithServer(identifier, cleanPass, humanProof);
 
     if (serverAuth) {
+      if (serverAuth.botBlocked) {
+        setIsLoading(false);
+        return {
+          success: false,
+          message: serverAuth.error || 'Please complete the "I\'m not a robot" check first.',
+        };
+      }
       if (!serverAuth.valid || !serverAuth.user) {
         setIsLoading(false);
         return {
@@ -121,7 +150,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       foundUser = serverAuth.user as User;
       storage.saveUser(foundUser);
-      await storage.syncFromDatabase();
+      // Hydrate full workspace data in background without blocking sign-in speed
+      void storage.syncFromDatabase();
     } else {
       // Offline / local fallback
       await storage.syncFromDatabase();
@@ -386,11 +416,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   /**
    * Server-verified Password Reset Request:
-   * - Resolves user from MySQL / server localStore (or synced local fallback)
-   * - Generates 6-digit OTP on the backend and confirms real email delivery
-   * - Never advances or hides delivery failures
+   * - Enforces anti-bot ("I'm not a robot") challenge & strict database-only membership
+   * - Enforces 60s cooldown & max 3 dispatches per 30 minutes
    */
-  const resetPasswordRequest = async (email: string): Promise<ResetPasswordRequestResult> => {
+  const resetPasswordRequest = async (
+    email: string,
+    humanProof?: HumanProofPayload
+  ): Promise<ResetPasswordRequestResult> => {
     const cleanEmail = email.trim();
     if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
       return {
@@ -400,24 +432,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
     }
 
-    let target = storage.getUserByEmail(cleanEmail);
-    if (!target) {
-      await storage.syncFromDatabase();
-      target = storage.getUserByEmail(cleanEmail);
-    }
-
     const serverRes = await requestForgotPasswordCode({
       email: cleanEmail,
-      fallbackUser: target
-        ? {
-            id: target.id,
-            name: target.name,
-            email: target.email,
-            alternateEmail: target.alternateEmail,
-            role: target.role,
-            status: target.status,
-          }
-        : undefined,
+      ...(humanProof || {}),
     });
 
     if (!serverRes.success || !serverRes.emailSent) {
@@ -425,6 +442,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         success: false,
         emailSent: false,
         code: serverRes.code,
+        retryAfterSeconds: serverRes.retryAfterSeconds,
+        remainingResends: serverRes.remainingResends,
         emailError: serverRes.error,
         message:
           serverRes.error ||
@@ -433,6 +452,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     const deliveredAddress = serverRes.deliveredTo || cleanEmail;
+    const target = storage.getUserByEmail(cleanEmail);
     if (target) {
       storage.addAuditLog({
         userId: target.id,
@@ -451,6 +471,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       emailSent: true,
       deliveredTo: [deliveredAddress],
       recipientEmail: deliveredAddress,
+      cooldownSeconds: serverRes.cooldownSeconds,
+      remainingResends: serverRes.remainingResends,
       message: `A 6-digit verification code has been sent to ${deliveredAddress}. Please check your inbox and spam folder.`,
     };
   };

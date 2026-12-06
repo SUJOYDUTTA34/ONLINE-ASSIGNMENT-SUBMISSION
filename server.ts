@@ -18,9 +18,11 @@ import { testDbConnection } from "./server/db";
 import { createDbRouter } from "./server/dbRoutes";
 import { createEmailRouter } from "./server/emailRoutes";
 import { sendHtmlEmail, isEmailConfigured, getEmailProviderName } from "./server/emailService";
+import { apiFirewallMiddleware } from "./server/securityFirewall";
 
 async function startServer() {
   const app = express();
+  app.disable("x-powered-by");
   app.set("trust proxy", true);
   const PORT = Number(process.env.PORT) || 3000;
 
@@ -50,6 +52,9 @@ async function startServer() {
     }
     next();
   });
+
+  // Backend Anti-Bot / Anti-DDoS / Security Header Firewall
+  app.use(apiFirewallMiddleware);
 
   // Initialize secure file storage vault outside web root
   initSecureStorage();

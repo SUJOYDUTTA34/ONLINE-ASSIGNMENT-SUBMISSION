@@ -217,8 +217,11 @@ export async function sendHtmlEmail(options: {
     }
   }
 
-  // 3. Standard SMTP / Gmail App Password fallback
-  if (hasSmtpConfig()) {
+  // 3. Standard SMTP / Gmail App Password fallback (skipped on Render Free Tier when HTTPS provider already attempted, to avoid 8-10s port-587 timeout)
+  const hasHttpsProvider = Boolean(
+    process.env.BREVO_API_KEY?.trim() || process.env.EMAIL_WEBHOOK_URL?.trim()
+  );
+  if (hasSmtpConfig() && !(process.env.RENDER && hasHttpsProvider)) {
     try {
       const transporter = createTransporter();
       const smtpUser = (process.env.SMTP_USER || process.env.GMAIL_USER || "").trim();
@@ -316,8 +319,10 @@ function isPrivateIp(ip: string): boolean {
   );
 }
 
+const ipGeoCache = new Map<string, { location: string; timezone?: string; expiresAt: number }>();
+
 /**
- * Looks up approximate geographic location for a public IP address with a short timeout.
+ * Looks up approximate geographic location for a public IP address with caching and a 500ms timeout.
  */
 export async function lookupIpLocation(
   req: express.Request,
@@ -336,9 +341,14 @@ export async function lookupIpLocation(
     return { location: "Local Network / Development" };
   }
 
+  const cached = ipGeoCache.get(ip);
+  if (cached && cached.expiresAt > Date.now()) {
+    return { location: cached.location, timezone: cached.timezone };
+  }
+
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 2000);
+    const timer = setTimeout(() => controller.abort(), 500);
     const res = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}`, {
       signal: controller.signal,
     });
@@ -348,10 +358,13 @@ export async function lookupIpLocation(
       const data: any = await res.json();
       if (data?.success !== false) {
         const parts = [data.city, data.region, data.country].filter(Boolean);
-        return {
+        const result = {
           location: parts.length > 0 ? parts.join(", ") : "Unknown Location",
           timezone: data.timezone?.id || undefined,
         };
+        if (ipGeoCache.size > 500) ipGeoCache.clear();
+        ipGeoCache.set(ip, { ...result, expiresAt: Date.now() + 60 * 60 * 1000 });
+        return result;
       }
     }
   } catch {

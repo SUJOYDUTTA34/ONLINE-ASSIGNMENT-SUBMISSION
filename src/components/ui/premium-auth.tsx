@@ -5,6 +5,7 @@ import { storage } from '../../services/storage';
 import { PasswordStrength } from '@/components/ui/password-strength';
 import { ShinyButton } from '@/components/ui/shiny-button';
 import { ThemeToggle } from '../common/ThemeToggle';
+import { HumanVerificationBox, HumanProofValue } from '../common/HumanVerificationBox';
 import webpageLogo from '../../assets/images/webpage_logo_1791176307030.jpg';
 import {
   Mail,
@@ -59,6 +60,8 @@ export const AuthForm: React.FC<AuthFormProps> = ({
   const [loginDob, setLoginDob] = useState('');
   const [showLoginDob, setShowLoginDob] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
+  const [loginHumanProof, setLoginHumanProof] = useState<HumanProofValue | null>(null);
+  const [loginHumanResetKey, setLoginHumanResetKey] = useState(0);
 
   // Register state
   const [registerRoleTab, setRegisterRoleTab] = useState<'student' | 'faculty_admin'>('student');
@@ -98,15 +101,23 @@ export const AuthForm: React.FC<AuthFormProps> = ({
       setError('Please enter your Birth Date (YYYY-MM-DD).');
       return;
     }
+    if (!loginHumanProof) {
+      setError('Please complete the "I\'m not a robot" verification check first.');
+      return;
+    }
 
     setLoading(true);
-    const res = await login(loginIdentifier.trim(), loginDob.trim(), rememberMe);
+    const res = await login(loginIdentifier.trim(), loginDob.trim(), rememberMe, loginHumanProof);
     setLoading(false);
 
     if (res.success) {
+      setLoginHumanProof(null);
+      setLoginHumanResetKey((k) => k + 1);
       if (onSuccess) onSuccess();
       if (onClose) onClose();
     } else {
+      setLoginHumanProof(null);
+      setLoginHumanResetKey((k) => k + 1);
       setError(res.message || 'Login failed. Please check your ID and Date of Birth.');
     }
   };
@@ -423,11 +434,17 @@ export const AuthForm: React.FC<AuthFormProps> = ({
             )}
           </div>
 
+          <HumanVerificationBox
+            compact
+            resetTrigger={loginHumanResetKey}
+            onProofChange={setLoginHumanProof}
+          />
+
           <ShinyButton
             id="premium-login-submit-btn"
             type="submit"
             variant="dark"
-            disabled={loading}
+            disabled={loading || !loginHumanProof}
             className="w-full mt-2"
             icon={loading ? <Loader2 className="w-4 h-4 animate-spin" /> : undefined}
           >

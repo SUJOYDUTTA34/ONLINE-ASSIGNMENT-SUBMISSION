@@ -32,6 +32,7 @@ import {
   buildPasswordChangedEmail,
   buildSecurityAlertEmail,
 } from "./emailService";
+import { issueHumanChallenge, verifyHumanChallenge } from "./securityFirewall";
 
 function formatFileSize(bytes: number): string {
   if (!bytes || bytes <= 0) return "0 KB";
@@ -106,21 +107,39 @@ export function createDbRouter(): express.Router {
     try {
       const db = getDbPool();
 
-      const [deptRows]: any = await db.query("SELECT * FROM departments ORDER BY created_at ASC");
-      const [userRows]: any = await db.query("SELECT * FROM users ORDER BY joined_date DESC");
-      const [courseRows]: any = await db.query("SELECT * FROM courses ORDER BY created_at DESC");
-      const [ciRows]: any = await db.query("SELECT * FROM course_instructors");
-      const [ceRows]: any = await db.query("SELECT * FROM course_enrollments");
-      const [cdRows]: any = await db.query("SELECT * FROM course_documents ORDER BY uploaded_at DESC");
-      const [asgRows]: any = await db.query("SELECT * FROM assignments ORDER BY created_at DESC");
-      const [arRows]: any = await db.query("SELECT * FROM assignment_resources");
-      const [subRows]: any = await db.query("SELECT * FROM submissions ORDER BY submitted_at DESC");
-      const [sfRows]: any = await db.query("SELECT * FROM submission_files");
-      const [gradeRows]: any = await db.query("SELECT * FROM grades");
-      const [gatRows]: any = await db.query("SELECT * FROM grade_audit_trail ORDER BY changed_at ASC");
-      const [notifRows]: any = await db.query("SELECT * FROM notifications ORDER BY created_at DESC");
-      const [auditRows]: any = await db.query("SELECT * FROM audit_logs ORDER BY timestamp DESC LIMIT 500");
-      const [tplRows]: any = await db.query("SELECT * FROM email_templates");
+      const [
+        [deptRows],
+        [userRows],
+        [courseRows],
+        [ciRows],
+        [ceRows],
+        [cdRows],
+        [asgRows],
+        [arRows],
+        [subRows],
+        [sfRows],
+        [gradeRows],
+        [gatRows],
+        [notifRows],
+        [auditRows],
+        [tplRows],
+      ]: any = await Promise.all([
+        db.query("SELECT * FROM departments ORDER BY created_at ASC"),
+        db.query("SELECT * FROM users ORDER BY joined_date DESC"),
+        db.query("SELECT * FROM courses ORDER BY created_at DESC"),
+        db.query("SELECT * FROM course_instructors"),
+        db.query("SELECT * FROM course_enrollments"),
+        db.query("SELECT * FROM course_documents ORDER BY uploaded_at DESC"),
+        db.query("SELECT * FROM assignments ORDER BY created_at DESC"),
+        db.query("SELECT * FROM assignment_resources"),
+        db.query("SELECT * FROM submissions ORDER BY submitted_at DESC"),
+        db.query("SELECT * FROM submission_files"),
+        db.query("SELECT * FROM grades"),
+        db.query("SELECT * FROM grade_audit_trail ORDER BY changed_at ASC"),
+        db.query("SELECT * FROM notifications ORDER BY created_at DESC"),
+        db.query("SELECT * FROM audit_logs ORDER BY timestamp DESC LIMIT 500"),
+        db.query("SELECT * FROM email_templates"),
+      ]);
 
       const deptMap = new Map<string, any>();
       deptRows.forEach((d: any) => deptMap.set(d.id, d));
@@ -1887,25 +1906,83 @@ export function createDbRouter(): express.Router {
     return `pbkdf2:${iterations}:${salt.toString("hex")}:${derived.toString("hex")}`;
   }
 
-  function checkResetDispatchRateLimit(key: string): { allowed: boolean; retryAfterSeconds?: number } {
+  const OTP_COOLDOWN_MS = 60 * 1000; // 60s cooldown between resends
+  const OTP_WINDOW_MS = 30 * 60 * 1000; // 30-minute window
+  const OTP_MAX_PER_EMAIL = 3; // 1 initial + 2 resends max per 30 min
+  const OTP_MAX_PER_IP = 5; // max 5 OTP sends per 30 min per IP
+  const resetIpDispatchTimestamps = new Map<string, number[]>();
+
+  function checkResetDispatchRateLimit(
+    emailKey: string,
+    ipKey: string
+  ): { allowed: boolean; retryAfterSeconds?: number; remainingResends: number; reason?: string } {
     const now = Date.now();
-    const windowMs = 15 * 60 * 1000;
-    const recent = (resetDispatchTimestamps.get(key) || []).filter((ts) => now - ts < windowMs);
-    resetDispatchTimestamps.set(key, recent);
-    if (recent.length >= 3) {
-      const oldest = recent[0];
-      const retryAfterSeconds = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
-      return { allowed: false, retryAfterSeconds };
+    const recentEmail = (resetDispatchTimestamps.get(emailKey) || []).filter(
+      (ts) => now - ts < OTP_WINDOW_MS
+    );
+    resetDispatchTimestamps.set(emailKey, recentEmail);
+
+    const recentIp = (resetIpDispatchTimestamps.get(ipKey) || []).filter(
+      (ts) => now - ts < OTP_WINDOW_MS
+    );
+    resetIpDispatchTimestamps.set(ipKey, recentIp);
+
+    if (recentIp.length >= OTP_MAX_PER_IP) {
+      const oldestIp = recentIp[0];
+      const retryAfterSeconds = Math.max(1, Math.ceil((oldestIp + OTP_WINDOW_MS - now) / 1000));
+      return {
+        allowed: false,
+        retryAfterSeconds,
+        remainingResends: 0,
+        reason: `Too many OTP requests from this network. Please wait ${retryAfterSeconds} seconds.`,
+      };
     }
-    return { allowed: true };
+
+    if (recentEmail.length > 0) {
+      const lastSentAt = recentEmail[recentEmail.length - 1];
+      const sinceLast = now - lastSentAt;
+      if (sinceLast < OTP_COOLDOWN_MS) {
+        const retryAfterSeconds = Math.max(1, Math.ceil((OTP_COOLDOWN_MS - sinceLast) / 1000));
+        return {
+          allowed: false,
+          retryAfterSeconds,
+          remainingResends: Math.max(0, OTP_MAX_PER_EMAIL - recentEmail.length),
+          reason: `Please wait ${retryAfterSeconds} seconds before requesting another OTP.`,
+        };
+      }
+    }
+
+    if (recentEmail.length >= OTP_MAX_PER_EMAIL) {
+      const oldest = recentEmail[0];
+      const retryAfterSeconds = Math.max(1, Math.ceil((oldest + OTP_WINDOW_MS - now) / 1000));
+      const mins = Math.ceil(retryAfterSeconds / 60);
+      return {
+        allowed: false,
+        retryAfterSeconds,
+        remainingResends: 0,
+        reason: `Maximum OTP resend limit (${OTP_MAX_PER_EMAIL} codes in 30 minutes) reached. Please wait ${mins} minute(s) before trying again.`,
+      };
+    }
+
+    return {
+      allowed: true,
+      remainingResends: Math.max(0, OTP_MAX_PER_EMAIL - recentEmail.length - 1),
+    };
   }
 
-  function recordResetDispatchSuccess(key: string): void {
+  function recordResetDispatchSuccess(emailKey: string, ipKey: string): void {
     const now = Date.now();
-    const windowMs = 15 * 60 * 1000;
-    const recent = (resetDispatchTimestamps.get(key) || []).filter((ts) => now - ts < windowMs);
-    recent.push(now);
-    resetDispatchTimestamps.set(key, recent);
+    const recentEmail = (resetDispatchTimestamps.get(emailKey) || []).filter(
+      (ts) => now - ts < OTP_WINDOW_MS
+    );
+    recentEmail.push(now);
+    resetDispatchTimestamps.set(emailKey, recentEmail);
+
+    const recentIp = (resetIpDispatchTimestamps.get(ipKey) || []).filter(
+      (ts) => now - ts < OTP_WINDOW_MS
+    );
+    recentIp.push(now);
+    resetIpDispatchTimestamps.set(ipKey, recentIp);
   }
 
   async function ensurePasswordResetTable() {
@@ -2080,9 +2157,34 @@ export function createDbRouter(): express.Router {
     return found || null;
   }
 
+  // Anti-Bot "I am not a robot" signed challenge issuer
+  router.get("/auth/human-challenge", (req, res) => {
+    const clientIp = extractClientIp(req);
+    const challenge = issueHumanChallenge(clientIp);
+    return res.json({ success: true, ...challenge });
+  });
+
   router.post("/auth/forgot-password-request", async (req, res) => {
     try {
-      const { email, timezone, fallbackUser } = req.body || {};
+      const { email, timezone, challengeToken, challengeAnswer, honeypot } = req.body || {};
+      const clientIp = extractClientIp(req);
+
+      // 1. Strict Backend Anti-Bot ("I am not a robot") Verification
+      const humanCheck = verifyHumanChallenge({
+        challengeToken,
+        challengeAnswer,
+        honeypot,
+        clientIp,
+      });
+      if (!humanCheck.valid) {
+        return res.status(403).json({
+          success: false,
+          emailSent: false,
+          code: "BOT_CHECK_FAILED",
+          error: humanCheck.error,
+        });
+      }
+
       const cleanEmail = String(email || "").trim();
       const normEmail = cleanEmail.toLowerCase();
 
@@ -2094,15 +2196,21 @@ export function createDbRouter(): express.Router {
         });
       }
 
-      const rateLimit = checkResetDispatchRateLimit(normEmail);
+      // 2. Strict OTP Cooldown & Resend Limitation (per email & per IP)
+      const rateLimit = checkResetDispatchRateLimit(normEmail, clientIp);
       if (!rateLimit.allowed) {
+        res.setHeader("Retry-After", String(rateLimit.retryAfterSeconds || 60));
         return res.status(429).json({
           success: false,
           emailSent: false,
-          error: `Too many password reset requests for this email. Please wait ${rateLimit.retryAfterSeconds} seconds before trying again.`,
+          code: "OTP_LIMIT_REACHED",
+          retryAfterSeconds: rateLimit.retryAfterSeconds,
+          remainingResends: rateLimit.remainingResends,
+          error: rateLimit.reason,
         });
       }
 
+      // 3. Strict Database-Only Account Verification (never trust client-supplied fallback user)
       let resolvedUser: {
         id: string;
         name: string;
@@ -2113,31 +2221,18 @@ export function createDbRouter(): express.Router {
 
       const matched = await findUserByIdentifier(cleanEmail);
       if (matched) {
+        const matchedPrimary =
+          matched.email && String(matched.email).trim().toLowerCase() === normEmail;
         const matchedAlt =
           matched.alternateEmail &&
           String(matched.alternateEmail).trim().toLowerCase() === normEmail;
-        resolvedUser = {
-          id: matched.id,
-          name: matched.name || "Portal User",
-          email: matchedAlt ? String(matched.alternateEmail).trim() : String(matched.email).trim(),
-          role: matched.role || "student",
-          status: matched.status,
-        };
-      }
-
-      if (!resolvedUser && fallbackUser && fallbackUser.id) {
-        const fbPrimary = String(fallbackUser.email || "").trim().toLowerCase();
-        const fbAlt = String(fallbackUser.alternateEmail || "").trim().toLowerCase();
-        if (fbPrimary === normEmail || fbAlt === normEmail) {
+        if (matchedPrimary || matchedAlt) {
           resolvedUser = {
-            id: String(fallbackUser.id),
-            name: String(fallbackUser.name || "Portal User"),
-            email:
-              fbAlt === normEmail
-                ? String(fallbackUser.alternateEmail).trim()
-                : String(fallbackUser.email).trim(),
-            role: String(fallbackUser.role || "student"),
-            status: fallbackUser.status || "active",
+            id: matched.id,
+            name: matched.name || "Portal User",
+            email: matchedAlt ? String(matched.alternateEmail).trim() : String(matched.email).trim(),
+            role: matched.role || "student",
+            status: matched.status,
           };
         }
       }
@@ -2148,7 +2243,7 @@ export function createDbRouter(): express.Router {
           emailSent: false,
           notFound: true,
           error:
-            "No registered account was found with this email address. Please check for typos or sign up first.",
+            "This email address is not registered in our database. Only existing database accounts can reset their password.",
         });
       }
 
@@ -2202,7 +2297,7 @@ export function createDbRouter(): express.Router {
         attempts: 0,
         used: false,
       });
-      recordResetDispatchSuccess(normEmail);
+      recordResetDispatchSuccess(normEmail, clientIp);
 
       return res.json({
         success: true,
@@ -2210,6 +2305,8 @@ export function createDbRouter(): express.Router {
         provider: mailResult.provider,
         deliveredTo: resolvedUser.email,
         expiresAt,
+        cooldownSeconds: Math.ceil(OTP_COOLDOWN_MS / 1000),
+        remainingResends: rateLimit.remainingResends,
       });
     } catch (err: any) {
       console.error("[PasswordReset] Request error:", err?.message || err);
@@ -3418,7 +3515,23 @@ export function createDbRouter(): express.Router {
   // Verify credentials directly against MySQL/TiDB or persistent local JSON store
   router.post("/auth/verify-credentials", async (req, res) => {
     try {
-      const { identifier, password } = req.body || {};
+      const { identifier, password, challengeToken, challengeAnswer, honeypot } = req.body || {};
+      const clientIp = extractClientIp(req);
+
+      const humanCheck = verifyHumanChallenge({
+        challengeToken,
+        challengeAnswer,
+        honeypot,
+        clientIp,
+      });
+      if (!humanCheck.valid) {
+        return res.status(403).json({
+          valid: false,
+          botBlocked: true,
+          error: humanCheck.error,
+        });
+      }
+
       if (!identifier || !password) {
         return res.status(400).json({ valid: false, error: "Identifier and password are required." });
       }
