@@ -455,6 +455,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const deleteAccount = async (): Promise<{ success: boolean; message?: string }> => {
     if (!user) return { success: false, message: 'No active session.' };
+    if (user.role === 'admin') {
+      return { success: false, message: 'Administrator accounts cannot be deleted.' };
+    }
     const userId = user.id;
 
     // Enforce Admin approval for students on the backend & record in deleted_accounts

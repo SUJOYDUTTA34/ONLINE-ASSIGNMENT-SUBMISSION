@@ -333,7 +333,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
             <div className="flex items-center gap-2">
               <AlertCircle className="w-4 h-4 text-amber-600 dark:text-amber-400" />
               <h2 className="text-xs font-bold uppercase tracking-wider text-amber-900 dark:text-amber-200">
-                Student Account Deletion Requests ({deletionRequests.filter((r) => r.status === 'pending').length} Pending)
+                Account Deletion Requests — Student & Faculty ({deletionRequests.filter((r) => r.status === 'pending').length} Pending)
               </h2>
             </div>
             <button
@@ -356,6 +356,15 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-bold text-slate-900 dark:text-white">{reqItem.userName}</span>
+                      <span
+                        className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded ${
+                          reqItem.userRole === 'faculty'
+                            ? 'bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300'
+                            : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                        }`}
+                      >
+                        {reqItem.userRole}
+                      </span>
                       <span className="text-slate-500 dark:text-slate-400">{reqItem.userEmail}</span>
                       {reqItem.studentIdNumber && (
                         <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
@@ -400,7 +409,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                     </div>
                   ) : (
                     <span className="text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                      Approved — awaiting student confirmation
+                      Approved — awaiting user confirmation
                     </span>
                   )}
                 </div>
@@ -619,13 +628,15 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                         >
                           <Edit className="w-3.5 h-3.5" />
                         </button>
-                        <button
-                          onClick={() => handleDeleteUser(u.id, u.name)}
-                          className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-500"
-                          title="Delete User"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        {u.role !== 'admin' && u.id !== currentUser?.id && (
+                          <button
+                            onClick={() => handleDeleteUser(u.id, u.name)}
+                            className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-rose-500 cursor-pointer"
+                            title="Delete User"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>

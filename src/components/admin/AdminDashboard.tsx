@@ -234,10 +234,10 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
             <div>
               <p className="text-xs font-bold text-amber-900 dark:text-amber-200">
-                {pendingDeletions.length} Student Account Deletion Request{pendingDeletions.length > 1 ? 's' : ''} Awaiting Approval
+                {pendingDeletions.length} Account Deletion Request{pendingDeletions.length > 1 ? 's' : ''} (Student / Faculty) Awaiting Approval
               </p>
               <p className="text-[11px] text-amber-700 dark:text-amber-400">
-                Review and Accept or Decline student requests in User Directory.
+                Review and Accept or Decline deletion requests in User Directory.
               </p>
             </div>
           </div>

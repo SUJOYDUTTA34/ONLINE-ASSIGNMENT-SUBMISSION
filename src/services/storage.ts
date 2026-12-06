@@ -475,6 +475,9 @@ export const storage = {
     }
 
     const targetUser = this.getUserById(id);
+    if (targetUser?.role === 'admin') {
+      throw new Error('Action Denied: Administrator accounts cannot be deleted.');
+    }
     const credentialHash = getStoredCredentialHash(id);
 
     const users = this.getUsers().filter((u) => u.id !== id);

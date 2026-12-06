@@ -1430,6 +1430,9 @@ export function createDbRouter(): express.Router {
       if (!userEmail || !userName) {
         return res.status(400).json({ success: false, error: "userName and userEmail are required." });
       }
+      if (userRole === "admin") {
+        return res.status(403).json({ success: false, error: "Administrator accounts cannot be deleted." });
+      }
 
       const db = getDbPool();
       // Check if an active pending or approved request already exists
@@ -1480,6 +1483,7 @@ export function createDbRouter(): express.Router {
         "SELECT id, name, email FROM users WHERE role = 'admin' AND status = 'active'"
       );
 
+      const roleText = userRole === "faculty" ? "Faculty Member" : "Student";
       for (const admin of admins) {
         const notifId = `notif-delreq-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
         await db.query(
@@ -1488,8 +1492,8 @@ export function createDbRouter(): express.Router {
           [
             notifId,
             admin.id,
-            `Account Deletion Request: ${userName}`,
-            `${userName} (${userEmail}) requested to delete their account. Review and approve/reject in User Directory.`,
+            `Account Deletion Request (${roleText}): ${userName}`,
+            `${roleText} ${userName} (${userEmail}) requested to delete their account. Review and approve/reject in User Directory.`,
             now,
           ]
         );
@@ -1497,9 +1501,10 @@ export function createDbRouter(): express.Router {
         if (admin.email && !admin.email.endsWith("@campus.edu")) {
           const adminMail = buildDeletionRequestAdminEmail({
             adminName: admin.name,
-            studentName: userName,
-            studentEmail: userEmail,
-            studentIdNumber,
+            requesterName: userName,
+            requesterEmail: userEmail,
+            requesterRole: userRole || "student",
+            identifier: studentIdNumber,
             reason,
           });
           sendHtmlEmail({
@@ -1558,15 +1563,16 @@ export function createDbRouter(): express.Router {
         [decision, reviewedBy || null, reviewedByName || "Administrator", now, req.params.id]
       );
 
-      // Notify student in-app
+      // Notify student or faculty in-app
       if (reqRow.user_id) {
         const notifId = `notif-deldec-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
         await db.query(
           `INSERT INTO notifications (id, user_id, role_scope, title, message, type, is_read, action_tab, created_at)
-           VALUES (?, ?, 'student', ?, ?, 'system', 0, 'settings', ?)`,
+           VALUES (?, ?, ?, ?, ?, 'system', 0, 'settings', ?)`,
           [
             notifId,
             reqRow.user_id,
+            reqRow.user_role === "faculty" ? "faculty" : "student",
             decision === "approved"
               ? "Account Deletion Approved"
               : "Account Deletion Declined",
@@ -1654,8 +1660,16 @@ export function createDbRouter(): express.Router {
 
       let approvedByName = deletedBy || "Administrator";
 
-      // Enforce Admin approval for students self-deleting
-      if (effectiveRole === "student" && (!deletedBy || deletedBy === effectiveName)) {
+      // Administrators can never delete their own or other admin accounts
+      if (effectiveRole === "admin") {
+        return res.status(403).json({
+          success: false,
+          error: "Administrator accounts cannot be deleted.",
+        });
+      }
+
+      // Enforce Admin approval for both Students and Faculty when self-deleting
+      if ((effectiveRole === "student" || effectiveRole === "faculty") && (!deletedBy || deletedBy === effectiveName)) {
         const [reqRows]: any = await db.query(
           `SELECT * FROM account_deletion_requests
            WHERE (user_id = ? OR LOWER(user_email) = LOWER(?)) AND status = 'approved'
@@ -1665,7 +1679,7 @@ export function createDbRouter(): express.Router {
         if (reqRows.length === 0) {
           return res.status(403).json({
             success: false,
-            error: "Administrator approval is required before a student can permanently delete their account.",
+            error: "Administrator approval is required before deleting your account.",
           });
         }
         approvedByName = reqRows[0].reviewed_by_name || "Administrator";
