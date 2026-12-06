@@ -175,21 +175,38 @@ export async function sendHtmlEmail(options: {
           secret: process.env.EMAIL_WEBHOOK_SECRET || "",
         }),
       });
+      const contentType = (res.headers.get("content-type") || "").toLowerCase();
       const rawText = await res.text().catch(() => "");
-      let json: any = {};
-      if (rawText) {
-        try {
-          json = JSON.parse(rawText);
-        } catch {
-          json = {};
+      const trimmedBody = rawText.trim();
+
+      if (contentType.includes("text/html") || trimmedBody.startsWith("<")) {
+        const msg =
+          "Email webhook returned an HTML page instead of JSON (in Google Apps Script, deploy Web App with 'Execute as: Me' and 'Who has access: Anyone').";
+        console.error("[EmailService:Webhook] HTML response:", trimmedBody.slice(0, 180));
+        errors.push(msg);
+      } else {
+        let json: any = null;
+        if (trimmedBody) {
+          try {
+            json = JSON.parse(trimmedBody);
+          } catch {
+            json = null;
+          }
         }
+        const explicitSuccess =
+          json !== null
+            ? json.success === true || json.sent === true || json.ok === true
+            : /^ok|sent|success$/i.test(trimmedBody);
+
+        if (res.ok && explicitSuccess) {
+          return { sent: true, provider: "webhook_http" };
+        }
+        const msg =
+          json?.error ||
+          (trimmedBody ? `Webhook HTTP ${res.status}: ${trimmedBody.slice(0, 160)}` : `Webhook HTTP ${res.status}`);
+        console.error("[EmailService:Webhook] Error:", msg);
+        errors.push(msg);
       }
-      if (res.ok && json?.success !== false) {
-        return { sent: true, provider: "webhook_http" };
-      }
-      const msg = json?.error || `Webhook HTTP ${res.status}`;
-      console.error("[EmailService:Webhook] Error:", msg);
-      errors.push(msg);
     } catch (err: any) {
       const msg =
         err?.name === "AbortError"
