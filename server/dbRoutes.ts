@@ -421,6 +421,7 @@ export function createDbRouter(): express.Router {
       );
       return res.json({ success: true });
     } catch (err: any) {
+      console.error("[MySQL DB Route] Error:", err?.message || err);
       return res.status(500).json({ success: false, error: err?.message });
     }
   });
@@ -432,6 +433,7 @@ export function createDbRouter(): express.Router {
       await db.query("DELETE FROM departments WHERE id = ?", [req.params.id]);
       return res.json({ success: true });
     } catch (err: any) {
+      console.error("[MySQL DB Route] Error:", err?.message || err);
       return res.status(500).json({ success: false, error: err?.message });
     }
   });
@@ -445,6 +447,16 @@ export function createDbRouter(): express.Router {
       const db = getDbPool();
       const deptId = u.departmentId || "dept-1";
       const passwordHash = u.passwordHash || crypto.createHash("sha256").update("password123").digest("hex");
+
+      // Ensure referenced department exists so FK never rejects valid registrations on fresh DBs
+      const [deptExists]: any = await db.query("SELECT id FROM departments WHERE id = ? LIMIT 1", [deptId]);
+      if (deptExists.length === 0) {
+        await db.query(
+          `INSERT IGNORE INTO departments (id, name, code, head_name, status)
+           VALUES (?, ?, ?, 'Department Head', 'active')`,
+          [deptId, u.departmentName || "Computer Science Department", deptId.toUpperCase().slice(0, 16)]
+        );
+      }
 
       await db.query(
         `INSERT INTO users (
@@ -505,6 +517,7 @@ export function createDbRouter(): express.Router {
       );
       return res.json({ success: true });
     } catch (err: any) {
+      console.error("[MySQL DB Route] Error:", err?.message || err);
       return res.status(500).json({ success: false, error: err?.message });
     }
   });
@@ -517,6 +530,7 @@ export function createDbRouter(): express.Router {
       await db.query("UPDATE users SET password_hash = ? WHERE id = ?", [passwordHash, req.params.id]);
       return res.json({ success: true });
     } catch (err: any) {
+      console.error("[MySQL DB Route] Error:", err?.message || err);
       return res.status(500).json({ success: false, error: err?.message });
     }
   });
@@ -527,6 +541,7 @@ export function createDbRouter(): express.Router {
       await db.query("DELETE FROM users WHERE id = ?", [req.params.id]);
       return res.json({ success: true });
     } catch (err: any) {
+      console.error("[MySQL DB Route] Error:", err?.message || err);
       return res.status(500).json({ success: false, error: err?.message });
     }
   });
@@ -539,6 +554,16 @@ export function createDbRouter(): express.Router {
     try {
       const c = req.body;
       await conn.beginTransaction();
+
+      const courseDeptId = c.departmentId || "dept-1";
+      const [cDeptExists]: any = await conn.query("SELECT id FROM departments WHERE id = ? LIMIT 1", [courseDeptId]);
+      if (cDeptExists.length === 0) {
+        await conn.query(
+          `INSERT IGNORE INTO departments (id, name, code, head_name, status)
+           VALUES (?, ?, ?, 'Department Head', 'active')`,
+          [courseDeptId, c.departmentName || "Computer Science Department", courseDeptId.toUpperCase().slice(0, 16)]
+        );
+      }
 
       await conn.query(
         `INSERT INTO courses (id, course_code, course_name, department_id, semester, academic_year, credits, description, syllabus, status)
@@ -641,6 +666,7 @@ export function createDbRouter(): express.Router {
       await db.query("DELETE FROM courses WHERE id = ?", [req.params.id]);
       return res.json({ success: true });
     } catch (err: any) {
+      console.error("[MySQL DB Route] Error:", err?.message || err);
       return res.status(500).json({ success: false, error: err?.message });
     }
   });
@@ -734,6 +760,7 @@ export function createDbRouter(): express.Router {
       await db.query("DELETE FROM assignments WHERE id = ?", [req.params.id]);
       return res.json({ success: true });
     } catch (err: any) {
+      console.error("[MySQL DB Route] Error:", err?.message || err);
       return res.status(500).json({ success: false, error: err?.message });
     }
   });
@@ -823,6 +850,7 @@ export function createDbRouter(): express.Router {
       await db.query("DELETE FROM submissions WHERE id = ?", [req.params.id]);
       return res.json({ success: true });
     } catch (err: any) {
+      console.error("[MySQL DB Route] Error:", err?.message || err);
       return res.status(500).json({ success: false, error: err?.message });
     }
   });
@@ -917,6 +945,7 @@ export function createDbRouter(): express.Router {
       );
       return res.json({ success: true });
     } catch (err: any) {
+      console.error("[MySQL DB Route] Error:", err?.message || err);
       return res.status(500).json({ success: false, error: err?.message });
     }
   });
@@ -927,6 +956,7 @@ export function createDbRouter(): express.Router {
       await db.query("UPDATE notifications SET is_read = 1 WHERE id = ?", [req.params.id]);
       return res.json({ success: true });
     } catch (err: any) {
+      console.error("[MySQL DB Route] Error:", err?.message || err);
       return res.status(500).json({ success: false, error: err?.message });
     }
   });
@@ -938,6 +968,7 @@ export function createDbRouter(): express.Router {
       await db.query("UPDATE notifications SET is_read = 1 WHERE user_id = ? OR role_scope = 'all'", [userId]);
       return res.json({ success: true });
     } catch (err: any) {
+      console.error("[MySQL DB Route] Error:", err?.message || err);
       return res.status(500).json({ success: false, error: err?.message });
     }
   });
@@ -949,6 +980,7 @@ export function createDbRouter(): express.Router {
       await db.query("DELETE FROM notifications WHERE user_id = ? OR role_scope = 'all'", [userId]);
       return res.json({ success: true });
     } catch (err: any) {
+      console.error("[MySQL DB Route] Error:", err?.message || err);
       return res.status(500).json({ success: false, error: err?.message });
     }
   });
@@ -977,6 +1009,7 @@ export function createDbRouter(): express.Router {
       );
       return res.json({ success: true });
     } catch (err: any) {
+      console.error("[MySQL DB Route] Error:", err?.message || err);
       return res.status(500).json({ success: false, error: err?.message });
     }
   });
@@ -996,6 +1029,7 @@ export function createDbRouter(): express.Router {
       );
       return res.json({ success: true });
     } catch (err: any) {
+      console.error("[MySQL DB Route] Error:", err?.message || err);
       return res.status(500).json({ success: false, error: err?.message });
     }
   });
@@ -1164,6 +1198,7 @@ export function createDbRouter(): express.Router {
 
       return res.json({ success: true });
     } catch (err: any) {
+      console.error("[MySQL DB Route] Error:", err?.message || err);
       return res.status(500).json({ success: false, error: err?.message });
     }
   });

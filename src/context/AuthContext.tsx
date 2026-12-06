@@ -216,6 +216,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     setUser(newUser);
     storage.setCurrentUserId(newUser.id);
+    recordLoginAndNotify(newUser);
 
     if (role === 'student') {
       const courses = storage.getCourses();

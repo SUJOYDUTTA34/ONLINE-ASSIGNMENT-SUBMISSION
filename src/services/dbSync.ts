@@ -63,9 +63,16 @@ export function syncToApi(
     method,
     headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
-  }).catch((err) => {
-    console.warn(`[MySQL Sync] ${method} ${path} notice:`, err?.message || err);
-  });
+  })
+    .then(async (res) => {
+      if (!res.ok) {
+        const text = await res.text().catch(() => '');
+        console.error(`[MySQL Sync Error] ${method} ${path} (${res.status}):`, text);
+      }
+    })
+    .catch((err) => {
+      console.warn(`[MySQL Sync] ${method} ${path} notice:`, err?.message || err);
+    });
 }
 
 const DB_SESSION_KEY = 'oass_db_login_session_id_v1';
