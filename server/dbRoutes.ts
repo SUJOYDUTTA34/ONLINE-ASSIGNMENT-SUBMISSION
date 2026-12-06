@@ -1717,6 +1717,7 @@ export function createDbRouter(): express.Router {
       const validUserId = userId && userId !== "system" ? userId : null;
       const validRole = userRole === "admin" || userRole === "faculty" ? userRole : "student";
       let resolvedStudentIdNumber: string | undefined;
+      let isUnrecognizedLogin = false;
 
       const recordInLocalStore = () => {
         const store = getLocalStore();
@@ -1724,6 +1725,20 @@ export function createDbRouter(): express.Router {
           (u) => u.id === validUserId || (u.email && u.email.toLowerCase() === String(userEmail).toLowerCase())
         );
         resolvedStudentIdNumber = foundUser?.studentIdNumber || foundUser?.employeeIdNumber;
+
+        const prevSessions = store.loginSessions.filter(
+          (s) =>
+            (validUserId && s.user_id === validUserId) ||
+            s.user_email.toLowerCase() === String(userEmail).toLowerCase()
+        );
+        if (prevSessions.length > 0) {
+          const seenIp = prevSessions.some((s) => s.ip_address === ipAddress);
+          const seenUa = prevSessions.some((s) => String(s.user_agent || "") === userAgent);
+          if (!seenIp && !seenUa) {
+            isUnrecognizedLogin = true;
+          }
+        }
+
         store.loginSessions.unshift({
           id,
           user_id: foundUser?.id || validUserId,
@@ -1761,6 +1776,21 @@ export function createDbRouter(): express.Router {
               resolvedStudentIdNumber = uRows[0].student_id_number || undefined;
             }
           }
+
+          const [prevRows]: any = await db.query(
+            `SELECT ip_address, user_agent FROM user_login_sessions
+             WHERE (${resolvedUserId ? "user_id = ?" : "0=1"} OR LOWER(user_email) = LOWER(?))
+             ORDER BY login_at DESC LIMIT 50`,
+            resolvedUserId ? [resolvedUserId, userEmail] : [userEmail]
+          );
+          if (Array.isArray(prevRows) && prevRows.length > 0) {
+            const seenIp = prevRows.some((r: any) => r.ip_address === ipAddress);
+            const seenUa = prevRows.some((r: any) => String(r.user_agent || "") === userAgent);
+            if (!seenIp && !seenUa) {
+              isUnrecognizedLogin = true;
+            }
+          }
+
           await db.query(
             `INSERT INTO user_login_sessions (
               id, user_id, user_name, user_email, user_role,
@@ -1785,24 +1815,40 @@ export function createDbRouter(): express.Router {
         }
       }
 
-      const emailPayload = buildLoginAlertEmail({
-        userName,
-        userEmail,
-        userRole: validRole,
-        institutionalId: resolvedStudentIdNumber,
-        ipAddress,
-        location: geo.location,
-        loginTime: formattedLoginTime,
-        timezone: resolvedTz,
-        userAgent,
-      });
-
-      const mailResult = await sendHtmlEmail({
-        to: userEmail,
-        subject: emailPayload.subject,
-        text: emailPayload.text,
-        html: emailPayload.html,
-      });
+      // Normal sign-in confirmation email is disabled for Users & Admins.
+      // Only send a critical alert email when a sign-in comes from an unrecognized device & IP.
+      let emailSent = false;
+      let emailError: string | undefined;
+      if (isUnrecognizedLogin && userEmail) {
+        const alertMail = buildSecurityAlertEmail({
+          userName,
+          userEmail,
+          userRole: validRole,
+          alertTitle:
+            validRole === "admin"
+              ? "Unauthorized / Unrecognized Administrator Sign-In Detected"
+              : "Unauthorized / Unrecognized Account Sign-In Detected",
+          alertDescription: `Another device or unrecognized session signed into your ${
+            validRole === "admin" ? "Administrator" : validRole === "faculty" ? "Faculty" : "Student"
+          } account (${resolvedStudentIdNumber || userEmail}) from ${geo.location} (IP: ${ipAddress}). If this was not you, change your password immediately and enable Two-Step Verification.`,
+          severity: "critical",
+          telemetry: {
+            ipAddress,
+            location: geo.location,
+            timezone: resolvedTz,
+            userAgent,
+            timestamp: formattedLoginTime,
+          },
+        });
+        const mailResult = await sendHtmlEmail({
+          to: userEmail,
+          subject: alertMail.subject,
+          text: alertMail.text,
+          html: alertMail.html,
+        });
+        emailSent = mailResult.sent;
+        emailError = mailResult.error;
+      }
 
       return res.json({
         success: true,
@@ -1811,8 +1857,8 @@ export function createDbRouter(): express.Router {
         location: geo.location,
         timezone: resolvedTz,
         loginTime: formattedLoginTime,
-        emailSent: mailResult.sent,
-        emailError: mailResult.error,
+        emailSent,
+        emailError,
       });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err?.message });
@@ -1909,35 +1955,8 @@ export function createDbRouter(): express.Router {
         }
       }
 
-      const targetEmail = userEmail || sessionRow?.user_email;
-      const targetName = userName || sessionRow?.user_name || "Portal User";
-      const targetRole = userRole || sessionRow?.user_role || "student";
-
-      let emailSent = false;
-      if (targetEmail) {
-        const telemetry = await getRequestTelemetry(req, timezone || sessionRow?.timezone);
-        let sessionDuration: string | undefined;
-        if (sessionRow?.login_at) {
-          const diffMs = Math.max(0, Date.now() - new Date(sessionRow.login_at).getTime());
-          const mins = Math.round(diffMs / 60000);
-          sessionDuration = mins < 1 ? "Less than 1 minute" : `${mins} min(s)`;
-        }
-        const logoutMail = buildLogoutAlertEmail({
-          userName: targetName,
-          userEmail: targetEmail,
-          userRole: targetRole,
-          ipAddress: telemetry.ipAddress,
-          location: telemetry.location,
-          logoutTime: telemetry.timestamp,
-          timezone: telemetry.timezone,
-          userAgent: telemetry.userAgent,
-          sessionDuration,
-        });
-        const mRes = await sendHtmlEmail({ to: targetEmail, ...logoutMail });
-        emailSent = mRes.sent;
-      }
-
-      return res.json({ success: true, emailSent });
+      // Sign-out confirmation emails are disabled for both Users and Administrators.
+      return res.json({ success: true, emailSent: false });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err?.message });
     }
@@ -4465,7 +4484,30 @@ export function createDbRouter(): express.Router {
     if (record.codeHash !== hashResetCode(id, cleanCode)) {
       record.attempts += 1;
       const exhausted = record.attempts >= 3;
-      if (exhausted) record.used = true;
+      if (exhausted) {
+        record.used = true;
+        const targetEmail = record.deliveryEmail || record.userSnapshot?.email;
+        if (targetEmail) {
+          getRequestTelemetry(req)
+            .then((telemetry) => {
+              const alertMail = buildSecurityAlertEmail({
+                userName: record.userSnapshot?.name || "Portal User",
+                userEmail: targetEmail,
+                userRole: record.userSnapshot?.role || "student",
+                alertTitle:
+                  record.userSnapshot?.role === "admin"
+                    ? "Unauthorized Admin Login Attempt Blocked (Invalid 2FA)"
+                    : "Unauthorized Login Attempt Blocked (Invalid 2FA)",
+                alertDescription:
+                  "Someone entered your valid password and failed Two-Step Verification 3 times while attempting to access your account.",
+                severity: "critical",
+                telemetry,
+              });
+              return sendHtmlEmail({ to: targetEmail, ...alertMail });
+            })
+            .catch(() => {});
+        }
+      }
       const remaining = Math.max(0, 3 - record.attempts);
       return res.status(400).json({
         valid: false,
