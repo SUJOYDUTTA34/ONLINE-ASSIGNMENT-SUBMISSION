@@ -125,14 +125,18 @@ export const SettingsView: React.FC = () => {
     });
     setIsSavingTwoFactor(false);
     if (res.success) {
-      playAudioEffect('notification');
+      playAudioEffect('chime');
       const successMsg =
         res.message ||
         (nextEnabled
           ? `Two-Step Verification enabled via ${nextMethod === 'phone' ? 'Phone Number' : 'Email'}.`
           : 'Two-Step Verification turned off.');
       setTwoFactorFeedback({ type: 'success', message: successMsg });
-      showToast('Two-Step Verification Updated', successMsg, 'success');
+      showToast({
+        type: 'success',
+        title: 'Two-Step Verification Updated',
+        message: successMsg,
+      });
     } else {
       setTwoFactorFeedback({ type: 'error', message: res.message || 'Could not update Two-Step Verification settings.' });
     }

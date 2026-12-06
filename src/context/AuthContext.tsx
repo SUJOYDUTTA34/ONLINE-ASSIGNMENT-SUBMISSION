@@ -118,39 +118,57 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       warmupBackendConnection();
 
       // 2. Instant local initialization & cryptographic session restore (no network wait)
-      storage.init();
       let activeUser: User | null = null;
-      const sessionToken = retrieveSessionToken();
-      if (sessionToken) {
-        const verifyResult = await verifySessionToken(sessionToken);
-        if (verifyResult.valid && verifyResult.payload) {
-          const existing = storage.getUserById(verifyResult.payload.userId);
-          if (existing && existing.status === 'active') {
-            activeUser = existing;
-            storage.setCurrentUserId(existing.id);
+      try {
+        storage.init();
+        const sessionToken = retrieveSessionToken();
+        if (sessionToken) {
+          try {
+            const verifyResult = await verifySessionToken(sessionToken);
+            if (verifyResult.valid && verifyResult.payload) {
+              const existing = storage.getUserById(verifyResult.payload.userId);
+              if (existing && existing.status === 'active') {
+                activeUser = existing;
+                storage.setCurrentUserId(existing.id);
+              }
+            }
+          } catch {
+            // Fallback to stored user ID if Web Crypto is restricted on non-HTTPS origin
+          }
+          if (!activeUser) {
+            removeSessionToken();
+            const fallbackUserId = storage.getCurrentUserId();
+            const fallbackExisting = fallbackUserId ? storage.getUserById(fallbackUserId) : undefined;
+            if (fallbackExisting && fallbackExisting.status === 'active') {
+              activeUser = fallbackExisting;
+            } else {
+              storage.setCurrentUserId('');
+            }
+          }
+        } else {
+          const storedUserId = storage.getCurrentUserId();
+          if (storedUserId) {
+            const existing = storage.getUserById(storedUserId);
+            if (existing && existing.status === 'active') {
+              activeUser = existing;
+              try {
+                const token = await createSessionToken(existing);
+                storeSessionToken(token);
+              } catch {
+                // Non-fatal if subtle crypto is unavailable
+              }
+            } else {
+              storage.setCurrentUserId('');
+            }
           }
         }
-        if (!activeUser) {
-          removeSessionToken();
-          storage.setCurrentUserId('');
+      } catch (err) {
+        console.warn('[AuthContext] Session restore notice:', err);
+      } finally {
+        if (!cancelled) {
+          if (activeUser) setUser(activeUser);
+          setIsLoading(false);
         }
-      } else {
-        const storedUserId = storage.getCurrentUserId();
-        if (storedUserId) {
-          const existing = storage.getUserById(storedUserId);
-          if (existing && existing.status === 'active') {
-            activeUser = existing;
-            const token = await createSessionToken(existing);
-            storeSessionToken(token);
-          } else {
-            storage.setCurrentUserId('');
-          }
-        }
-      }
-
-      if (!cancelled) {
-        if (activeUser) setUser(activeUser);
-        setIsLoading(false);
       }
 
       // 3. Background DB sync (slightly deferred so initial render & human-challenge complete first)

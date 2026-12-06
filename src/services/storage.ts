@@ -60,7 +60,16 @@ function getItem<T>(key: string, fallback: T): T {
       localStorage.setItem(key, JSON.stringify(fallback));
       return fallback;
     }
-    return JSON.parse(val);
+    const parsed = JSON.parse(val);
+    if (parsed === null || parsed === undefined) {
+      localStorage.setItem(key, JSON.stringify(fallback));
+      return fallback;
+    }
+    if (Array.isArray(fallback) && !Array.isArray(parsed)) {
+      localStorage.setItem(key, JSON.stringify(fallback));
+      return fallback;
+    }
+    return parsed;
   } catch {
     // Sanitized: No user payload or context leaked to logs
     console.error('Storage read notice for key:', key);
