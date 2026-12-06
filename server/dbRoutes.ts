@@ -5356,48 +5356,85 @@ export function createDbRouter(): express.Router {
         try {
           await ensureExtendedAuditTables();
           const db = getDbPool();
-          await db.query(
-            `INSERT INTO visitor_location_logs (
-              id, user_id, user_name, user_email, user_role, ip_address,
-              latitude, longitude, accuracy_meters, geolocation, google_maps_url,
-              location_source, page_url, timezone, user_agent, visited_at_ist, updated_at_ist, visited_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON DUPLICATE KEY UPDATE
-              user_id = COALESCE(VALUES(user_id), user_id),
-              user_name = COALESCE(VALUES(user_name), user_name),
-              user_email = COALESCE(VALUES(user_email), user_email),
-              user_role = IF(VALUES(user_role) <> 'visitor', VALUES(user_role), user_role),
-              ip_address = VALUES(ip_address),
-              latitude = IF(VALUES(location_source) = 'gps' OR location_source <> 'gps', VALUES(latitude), latitude),
-              longitude = IF(VALUES(location_source) = 'gps' OR location_source <> 'gps', VALUES(longitude), longitude),
-              accuracy_meters = IF(VALUES(location_source) = 'gps', VALUES(accuracy_meters), accuracy_meters),
-              geolocation = IF(VALUES(location_source) = 'gps' OR location_source <> 'gps', VALUES(geolocation), geolocation),
-              google_maps_url = IF(VALUES(location_source) = 'gps' OR location_source <> 'gps', VALUES(google_maps_url), google_maps_url),
-              location_source = IF(VALUES(location_source) = 'gps' OR location_source <> 'gps', VALUES(location_source), location_source),
-              page_url = COALESCE(VALUES(page_url), page_url),
-              timezone = VALUES(timezone),
-              updated_at_ist = VALUES(updated_at_ist)`,
-            [
-              id,
-              cleanUserId,
-              cleanUserName,
-              cleanUserEmail,
-              cleanUserRole,
-              ipAddress,
-              finalLat,
-              finalLng,
-              accuracyVal,
-              geolocationLabel,
-              googleMapsUrl,
-              locationSource,
-              cleanPageUrl,
-              resolvedTz,
-              userAgent,
-              nowIst,
-              nowIst,
-              toMysqlDatetime(now),
-            ]
+          const [existingRows]: any = await db.query(
+            `SELECT id, user_id, user_name, user_email, user_role,
+                    latitude, longitude, accuracy_meters, geolocation, google_maps_url, location_source, page_url
+             FROM visitor_location_logs WHERE id = ? LIMIT 1`,
+            [id]
           );
+
+          if (!existingRows || existingRows.length === 0) {
+            await db.query(
+              `INSERT INTO visitor_location_logs (
+                id, user_id, user_name, user_email, user_role, ip_address,
+                latitude, longitude, accuracy_meters, geolocation, google_maps_url,
+                location_source, page_url, timezone, user_agent, visited_at_ist, updated_at_ist, visited_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              [
+                id,
+                cleanUserId,
+                cleanUserName,
+                cleanUserEmail,
+                cleanUserRole,
+                ipAddress,
+                finalLat,
+                finalLng,
+                accuracyVal,
+                geolocationLabel,
+                googleMapsUrl,
+                locationSource,
+                cleanPageUrl,
+                resolvedTz,
+                userAgent,
+                nowIst,
+                nowIst,
+                toMysqlDatetime(now),
+              ]
+            );
+          } else {
+            const existing = existingRows[0];
+            const shouldOverwriteLocation =
+              locationSource === "gps" || existing.location_source !== "gps";
+            const nextLat = shouldOverwriteLocation ? finalLat : existing.latitude;
+            const nextLng = shouldOverwriteLocation ? finalLng : existing.longitude;
+            const nextAccuracy =
+              locationSource === "gps" ? accuracyVal : existing.accuracy_meters;
+            const nextGeo = shouldOverwriteLocation
+              ? geolocationLabel
+              : existing.geolocation;
+            const nextMapsUrl = shouldOverwriteLocation
+              ? googleMapsUrl
+              : existing.google_maps_url;
+            const nextSource = shouldOverwriteLocation
+              ? locationSource
+              : existing.location_source;
+
+            await db.query(
+              `UPDATE visitor_location_logs
+               SET user_id = ?, user_name = ?, user_email = ?, user_role = ?,
+                   ip_address = ?, latitude = ?, longitude = ?, accuracy_meters = ?,
+                   geolocation = ?, google_maps_url = ?, location_source = ?,
+                   page_url = ?, timezone = ?, updated_at_ist = ?
+               WHERE id = ?`,
+              [
+                cleanUserId ?? existing.user_id ?? null,
+                cleanUserName ?? existing.user_name ?? null,
+                cleanUserEmail ?? existing.user_email ?? null,
+                cleanUserRole !== "visitor" ? cleanUserRole : existing.user_role || "visitor",
+                ipAddress,
+                nextLat,
+                nextLng,
+                nextAccuracy,
+                nextGeo,
+                nextMapsUrl,
+                nextSource,
+                cleanPageUrl ?? existing.page_url ?? null,
+                resolvedTz,
+                nowIst,
+                id,
+              ]
+            );
+          }
           savedToDb = true;
         } catch (err: any) {
           dbError = err?.message || "Failed to insert visitor log";

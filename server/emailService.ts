@@ -368,7 +368,7 @@ export async function lookupIpLocation(
   }
 
   const cached = ipGeoCache.get(ip);
-  if (cached && cached.expiresAt > Date.now()) {
+  if (cached && cached.expiresAt > Date.now() && cached.latitude !== null && cached.longitude !== null) {
     return {
       location: cached.location,
       timezone: cached.timezone,
@@ -377,59 +377,118 @@ export async function lookupIpLocation(
     };
   }
 
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 1500);
-    const res = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}`, {
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-
-    if (res.ok) {
-      const data: any = await res.json();
-      if (data?.success !== false && (data.city || data.country || data.latitude !== undefined)) {
-        const parts = [data.city, data.region, data.country].filter(Boolean);
-        const result = {
+  const providers: Array<() => Promise<{
+    location: string;
+    timezone?: string;
+    latitude: number | null;
+    longitude: number | null;
+  } | null>> = [
+    async () => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 2000);
+      try {
+        const res = await fetch(`https://get.geojs.io/v1/ip/geo/${encodeURIComponent(ip)}.json`, {
+          signal: controller.signal,
+          headers: { "User-Agent": "ScholarisPortal/1.0" },
+        });
+        if (!res.ok) return null;
+        const data: any = await res.json();
+        const lat = parseCoord(data?.latitude);
+        const lng = parseCoord(data?.longitude);
+        if (lat === null && lng === null && !data?.city && !data?.country) return null;
+        const parts = [data?.city, data?.region, data?.country].filter(Boolean);
+        return {
           location: parts.length > 0 ? parts.join(", ") : "Unknown Location",
-          timezone: data.timezone?.id || undefined,
-          latitude: parseCoord(data.latitude),
-          longitude: parseCoord(data.longitude),
+          timezone: data?.timezone || undefined,
+          latitude: lat,
+          longitude: lng,
         };
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+    async () => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 2000);
+      try {
+        const res = await fetch(
+          `http://ip-api.com/json/${encodeURIComponent(ip)}?fields=status,country,regionName,city,lat,lon,timezone`,
+          { signal: controller.signal }
+        );
+        if (!res.ok) return null;
+        const data: any = await res.json();
+        if (data?.status !== "success") return null;
+        const parts = [data?.city, data?.regionName, data?.country].filter(Boolean);
+        return {
+          location: parts.length > 0 ? parts.join(", ") : "Unknown Location",
+          timezone: data?.timezone || undefined,
+          latitude: parseCoord(data?.lat),
+          longitude: parseCoord(data?.lon),
+        };
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+    async () => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 2000);
+      try {
+        const res = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}`, {
+          signal: controller.signal,
+        });
+        if (!res.ok) return null;
+        const data: any = await res.json();
+        if (data?.success === false) return null;
+        const lat = parseCoord(data?.latitude);
+        const lng = parseCoord(data?.longitude);
+        if (lat === null && lng === null && !data?.city && !data?.country) return null;
+        const parts = [data?.city, data?.region, data?.country].filter(Boolean);
+        return {
+          location: parts.length > 0 ? parts.join(", ") : "Unknown Location",
+          timezone: data?.timezone?.id || undefined,
+          latitude: lat,
+          longitude: lng,
+        };
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+    async () => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 2000);
+      try {
+        const res = await fetch(`https://freeipapi.com/api/json/${encodeURIComponent(ip)}`, {
+          signal: controller.signal,
+        });
+        if (!res.ok) return null;
+        const data: any = await res.json();
+        const lat = parseCoord(data?.latitude);
+        const lng = parseCoord(data?.longitude);
+        if (lat === null && lng === null && !data?.cityName && !data?.countryName) return null;
+        const parts = [data?.cityName, data?.regionName, data?.countryName].filter(Boolean);
+        return {
+          location: parts.length > 0 ? parts.join(", ") : "Unknown Location",
+          timezone: Array.isArray(data?.timeZones) ? data.timeZones[0] : undefined,
+          latitude: lat,
+          longitude: lng,
+        };
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+  ];
+
+  for (const lookup of providers) {
+    try {
+      const result = await lookup();
+      if (result && (result.latitude !== null || result.longitude !== null)) {
         if (ipGeoCache.size > 500) ipGeoCache.clear();
         ipGeoCache.set(ip, { ...result, expiresAt: Date.now() + 60 * 60 * 1000 });
         return result;
       }
+    } catch {
+      // Try next provider
     }
-  } catch {
-    // Try secondary geo API fallback below
-  }
-
-  try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 1500);
-    const res = await fetch(`https://ipapi.co/${encodeURIComponent(ip)}/json/`, {
-      signal: controller.signal,
-      headers: { "User-Agent": "ScholarisPortal/1.0" },
-    });
-    clearTimeout(timer);
-
-    if (res.ok) {
-      const data: any = await res.json();
-      if (!data?.error && (data.city || data.country_name || data.latitude !== undefined)) {
-        const parts = [data.city, data.region, data.country_name || data.country].filter(Boolean);
-        const result = {
-          location: parts.length > 0 ? parts.join(", ") : "Unknown Location",
-          timezone: data.timezone || undefined,
-          latitude: parseCoord(data.latitude),
-          longitude: parseCoord(data.longitude),
-        };
-        if (ipGeoCache.size > 500) ipGeoCache.clear();
-        ipGeoCache.set(ip, { ...result, expiresAt: Date.now() + 60 * 60 * 1000 });
-        return result;
-      }
-    }
-  } catch {
-    // Non-fatal: fall back gracefully
   }
 
   if (cfCity || cfCountry) {

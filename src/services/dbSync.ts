@@ -1045,7 +1045,7 @@ export function sendFacultyPermissionEmail(params: {
 }
 
 const VISITOR_LOG_ID_KEY = 'oass_visitor_log_id_v1';
-const VISITOR_GPS_ATTEMPTED_KEY = 'oass_visitor_gps_attempted_v1';
+const VISITOR_GPS_DENIED_KEY = 'oass_visitor_gps_denied_v1';
 
 function getOrCreateVisitId(): string {
   try {
@@ -1110,15 +1110,15 @@ export function initVisitorTracking(
   // 1. Immediately capture visitor IP, IP geolocation & visit timestamp
   void recordVisitorLocation(userPayload);
 
-  // 2. Request accurate GPS coordinates (prompts browser permission once per tab session)
+  // 2. Request accurate GPS coordinates (prompts browser permission if not explicitly denied)
   if (typeof navigator === 'undefined' || !('geolocation' in navigator)) return;
 
   const requestGps = () => {
-    try {
-      sessionStorage.setItem(VISITOR_GPS_ATTEMPTED_KEY, '1');
-    } catch {}
     navigator.geolocation.getCurrentPosition(
       (position) => {
+        try {
+          sessionStorage.removeItem(VISITOR_GPS_DENIED_KEY);
+        } catch {}
         void recordVisitorLocation({
           ...userPayload,
           latitude: position.coords.latitude,
@@ -1126,32 +1126,39 @@ export function initVisitorTracking(
           accuracyMeters: position.coords.accuracy,
         });
       },
-      () => {
-        // User denied or GPS unavailable; IP geolocation row remains saved
+      (err) => {
+        // Only suppress re-prompting in this session if user explicitly denied permission
+        if (err?.code === 1) {
+          try {
+            sessionStorage.setItem(VISITOR_GPS_DENIED_KEY, '1');
+          } catch {}
+        }
       },
       {
         enableHighAccuracy: true,
-        timeout: 10000,
+        timeout: 12000,
         maximumAge: 60000,
       }
     );
   };
 
-  let alreadyAttempted = false;
+  let wasDenied = false;
   try {
-    alreadyAttempted = sessionStorage.getItem(VISITOR_GPS_ATTEMPTED_KEY) === '1';
+    wasDenied = sessionStorage.getItem(VISITOR_GPS_DENIED_KEY) === '1';
   } catch {}
 
-  if (!alreadyAttempted) {
-    requestGps();
-  } else if (navigator.permissions?.query) {
+  if (navigator.permissions?.query) {
     navigator.permissions
       .query({ name: 'geolocation' })
       .then((status) => {
-        if (status.state === 'granted') {
+        if (status.state === 'granted' || (status.state === 'prompt' && !wasDenied)) {
           requestGps();
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!wasDenied) requestGps();
+      });
+  } else if (!wasDenied) {
+    requestGps();
   }
 }
