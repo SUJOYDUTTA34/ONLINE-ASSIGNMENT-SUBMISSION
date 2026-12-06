@@ -31,8 +31,8 @@ function hasSmtpConfig(): boolean {
 export function isEmailConfigured(): boolean {
   return Boolean(
     process.env.BREVO_API_KEY?.trim() ||
-      process.env.EMAIL_WEBHOOK_URL?.trim() ||
-      hasSmtpConfig()
+    process.env.EMAIL_WEBHOOK_URL?.trim() ||
+    hasSmtpConfig()
   );
 }
 
@@ -377,9 +377,9 @@ export async function lookupIpLocation(
 export function isSmsConfigured(): boolean {
   return Boolean(
     process.env.SMS_WEBHOOK_URL?.trim() ||
-      (process.env.TWILIO_ACCOUNT_SID?.trim() &&
-        process.env.TWILIO_AUTH_TOKEN?.trim() &&
-        process.env.TWILIO_FROM?.trim())
+    (process.env.TWILIO_ACCOUNT_SID?.trim() &&
+      process.env.TWILIO_AUTH_TOKEN?.trim() &&
+      process.env.TWILIO_FROM?.trim())
   );
 }
 
@@ -446,6 +446,132 @@ export async function sendSmsOtp(
   }
 
   return { sent: false, provider: "none", error: "SMS gateway is not configured." };
+}
+
+let cachedTelegramBotUsername: string | null = null;
+
+export function isTelegramConfigured(): boolean {
+  return Boolean(process.env.TELEGRAM_BOT_TOKEN?.trim());
+}
+
+export async function getTelegramBotUsername(): Promise<string | null> {
+  const envName = process.env.TELEGRAM_BOT_USERNAME?.trim().replace(/^@/, "");
+  if (envName) {
+    cachedTelegramBotUsername = envName;
+    return envName;
+  }
+  if (cachedTelegramBotUsername) return cachedTelegramBotUsername;
+
+  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  if (!token) return null;
+
+  try {
+    const res = await fetchWithTimeout(
+      `https://api.telegram.org/bot${encodeURIComponent(token)}/getMe`,
+      { method: "GET" },
+      5000
+    );
+    if (!res.ok) return null;
+    const json: any = await res.json();
+    const uname = json?.result?.username ? String(json.result.username).trim() : "";
+    if (uname) {
+      cachedTelegramBotUsername = uname;
+      return uname;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export async function sendTelegramMessage(
+  chatId: string,
+  text: string,
+  parseMode?: "HTML"
+): Promise<{ sent: boolean; error?: string }> {
+  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  const cleanChatId = String(chatId || "").trim();
+  if (!token) {
+    return { sent: false, error: "TELEGRAM_BOT_TOKEN is not configured on the server." };
+  }
+  if (!cleanChatId) {
+    return { sent: false, error: "Telegram chat ID is missing." };
+  }
+
+  try {
+    const res = await fetchWithTimeout(
+      `https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chat_id: cleanChatId,
+          text,
+          ...(parseMode ? { parse_mode: parseMode } : {}),
+          disable_web_page_preview: true,
+        }),
+      },
+      7000
+    );
+    const json: any = await res.json().catch(() => null);
+    if (res.ok && json?.ok) {
+      return { sent: true };
+    }
+    return {
+      sent: false,
+      error: json?.description || `Telegram API HTTP ${res.status}`,
+    };
+  } catch (err: any) {
+    return { sent: false, error: err?.message || "Telegram API request failed." };
+  }
+}
+
+export async function sendTelegramOtp(params: {
+  chatId: string;
+  userName: string;
+  userRole: string;
+  code: string;
+  ipAddress?: string;
+  location?: string;
+}): Promise<{ sent: boolean; error?: string }> {
+  const safeName = params.userName.replace(/[<>&]/g, "");
+  const safeCode = params.code.replace(/[<>&]/g, "");
+  const safeRole = params.userRole.replace(/[<>&]/g, "").toUpperCase();
+  const safeLoc = (params.location || "Web Portal").replace(/[<>&]/g, "");
+  const safeIp = (params.ipAddress || "Unknown IP").replace(/[<>&]/g, "");
+
+  const msg = [
+    `🔐 <b>Scholaris Two-Step Login Code</b>`,
+    ``,
+    `Hello <b>${safeName}</b> (${safeRole}),`,
+    `Your 6-digit verification code is:`,
+    ``,
+    `<code>${safeCode}</code>`,
+    ``,
+    `⏳ Valid for <b>10 minutes</b> (tap code to copy)`,
+    `📍 Request: ${safeLoc} (${safeIp})`,
+    ``,
+    `If you did not try to sign in, ignore this message and change your password.`,
+  ].join("\n");
+
+  return sendTelegramMessage(params.chatId, msg, "HTML");
+}
+
+export async function fetchTelegramRecentUpdates(): Promise<any[]> {
+  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
+  if (!token) return [];
+  try {
+    const res = await fetchWithTimeout(
+      `https://api.telegram.org/bot${encodeURIComponent(token)}/getUpdates?limit=40&timeout=0`,
+      { method: "GET" },
+      6000
+    );
+    if (!res.ok) return [];
+    const json: any = await res.json().catch(() => null);
+    return Array.isArray(json?.result) ? json.result : [];
+  } catch {
+    return [];
+  }
 }
 
 export {
@@ -524,11 +650,10 @@ export function buildDeletionDecisionStudentEmail(params: {
       by <strong>${escapeHtml(params.reviewedByName)}</strong>.
     </p>
     <div style="background-color:${isApproved ? "#ecfdf5" : "#fff1f2"};border-left:4px solid ${isApproved ? "#10b981" : "#f43f5e"};padding:14px 18px;border-radius:10px;margin-bottom:22px;font-size:13px;color:${isApproved ? "#065f46" : "#9f1239"};line-height:1.6;">
-      ${
-        isApproved
-          ? "You can now open Settings -> Data Privacy & Account Erasure and click 'Confirm & Permanently Delete' to complete your account deletion."
-          : "Your account remains active. Please contact your institutional administrator if you have questions."
-      }
+      ${isApproved
+      ? "You can now open Settings -> Data Privacy & Account Erasure and click 'Confirm & Permanently Delete' to complete your account deletion."
+      : "Your account remains active. Please contact your institutional administrator if you have questions."
+    }
     </div>
     <div style="text-align:center;">
       <a href="${escapeHtml(SITE_URL)}" style="display:inline-block;background-color:${isApproved ? "#059669" : "#0f172a"};color:#ffffff;font-size:13.5px;font-weight:700;text-decoration:none;padding:13px 28px;border-radius:12px;">
