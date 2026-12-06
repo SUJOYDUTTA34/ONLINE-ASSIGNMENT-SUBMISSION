@@ -17,7 +17,7 @@ import {
 import { testDbConnection } from "./server/db";
 import { createDbRouter } from "./server/dbRoutes";
 import { createEmailRouter } from "./server/emailRoutes";
-import { sendHtmlEmail } from "./server/emailService";
+import { sendHtmlEmail, isEmailConfigured, getEmailProviderName } from "./server/emailService";
 
 async function startServer() {
   const app = express();
@@ -443,6 +443,13 @@ async function startServer() {
       console.log(`[MySQL] Connected to database "${dbStatus.database}"`);
     } else {
       console.warn(`[MySQL] Not connected (${dbStatus.error}). Check DB_HOST/DB_USER/DB_PASSWORD/DB_NAME in .env`);
+    }
+    if (isEmailConfigured()) {
+      console.log(`[Email] Provider configured: ${getEmailProviderName()}`);
+    } else {
+      console.warn(
+        "[Email] Not configured. Set BREVO_API_KEY, EMAIL_WEBHOOK_URL, or SMTP_HOST/SMTP_USER/SMTP_PASS in .env to enable OTP and notification emails."
+      );
     }
   });
 }

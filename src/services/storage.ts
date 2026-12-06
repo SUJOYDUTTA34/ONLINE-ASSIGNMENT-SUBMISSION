@@ -274,7 +274,7 @@ export const storage = {
     // Exact match only: primary email, alternate email, student ID number, or employee ID number
     const directMatch = rawUsers.find(
       (u) =>
-        u.email.toLowerCase() === term ||
+        (u.email || '').toLowerCase() === term ||
         (u.alternateEmail && u.alternateEmail.toLowerCase() === term) ||
         (u.studentIdNumber && u.studentIdNumber.toLowerCase() === term) ||
         (u.employeeIdNumber && u.employeeIdNumber.toLowerCase() === term)
@@ -422,16 +422,15 @@ export const storage = {
   updateUserPassword(userId: string, newPasswordHash: string): boolean {
     const users = getItem<User[]>(KEYS.USERS, INITIAL_USERS);
     const index = users.findIndex((u) => u.id === userId);
-    if (index < 0) return false;
 
     // Secure: Store hash in isolated credentials store, remove from user record
     setStoredCredentialHash(userId, newPasswordHash);
     syncToApi(`/users/${userId}/password`, 'PATCH', { passwordHash: newPasswordHash });
-    if (users[index].password) {
+    if (index >= 0 && users[index].password) {
       delete users[index].password;
       setItem(KEYS.USERS, users);
     }
-    return true;
+    return index >= 0;
   },
 
   saveUser(user: User, caller?: User): User {

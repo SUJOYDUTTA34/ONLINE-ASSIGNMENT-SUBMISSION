@@ -1,10 +1,22 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { PasswordStrength } from '@/components/ui/password-strength';
 import { ShinyButton } from '@/components/ui/shiny-button';
 import { useAuth } from '../../context/AuthContext';
+import { fetchEmailStatus } from '../../services/dbSync';
 import { ThemeToggle } from '../common/ThemeToggle';
-import { X, Mail, KeyRound, CheckCircle2, AlertCircle, ArrowRight } from 'lucide-react';
+import {
+  X,
+  Mail,
+  KeyRound,
+  CheckCircle2,
+  AlertCircle,
+  ArrowRight,
+  ArrowLeft,
+  RefreshCw,
+  Eye,
+  EyeOff,
+} from 'lucide-react';
 
 interface ForgotPasswordModalProps {
   isOpen: boolean;
@@ -20,46 +32,128 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
   onBackToLogin,
 }) => {
   const returnToLogin = onBackToLogin || onSuccessReturnLogin || onClose;
-  const { resetPasswordRequest, confirmResetPassword } = useAuth();
+  const { resetPasswordRequest, verifyResetCode, confirmResetPassword } = useAuth();
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [email, setEmail] = useState('');
+  const [deliveredTo, setDeliveredTo] = useState('');
   const [code, setCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPass, setConfirmPass] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPass, setShowConfirmPass] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
+  const [emailConfigWarning, setEmailConfigWarning] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  // Reset modal state cleanly whenever opened/closed and check backend email status
+  useEffect(() => {
+    if (!isOpen) return;
+    setStep(1);
+    setEmail('');
+    setDeliveredTo('');
+    setCode('');
+    setNewPassword('');
+    setConfirmPass('');
+    setShowNewPassword(false);
+    setShowConfirmPass(false);
+    setError(null);
+    setInfoMessage(null);
+    setEmailConfigWarning(null);
+    setLoading(false);
+    setResendCooldown(0);
+
+    let active = true;
+    fetchEmailStatus().then((status) => {
+      if (!active) return;
+      if (status && !status.configured) {
+        setEmailConfigWarning(
+          'Email service is not configured on the backend server (missing BREVO_API_KEY, EMAIL_WEBHOOK_URL, or SMTP_* in .env). Verification codes cannot be sent until configured.'
+        );
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setTimeout(() => setResendCooldown((prev) => Math.max(0, prev - 1)), 1000);
+    return () => clearTimeout(timer);
+  }, [resendCooldown]);
 
   const handleStep1 = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!email.trim()) {
-      setError('Please enter your institutional email.');
+    setInfoMessage(null);
+
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setError('Please enter a valid registered email address.');
       return;
     }
+
     setLoading(true);
-    const res = await resetPasswordRequest(email);
+    const res = await resetPasswordRequest(trimmedEmail);
     setLoading(false);
+
     if (res.success) {
+      setDeliveredTo(res.deliveredTo || trimmedEmail);
+      setCode('');
+      setResendCooldown(30);
       setStep(2);
     } else {
-      setError(res.message || 'Unable to process reset request.');
+      setError(res.message || 'Unable to send verification code. Please try again.');
     }
   };
 
-  const handleStep2 = (e: React.FormEvent) => {
+  const handleResendCode = async () => {
+    if (resendCooldown > 0 || loading) return;
+    setError(null);
+    setInfoMessage(null);
+    setLoading(true);
+    const res = await resetPasswordRequest(email.trim());
+    setLoading(false);
+
+    if (res.success) {
+      setDeliveredTo(res.deliveredTo || email.trim());
+      setCode('');
+      setResendCooldown(30);
+      setInfoMessage(`A fresh 6-digit code was sent to ${res.deliveredTo || email.trim()}.`);
+    } else {
+      setError(res.message || 'Failed to resend verification code.');
+    }
+  };
+
+  const handleStep2 = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!code || code.trim().length !== 6) {
-      setError('Please enter the 6-digit cryptographic verification code.');
+    setInfoMessage(null);
+    const cleanCode = code.trim();
+    if (!/^\d{6}$/.test(cleanCode)) {
+      setError('Please enter the 6-digit verification code.');
       return;
     }
-    setStep(3);
+
+    setLoading(true);
+    const res = await verifyResetCode(email.trim(), cleanCode);
+    setLoading(false);
+
+    if (res.valid) {
+      setStep(3);
+    } else {
+      setError(res.message || 'Invalid or expired 6-digit verification code.');
+    }
   };
 
   const handleStep3 = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setInfoMessage(null);
     if (!newPassword || newPassword.length < 6) {
       setError('New password must be at least 6 characters.');
       return;
@@ -70,7 +164,7 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
     }
 
     setLoading(true);
-    const res = await confirmResetPassword(email, code, newPassword);
+    const res = await confirmResetPassword(email.trim(), code.trim(), newPassword);
     setLoading(false);
     if (res.success) {
       onClose();
@@ -116,6 +210,17 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
               </div>
             </div>
 
+            {emailConfigWarning && (
+              <motion.div
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="mb-4 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900 text-xs text-amber-800 dark:text-amber-300 flex items-start gap-2"
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{emailConfigWarning}</span>
+              </motion.div>
+            )}
+
             {error && (
               <motion.div
                 initial={{ opacity: 0, y: -6 }}
@@ -124,6 +229,17 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
               >
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>{error}</span>
+              </motion.div>
+            )}
+
+            {infoMessage && (
+              <motion.div
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="mb-4 p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-700 dark:text-emerald-300 flex items-start gap-2"
+              >
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{infoMessage}</span>
               </motion.div>
             )}
 
@@ -139,7 +255,7 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
                   className="space-y-4"
                 >
                   <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                    Enter your registered student or faculty email address. A one-time verification token will be dispatched.
+                    Enter your registered student or faculty email address. A 6-digit verification code will be sent to your inbox.
                   </p>
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -182,10 +298,10 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
                 >
                   <div className="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/50 space-y-1">
                     <p className="text-xs text-blue-900 dark:text-blue-200">
-                      A single-use verification token was dispatched for <span className="font-semibold">{email}</span>.
+                      A 6-digit verification code was sent to <span className="font-semibold">{deliveredTo || email}</span>.
                     </p>
                     <p className="text-[11px] text-blue-700 dark:text-blue-300">
-                      Token valid for <span className="font-semibold">15 minutes</span>. Max 3 verification attempts. Check your institutional inbox.
+                      Valid for <span className="font-semibold">15 minutes</span> (max 3 attempts). Check your inbox and Spam/Junk folder.
                     </p>
                   </div>
                   <div>
@@ -194,8 +310,9 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
                     </label>
                     <input
                       type="text"
+                      inputMode="numeric"
                       value={code}
-                      onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
+                      onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                       placeholder="000000"
                       maxLength={6}
                       className="w-full px-3 py-2 text-center tracking-widest text-base font-mono font-bold rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
@@ -205,10 +322,34 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
                   <ShinyButton
                     type="submit"
                     variant="primary"
+                    disabled={loading}
                     className="w-full mt-2"
                   >
-                    Verify Code & Continue
+                    {loading ? 'Verifying Code...' : 'Verify Code & Continue'}
                   </ShinyButton>
+                  <div className="flex items-center justify-between pt-1 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setError(null);
+                        setInfoMessage(null);
+                        setStep(1);
+                      }}
+                      className="inline-flex items-center gap-1 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 cursor-pointer"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      Change Email
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleResendCode}
+                      disabled={resendCooldown > 0 || loading}
+                      className="inline-flex items-center gap-1 font-semibold text-blue-600 dark:text-blue-400 hover:underline disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      {resendCooldown > 0 ? `Resend in ${resendCooldown}s` : 'Resend Code'}
+                    </button>
+                  </div>
                 </motion.form>
               )}
 
@@ -226,14 +367,23 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                       New Password
                     </label>
-                    <input
-                      type="password"
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      placeholder="Min 6 characters"
-                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                      required
-                    />
+                    <div className="relative">
+                      <input
+                        type={showNewPassword ? 'text' : 'password'}
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        placeholder="Min 6 characters"
+                        className="w-full pl-3 pr-9 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                        required
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowNewPassword((v) => !v)}
+                        className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                      >
+                        {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
                   </div>
 
                   {newPassword.length > 0 && (
@@ -246,14 +396,23 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                       Confirm New Password
                     </label>
-                    <input
-                      type="password"
-                      value={confirmPass}
-                      onChange={(e) => setConfirmPass(e.target.value)}
-                      placeholder="Re-enter password"
-                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                      required
-                    />
+                    <div className="relative">
+                      <input
+                        type={showConfirmPass ? 'text' : 'password'}
+                        value={confirmPass}
+                        onChange={(e) => setConfirmPass(e.target.value)}
+                        placeholder="Re-enter password"
+                        className="w-full pl-3 pr-9 py-2 text-xs rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                        required
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowConfirmPass((v) => !v)}
+                        className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                      >
+                        {showConfirmPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                      </button>
+                    </div>
                   </div>
                   <ShinyButton
                     type="submit"

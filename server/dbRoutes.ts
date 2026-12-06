@@ -16,6 +16,7 @@ import {
   buildDeletionRequestAdminEmail,
   buildDeletionDecisionStudentEmail,
   buildFacultyPermissionEmail,
+  buildPasswordChangedEmail,
   buildSecurityAlertEmail,
 } from "./emailService";
 
@@ -1269,17 +1270,538 @@ export function createDbRouter(): express.Router {
     }
   });
 
+  // =========================================================================
+  // SERVER-SIDE FORGOT PASSWORD OTP FLOW (MySQL + In-Memory Fallback)
+  // =========================================================================
+  interface ServerResetTokenRecord {
+    email: string;
+    userId: string;
+    userName: string;
+    userRole: string;
+    codeHash: string;
+    expiresAt: number;
+    attempts: number;
+    used: boolean;
+  }
+
+  const memoryResetTokens = new Map<string, ServerResetTokenRecord>();
+  const resetDispatchTimestamps = new Map<string, number[]>();
+
+  function hashResetCode(normEmail: string, code: string): string {
+    return crypto
+      .createHash("sha256")
+      .update(`${normEmail}:${code.trim()}`)
+      .digest("hex");
+  }
+
+  function hashPasswordPbkdf2(plainPassword: string): string {
+    const iterations = 100000;
+    const salt = crypto.randomBytes(16);
+    const derived = crypto.pbkdf2Sync(plainPassword, salt, iterations, 32, "sha256");
+    return `pbkdf2:${iterations}:${salt.toString("hex")}:${derived.toString("hex")}`;
+  }
+
+  function checkResetDispatchRateLimit(key: string): { allowed: boolean; retryAfterSeconds?: number } {
+    const now = Date.now();
+    const windowMs = 15 * 60 * 1000;
+    const recent = (resetDispatchTimestamps.get(key) || []).filter((ts) => now - ts < windowMs);
+    resetDispatchTimestamps.set(key, recent);
+    if (recent.length >= 3) {
+      const oldest = recent[0];
+      const retryAfterSeconds = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
+      return { allowed: false, retryAfterSeconds };
+    }
+    return { allowed: true };
+  }
+
+  function recordResetDispatchSuccess(key: string): void {
+    const now = Date.now();
+    const windowMs = 15 * 60 * 1000;
+    const recent = (resetDispatchTimestamps.get(key) || []).filter((ts) => now - ts < windowMs);
+    recent.push(now);
+    resetDispatchTimestamps.set(key, recent);
+  }
+
+  async function ensurePasswordResetTable() {
+    const db = getDbPool();
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS password_reset_tokens (
+        email VARCHAR(180) PRIMARY KEY,
+        user_id VARCHAR(64) NOT NULL,
+        user_name VARCHAR(150) NOT NULL,
+        user_role VARCHAR(32) NOT NULL,
+        code_hash VARCHAR(128) NOT NULL,
+        expires_at DATETIME NOT NULL,
+        expires_at_ms BIGINT NOT NULL,
+        attempts INT NOT NULL DEFAULT 0,
+        used TINYINT(1) NOT NULL DEFAULT 0,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+  }
+
+  async function saveResetTokenRecord(record: ServerResetTokenRecord): Promise<void> {
+    memoryResetTokens.set(record.email, record);
+    try {
+      await ensurePasswordResetTable();
+      const db = getDbPool();
+      await db.query(
+        `INSERT INTO password_reset_tokens (email, user_id, user_name, user_role, code_hash, expires_at, expires_at_ms, attempts, used)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           user_id = VALUES(user_id),
+           user_name = VALUES(user_name),
+           user_role = VALUES(user_role),
+           code_hash = VALUES(code_hash),
+           expires_at = VALUES(expires_at),
+           expires_at_ms = VALUES(expires_at_ms),
+           attempts = VALUES(attempts),
+           used = VALUES(used),
+           created_at = CURRENT_TIMESTAMP`,
+        [
+          record.email,
+          record.userId,
+          record.userName,
+          record.userRole,
+          record.codeHash,
+          toMysqlDatetime(new Date(record.expiresAt)),
+          record.expiresAt,
+          record.attempts,
+          record.used ? 1 : 0,
+        ]
+      );
+    } catch (dbErr: any) {
+      console.warn("[PasswordReset] DB save fallback to memory:", dbErr?.message || dbErr);
+    }
+  }
+
+  async function getResetTokenRecord(normEmail: string): Promise<ServerResetTokenRecord | null> {
+    try {
+      await ensurePasswordResetTable();
+      const db = getDbPool();
+      const [rows]: any = await db.query(
+        "SELECT * FROM password_reset_tokens WHERE email = ? LIMIT 1",
+        [normEmail]
+      );
+      if (rows.length > 0) {
+        const r = rows[0];
+        const memRecord = memoryResetTokens.get(normEmail);
+        const expiresAt = Number(r.expires_at_ms) || memRecord?.expiresAt || 0;
+        return {
+          email: r.email,
+          userId: r.user_id,
+          userName: r.user_name,
+          userRole: r.user_role,
+          codeHash: r.code_hash,
+          expiresAt,
+          attempts: Number(r.attempts) || 0,
+          used: Boolean(r.used),
+        };
+      }
+    } catch (dbErr: any) {
+      console.warn("[PasswordReset] DB read fallback to memory:", dbErr?.message || dbErr);
+    }
+    return memoryResetTokens.get(normEmail) || null;
+  }
+
+  async function updateResetTokenState(
+    normEmail: string,
+    updates: { attempts?: number; used?: boolean }
+  ): Promise<void> {
+    const existingMem = memoryResetTokens.get(normEmail);
+    if (existingMem) {
+      memoryResetTokens.set(normEmail, {
+        ...existingMem,
+        ...(updates.attempts !== undefined ? { attempts: updates.attempts } : {}),
+        ...(updates.used !== undefined ? { used: updates.used } : {}),
+      });
+    }
+    try {
+      await ensurePasswordResetTable();
+      const db = getDbPool();
+      const setClauses: string[] = [];
+      const values: any[] = [];
+      if (updates.attempts !== undefined) {
+        setClauses.push("attempts = ?");
+        values.push(updates.attempts);
+      }
+      if (updates.used !== undefined) {
+        setClauses.push("used = ?");
+        values.push(updates.used ? 1 : 0);
+      }
+      if (setClauses.length > 0) {
+        values.push(normEmail);
+        await db.query(
+          `UPDATE password_reset_tokens SET ${setClauses.join(", ")} WHERE email = ?`,
+          values
+        );
+      }
+    } catch {
+      // Memory state already updated
+    }
+  }
+
+  router.post("/auth/forgot-password-request", async (req, res) => {
+    try {
+      const { email, timezone, fallbackUser } = req.body || {};
+      const cleanEmail = String(email || "").trim();
+      const normEmail = cleanEmail.toLowerCase();
+
+      if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        return res.status(400).json({
+          success: false,
+          emailSent: false,
+          error: "Please enter a valid email address.",
+        });
+      }
+
+      if (!isEmailConfigured()) {
+        return res.status(503).json({
+          success: false,
+          emailSent: false,
+          code: "EMAIL_NOT_CONFIGURED",
+          provider: "none",
+          error:
+            "Email delivery service is not configured on the server. Please configure BREVO_API_KEY, EMAIL_WEBHOOK_URL, or SMTP credentials in .env.",
+        });
+      }
+
+      const rateLimit = checkResetDispatchRateLimit(normEmail);
+      if (!rateLimit.allowed) {
+        return res.status(429).json({
+          success: false,
+          emailSent: false,
+          error: `Too many password reset requests for this email. Please wait ${rateLimit.retryAfterSeconds} seconds before trying again.`,
+        });
+      }
+
+      let resolvedUser: {
+        id: string;
+        name: string;
+        email: string;
+        role: string;
+        status?: string;
+      } | null = null;
+
+      try {
+        const db = getDbPool();
+        const [rows]: any = await db.query(
+          `SELECT id, name, email, alternate_email, role, status
+           FROM users
+           WHERE LOWER(email) = LOWER(?)
+              OR LOWER(COALESCE(alternate_email, '')) = LOWER(?)
+           LIMIT 1`,
+          [cleanEmail, cleanEmail]
+        );
+        if (rows.length > 0) {
+          const u = rows[0];
+          const matchedAlt =
+            u.alternate_email && String(u.alternate_email).trim().toLowerCase() === normEmail;
+          resolvedUser = {
+            id: u.id,
+            name: u.name || "Portal User",
+            email: matchedAlt ? String(u.alternate_email).trim() : String(u.email).trim(),
+            role: u.role || "student",
+            status: u.status,
+          };
+        }
+      } catch (dbErr: any) {
+        console.warn("[PasswordReset] DB user lookup fallback:", dbErr?.message || dbErr);
+      }
+
+      // Fallback to client-provided user record when MySQL is unavailable or user is seeded locally
+      if (!resolvedUser && fallbackUser && fallbackUser.id) {
+        const fbPrimary = String(fallbackUser.email || "").trim().toLowerCase();
+        const fbAlt = String(fallbackUser.alternateEmail || "").trim().toLowerCase();
+        if (fbPrimary === normEmail || fbAlt === normEmail) {
+          resolvedUser = {
+            id: String(fallbackUser.id),
+            name: String(fallbackUser.name || "Portal User"),
+            email: fbAlt === normEmail ? String(fallbackUser.alternateEmail).trim() : String(fallbackUser.email).trim(),
+            role: String(fallbackUser.role || "student"),
+            status: fallbackUser.status || "active",
+          };
+        }
+      }
+
+      if (!resolvedUser) {
+        return res.status(404).json({
+          success: false,
+          emailSent: false,
+          notFound: true,
+          error:
+            "No registered account was found with this email address. Please check for typos or sign up first.",
+        });
+      }
+
+      if (resolvedUser.status === "inactive") {
+        return res.status(403).json({
+          success: false,
+          emailSent: false,
+          error: "Your account is currently deactivated. Please contact the administrator.",
+        });
+      }
+
+      const otpCode = String(crypto.randomInt(100000, 1000000));
+      const telemetry = await getRequestTelemetry(req, timezone);
+      const emailPayload = buildForgotPasswordEmail({
+        userName: resolvedUser.name,
+        userEmail: resolvedUser.email,
+        userRole: resolvedUser.role,
+        code: otpCode,
+        expiresInMinutes: 15,
+        ipAddress: telemetry.ipAddress,
+        location: telemetry.location,
+      });
+
+      const mailResult = await sendHtmlEmail({
+        to: resolvedUser.email,
+        subject: emailPayload.subject,
+        text: emailPayload.text,
+        html: emailPayload.html,
+      });
+
+      if (!mailResult.sent) {
+        return res.status(502).json({
+          success: false,
+          emailSent: false,
+          provider: mailResult.provider,
+          error:
+            mailResult.error ||
+            "Failed to send the 6-digit verification email. Please verify email server settings.",
+        });
+      }
+
+      // Only persist token & count rate limit AFTER email is confirmed sent
+      const expiresAt = Date.now() + 15 * 60 * 1000;
+      await saveResetTokenRecord({
+        email: normEmail,
+        userId: resolvedUser.id,
+        userName: resolvedUser.name,
+        userRole: resolvedUser.role,
+        codeHash: hashResetCode(normEmail, otpCode),
+        expiresAt,
+        attempts: 0,
+        used: false,
+      });
+      recordResetDispatchSuccess(normEmail);
+
+      return res.json({
+        success: true,
+        emailSent: true,
+        provider: mailResult.provider,
+        deliveredTo: resolvedUser.email,
+        expiresAt,
+      });
+    } catch (err: any) {
+      console.error("[PasswordReset] Request error:", err?.message || err);
+      return res.status(500).json({
+        success: false,
+        emailSent: false,
+        error: err?.message || "Server error processing password reset request.",
+      });
+    }
+  });
+
+  router.post("/auth/forgot-password-verify", async (req, res) => {
+    try {
+      const { email, code } = req.body || {};
+      const normEmail = String(email || "").trim().toLowerCase();
+      const cleanCode = String(code || "").trim();
+
+      if (!normEmail || !/^\d{6}$/.test(cleanCode)) {
+        return res.status(400).json({
+          valid: false,
+          error: "Please enter a valid 6-digit verification code.",
+        });
+      }
+
+      const record = await getResetTokenRecord(normEmail);
+      if (!record) {
+        return res.status(404).json({
+          valid: false,
+          error: "No active password recovery request found for this email. Please request a new code.",
+        });
+      }
+
+      if (record.used) {
+        return res.status(400).json({
+          valid: false,
+          error: "This verification code has already been used or invalidated. Please request a new one.",
+        });
+      }
+
+      if (Date.now() > record.expiresAt) {
+        return res.status(400).json({
+          valid: false,
+          error: "Verification code has expired. Codes are valid for 15 minutes only.",
+        });
+      }
+
+      if (record.attempts >= 3) {
+        await updateResetTokenState(normEmail, { used: true });
+        return res.status(429).json({
+          valid: false,
+          error: "Too many incorrect attempts. Please request a new verification code.",
+        });
+      }
+
+      if (record.codeHash !== hashResetCode(normEmail, cleanCode)) {
+        const nextAttempts = record.attempts + 1;
+        const exhausted = nextAttempts >= 3;
+        await updateResetTokenState(normEmail, {
+          attempts: nextAttempts,
+          ...(exhausted ? { used: true } : {}),
+        });
+        const remaining = Math.max(0, 3 - nextAttempts);
+        return res.status(400).json({
+          valid: false,
+          error: exhausted
+            ? "Too many incorrect attempts. This code has been invalidated; please request a new one."
+            : `Invalid verification code. (${remaining} attempt${remaining === 1 ? "" : "s"} remaining)`,
+        });
+      }
+
+      return res.json({ valid: true, userId: record.userId });
+    } catch (err: any) {
+      return res.status(500).json({ valid: false, error: err?.message || "Failed to verify code." });
+    }
+  });
+
+  router.post("/auth/forgot-password-confirm", async (req, res) => {
+    try {
+      const { email, code, newPassword, passwordHash, timezone } = req.body || {};
+      const normEmail = String(email || "").trim().toLowerCase();
+      const cleanCode = String(code || "").trim();
+      const cleanPass = String(newPassword || "").trim();
+
+      if (!normEmail || !/^\d{6}$/.test(cleanCode)) {
+        return res.status(400).json({
+          success: false,
+          error: "Valid email and 6-digit verification code are required.",
+        });
+      }
+
+      if (cleanPass.length < 6 && !passwordHash) {
+        return res.status(400).json({
+          success: false,
+          error: "New password must be at least 6 characters.",
+        });
+      }
+
+      const record = await getResetTokenRecord(normEmail);
+      if (!record) {
+        return res.status(404).json({
+          success: false,
+          error: "No active password recovery request found for this email.",
+        });
+      }
+
+      if (record.used) {
+        return res.status(400).json({
+          success: false,
+          error: "This verification code has already been used. Please request a new one.",
+        });
+      }
+
+      if (Date.now() > record.expiresAt) {
+        return res.status(400).json({
+          success: false,
+          error: "Verification code has expired. Please request a new one.",
+        });
+      }
+
+      if (record.attempts >= 3) {
+        await updateResetTokenState(normEmail, { used: true });
+        return res.status(429).json({
+          success: false,
+          error: "Too many incorrect attempts. This verification code has been invalidated.",
+        });
+      }
+
+      if (record.codeHash !== hashResetCode(normEmail, cleanCode)) {
+        const nextAttempts = record.attempts + 1;
+        await updateResetTokenState(normEmail, {
+          attempts: nextAttempts,
+          ...(nextAttempts >= 3 ? { used: true } : {}),
+        });
+        const remaining = Math.max(0, 3 - nextAttempts);
+        return res.status(400).json({
+          success: false,
+          error: `Invalid verification code. (${remaining} attempt${remaining === 1 ? "" : "s"} remaining)`,
+        });
+      }
+
+      // Atomically mark token as consumed before updating password
+      await updateResetTokenState(normEmail, { used: true });
+
+      const finalHash =
+        cleanPass.length >= 6 ? hashPasswordPbkdf2(cleanPass) : String(passwordHash);
+
+      try {
+        const db = getDbPool();
+        await db.query("UPDATE users SET password_hash = ? WHERE id = ?", [
+          finalHash,
+          record.userId,
+        ]);
+      } catch (dbErr: any) {
+        console.warn("[PasswordReset] DB password update notice:", dbErr?.message || dbErr);
+      }
+
+      // Send confirmation email (best-effort)
+      getRequestTelemetry(req, timezone)
+        .then((telemetry) => {
+          const mail = buildPasswordChangedEmail({
+            userName: record.userName,
+            userEmail: normEmail,
+            userRole: record.userRole,
+            telemetry,
+          });
+          return sendHtmlEmail({ to: normEmail, ...mail });
+        })
+        .catch(() => {});
+
+      return res.json({
+        success: true,
+        userId: record.userId,
+        userName: record.userName,
+        userRole: record.userRole,
+        passwordHash: finalHash,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || "Failed to update password.",
+      });
+    }
+  });
+
   router.post("/auth/forgot-password-email", async (req, res) => {
     try {
       const { email, name, role, code, timezone } = req.body || {};
-      if (!email || !code) {
-        return res.status(400).json({ success: false, error: "email and code are required." });
+      const cleanEmail = String(email || "").trim();
+      if (!cleanEmail || !code) {
+        return res.status(400).json({
+          success: false,
+          emailSent: false,
+          error: "email and code are required.",
+        });
+      }
+
+      if (!isEmailConfigured()) {
+        return res.status(503).json({
+          success: false,
+          emailSent: false,
+          provider: "none",
+          error:
+            "No email provider configured (set BREVO_API_KEY, EMAIL_WEBHOOK_URL, or SMTP_*).",
+        });
       }
 
       const telemetry = await getRequestTelemetry(req, timezone);
       const emailPayload = buildForgotPasswordEmail({
         userName: name || "Portal User",
-        userEmail: email,
+        userEmail: cleanEmail,
         userRole: role || "student",
         code: String(code),
         expiresInMinutes: 15,
@@ -1288,20 +1810,32 @@ export function createDbRouter(): express.Router {
       });
 
       const mailResult = await sendHtmlEmail({
-        to: email,
+        to: cleanEmail,
         subject: emailPayload.subject,
         text: emailPayload.text,
         html: emailPayload.html,
       });
 
+      if (!mailResult.sent) {
+        return res.status(502).json({
+          success: false,
+          emailSent: false,
+          provider: mailResult.provider,
+          error: mailResult.error || "Failed to send verification email.",
+        });
+      }
+
       return res.json({
         success: true,
-        emailSent: mailResult.sent,
+        emailSent: true,
         provider: mailResult.provider,
-        error: mailResult.error,
       });
     } catch (err: any) {
-      return res.status(500).json({ success: false, error: err?.message });
+      return res.status(500).json({
+        success: false,
+        emailSent: false,
+        error: err?.message,
+      });
     }
   });
 

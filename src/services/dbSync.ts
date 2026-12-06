@@ -146,6 +146,152 @@ export function recordLogoutSession(
   } catch {}
 }
 
+async function safeJsonResponse<T = any>(res: Response): Promise<T | null> {
+  try {
+    const text = await res.text();
+    if (!text) return null;
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchEmailStatus(): Promise<{
+  configured: boolean;
+  provider: string;
+} | null> {
+  try {
+    const res = await fetch(getApiUrl('/api/db/email-status'), {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) return null;
+    return await safeJsonResponse(res);
+  } catch {
+    return null;
+  }
+}
+
+export async function requestForgotPasswordCode(params: {
+  email: string;
+  fallbackUser?: {
+    id: string;
+    name: string;
+    email: string;
+    alternateEmail?: string;
+    role: string;
+    status?: string;
+  };
+}): Promise<{
+  success: boolean;
+  emailSent?: boolean;
+  deliveredTo?: string;
+  expiresAt?: number;
+  code?: string;
+  notFound?: boolean;
+  networkError?: boolean;
+  error?: string;
+}> {
+  try {
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
+    const res = await fetch(getApiUrl('/api/db/auth/forgot-password-request'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...params, timezone }),
+    });
+    const json = await safeJsonResponse(res);
+    if (!json) {
+      return {
+        success: false,
+        emailSent: false,
+        error: `Email server returned an unexpected response (HTTP ${res.status}).`,
+      };
+    }
+    if (!res.ok || !json.success || !json.emailSent) {
+      return {
+        success: false,
+        emailSent: false,
+        code: json.code,
+        notFound: json.notFound,
+        error: json.error || `Failed to dispatch verification email (HTTP ${res.status}).`,
+      };
+    }
+    return json;
+  } catch (err: any) {
+    return {
+      success: false,
+      emailSent: false,
+      networkError: true,
+      error: err?.message || 'Unable to reach the email server. Please check your connection.',
+    };
+  }
+}
+
+export async function verifyForgotPasswordCode(params: {
+  email: string;
+  code: string;
+}): Promise<{ valid: boolean; userId?: string; networkError?: boolean; error?: string }> {
+  try {
+    const res = await fetch(getApiUrl('/api/db/auth/forgot-password-verify'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    const json = await safeJsonResponse(res);
+    if (!json) {
+      return {
+        valid: false,
+        error: `Server returned an unexpected response (HTTP ${res.status}).`,
+      };
+    }
+    return json;
+  } catch (err: any) {
+    return {
+      valid: false,
+      networkError: true,
+      error: err?.message || 'Network error verifying code.',
+    };
+  }
+}
+
+export async function confirmForgotPasswordReset(params: {
+  email: string;
+  code: string;
+  newPassword: string;
+  passwordHash?: string;
+}): Promise<{
+  success: boolean;
+  userId?: string;
+  userName?: string;
+  userRole?: string;
+  passwordHash?: string;
+  networkError?: boolean;
+  error?: string;
+}> {
+  try {
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
+    const res = await fetch(getApiUrl('/api/db/auth/forgot-password-confirm'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...params, timezone }),
+    });
+    const json = await safeJsonResponse(res);
+    if (!json) {
+      return {
+        success: false,
+        error: `Server returned an unexpected response (HTTP ${res.status}).`,
+      };
+    }
+    return json;
+  } catch (err: any) {
+    return {
+      success: false,
+      networkError: true,
+      error: err?.message || 'Network error updating password.',
+    };
+  }
+}
+
 export async function sendForgotPasswordEmail(params: {
   email: string;
   name: string;
@@ -153,14 +299,30 @@ export async function sendForgotPasswordEmail(params: {
   code: string;
 }): Promise<{ success: boolean; emailSent?: boolean; error?: string }> {
   try {
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
     const res = await fetch(getApiUrl('/api/db/auth/forgot-password-email'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
+      body: JSON.stringify({ ...params, timezone }),
     });
-    return await res.json();
+    const json = await safeJsonResponse(res);
+    if (!json) {
+      return {
+        success: false,
+        emailSent: false,
+        error: `Email server returned an unexpected response (HTTP ${res.status}).`,
+      };
+    }
+    if (!res.ok || !json.success || json.emailSent === false) {
+      return {
+        success: false,
+        emailSent: false,
+        error: json.error || `Failed to send verification email (HTTP ${res.status}).`,
+      };
+    }
+    return json;
   } catch (err: any) {
-    return { success: false, error: err?.message || 'Network error sending email' };
+    return { success: false, emailSent: false, error: err?.message || 'Network error sending email' };
   }
 }
 

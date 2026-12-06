@@ -5,18 +5,36 @@ const SITE_NAME = process.env.SITE_NAME || "Scholaris — Online Assignment Port
 const SITE_URL =
   process.env.SITE_URL || "https://online-assignment-submission.sujoydutta830.workers.dev";
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function resolveSmtpHost(): string {
+  if (process.env.SMTP_HOST?.trim()) return process.env.SMTP_HOST.trim();
+  const user = (process.env.SMTP_USER || "").trim().toLowerCase();
+  if (user.endsWith("@gmail.com") || user.endsWith("@googlemail.com")) {
+    return "smtp.gmail.com";
+  }
+  return "";
+}
+
+function hasSmtpConfig(): boolean {
+  const host = resolveSmtpHost();
+  const user = (process.env.SMTP_USER || "").trim();
+  const pass = (process.env.SMTP_PASS || "").replace(/\s+/g, "");
+  return Boolean(host && user && pass);
+}
+
 export function isEmailConfigured(): boolean {
   return Boolean(
-    process.env.BREVO_API_KEY ||
-      process.env.EMAIL_WEBHOOK_URL ||
-      (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS)
+    process.env.BREVO_API_KEY?.trim() ||
+      process.env.EMAIL_WEBHOOK_URL?.trim() ||
+      hasSmtpConfig()
   );
 }
 
 export function getEmailProviderName(): string {
-  if (process.env.BREVO_API_KEY) return "brevo_http";
-  if (process.env.EMAIL_WEBHOOK_URL) return "webhook_http";
-  if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) return "smtp";
+  if (process.env.BREVO_API_KEY?.trim()) return "brevo_http";
+  if (process.env.EMAIL_WEBHOOK_URL?.trim()) return "webhook_http";
+  if (hasSmtpConfig()) return "smtp";
   return "none";
 }
 
@@ -24,6 +42,7 @@ function getSenderEmail(): string {
   return (
     process.env.EMAIL_FROM ||
     process.env.SMTP_USER ||
+    process.env.EMAIL_REPLY_TO ||
     "noreply@online-assignment-portal.local"
   ).trim();
 }
@@ -41,17 +60,31 @@ function createTransporter() {
   const port = Number(process.env.SMTP_PORT) || 587;
   const pass = (process.env.SMTP_PASS || "").replace(/\s+/g, "");
   return nodemailer.createTransport({
-    host: process.env.SMTP_HOST,
+    host: resolveSmtpHost(),
     port,
     secure: port === 465,
     connectionTimeout: 8000,
     greetingTimeout: 8000,
     socketTimeout: 10000,
     auth: {
-      user: process.env.SMTP_USER,
+      user: (process.env.SMTP_USER || "").trim(),
       pass,
     },
   });
+}
+
+async function fetchWithTimeout(
+  url: string,
+  init: RequestInit,
+  timeoutMs = 12000
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export async function sendHtmlEmail(options: {
@@ -60,46 +93,69 @@ export async function sendHtmlEmail(options: {
   text: string;
   html: string;
 }): Promise<{ sent: boolean; provider?: string; error?: string }> {
+  const recipient = (options.to || "").trim();
+  if (!recipient || !EMAIL_REGEX.test(recipient)) {
+    return {
+      sent: false,
+      provider: "none",
+      error: "Invalid or missing recipient email address.",
+    };
+  }
+
+  const errors: string[] = [];
+
   // 1. Brevo HTTP API (Port 443 — works on Render Free Tier without domain verification)
-  if (process.env.BREVO_API_KEY) {
+  if (process.env.BREVO_API_KEY?.trim()) {
     try {
       const senderEmail = getSenderEmail();
-      const res = await fetch("https://api.brevo.com/v3/smtp/email", {
-        method: "POST",
-        headers: {
-          accept: "application/json",
-          "api-key": process.env.BREVO_API_KEY.trim(),
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({
-          sender: { name: SITE_NAME, email: senderEmail },
-          ...(getReplyToEmail() ? { replyTo: { email: getReplyToEmail() } } : {}),
-          to: [{ email: options.to }],
-          subject: options.subject,
-          htmlContent: options.html,
-          textContent: options.text,
-        }),
-      });
-      if (res.ok) {
-        return { sent: true, provider: "brevo_http" };
+      if (senderEmail.endsWith(".local")) {
+        const msg =
+          "Brevo requires a valid sender email in EMAIL_FROM (cannot use .local fallback).";
+        console.error("[EmailService:Brevo] Config error:", msg);
+        errors.push(msg);
+      } else {
+        const res = await fetchWithTimeout("https://api.brevo.com/v3/smtp/email", {
+          method: "POST",
+          headers: {
+            accept: "application/json",
+            "api-key": process.env.BREVO_API_KEY.trim(),
+            "content-type": "application/json",
+          },
+          body: JSON.stringify({
+            sender: { name: SITE_NAME, email: senderEmail },
+            ...(getReplyToEmail() ? { replyTo: { email: getReplyToEmail() } } : {}),
+            to: [{ email: recipient }],
+            subject: options.subject,
+            htmlContent: options.html,
+            textContent: options.text,
+          }),
+        });
+        if (res.ok) {
+          return { sent: true, provider: "brevo_http" };
+        }
+        const errBody = await res.text().catch(() => "");
+        const msg = `Brevo HTTP ${res.status}: ${errBody || "Request rejected"}`;
+        console.error("[EmailService:Brevo] Error:", msg);
+        errors.push(msg);
       }
-      const errBody = await res.text().catch(() => "");
-      console.error("[EmailService:Brevo] Error:", res.status, errBody);
-      return { sent: false, provider: "brevo_http", error: `Brevo HTTP ${res.status}: ${errBody}` };
     } catch (err: any) {
-      console.error("[EmailService:Brevo] Network error:", err?.message || err);
-      return { sent: false, provider: "brevo_http", error: err?.message || "Brevo request failed." };
+      const msg =
+        err?.name === "AbortError"
+          ? "Brevo request timed out."
+          : err?.message || "Brevo request failed.";
+      console.error("[EmailService:Brevo] Network error:", msg);
+      errors.push(msg);
     }
   }
 
   // 2. Google Apps Script / Generic HTTP Email Webhook (Port 443 — works on Render Free Tier)
-  if (process.env.EMAIL_WEBHOOK_URL) {
+  if (process.env.EMAIL_WEBHOOK_URL?.trim()) {
     try {
-      const res = await fetch(process.env.EMAIL_WEBHOOK_URL.trim(), {
+      const res = await fetchWithTimeout(process.env.EMAIL_WEBHOOK_URL.trim(), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          to: options.to,
+          to: recipient,
           subject: options.subject,
           text: options.text,
           html: options.html,
@@ -108,36 +164,59 @@ export async function sendHtmlEmail(options: {
           secret: process.env.EMAIL_WEBHOOK_SECRET || "",
         }),
       });
-      const json: any = await res.json().catch(() => ({}));
+      const rawText = await res.text().catch(() => "");
+      let json: any = {};
+      if (rawText) {
+        try {
+          json = JSON.parse(rawText);
+        } catch {
+          json = {};
+        }
+      }
       if (res.ok && json?.success !== false) {
         return { sent: true, provider: "webhook_http" };
       }
       const msg = json?.error || `Webhook HTTP ${res.status}`;
       console.error("[EmailService:Webhook] Error:", msg);
-      return { sent: false, provider: "webhook_http", error: msg };
+      errors.push(msg);
     } catch (err: any) {
-      console.error("[EmailService:Webhook] Network error:", err?.message || err);
-      return { sent: false, provider: "webhook_http", error: err?.message || "Webhook request failed." };
+      const msg =
+        err?.name === "AbortError"
+          ? "Email webhook request timed out."
+          : err?.message || "Webhook request failed.";
+      console.error("[EmailService:Webhook] Network error:", msg);
+      errors.push(msg);
     }
   }
 
   // 3. Standard SMTP fallback (works locally or on paid Render plans)
-  if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
+  if (hasSmtpConfig()) {
     try {
       const transporter = createTransporter();
       await transporter.sendMail({
-        from: process.env.SMTP_FROM || `"${SITE_NAME}" <${process.env.SMTP_USER}>`,
+        from:
+          process.env.SMTP_FROM ||
+          `"${SITE_NAME}" <${(process.env.SMTP_USER || "").trim()}>`,
         ...(getReplyToEmail() ? { replyTo: getReplyToEmail() } : {}),
-        to: options.to,
+        to: recipient,
         subject: options.subject,
         text: options.text,
         html: options.html,
       });
       return { sent: true, provider: "smtp" };
     } catch (err: any) {
-      console.error("[EmailService:SMTP] Send error:", err?.message || err);
-      return { sent: false, provider: "smtp", error: err?.message || "Failed to send email via SMTP." };
+      const msg = err?.message || "Failed to send email via SMTP.";
+      console.error("[EmailService:SMTP] Send error:", msg);
+      errors.push(msg);
     }
+  }
+
+  if (errors.length > 0) {
+    return {
+      sent: false,
+      provider: getEmailProviderName(),
+      error: errors.join(" | "),
+    };
   }
 
   return {
