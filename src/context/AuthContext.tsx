@@ -77,7 +77,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const login = async (email: string, password?: string, _rememberMe?: boolean) => {
     setIsLoading(true);
     await new Promise((r) => setTimeout(r, 400));
-    let foundUser = storage.getUserByEmail(email);
+    const users = storage.getUsers();
+    let foundUser = users.find(
+      (u) =>
+        u.email.toLowerCase() === email.toLowerCase() ||
+        (u.studentIdNumber && u.studentIdNumber.toLowerCase() === email.toLowerCase()) ||
+        (u.employeeIdNumber && u.employeeIdNumber.toLowerCase() === email.toLowerCase())
+    );
 
     if (!foundUser) {
       // SECURITY FIX: Prevent privilege escalation.
