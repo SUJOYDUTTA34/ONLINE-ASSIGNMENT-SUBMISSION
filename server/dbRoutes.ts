@@ -5343,7 +5343,16 @@ export function createDbRouter(): express.Router {
       const cleanUserRole = userRole ? String(userRole).slice(0, 32) : "visitor";
       const cleanPageUrl = pageUrl ? String(pageUrl).slice(0, 255) : null;
 
-      if (await isMysqlAvailable()) {
+      let savedToDb = false;
+      let dbError: string | undefined;
+
+      let mysqlReady = await isMysqlAvailable();
+      if (!mysqlReady) {
+        const probe = await testDbConnection();
+        mysqlReady = probe.connected;
+      }
+
+      if (mysqlReady) {
         try {
           await ensureExtendedAuditTables();
           const db = getDbPool();
@@ -5389,13 +5398,17 @@ export function createDbRouter(): express.Router {
               toMysqlDatetime(now),
             ]
           );
-        } catch {
-          // Non-fatal MySQL visitor log error
+          savedToDb = true;
+        } catch (err: any) {
+          dbError = err?.message || "Failed to insert visitor log";
+          console.error("[VisitorLogs] MySQL insert error:", dbError);
         }
       }
 
       return res.json({
         success: true,
+        savedToDb,
+        ...(dbError ? { dbError } : {}),
         visitId: id,
         ipAddress,
         latitude: finalLat,
@@ -5411,8 +5424,13 @@ export function createDbRouter(): express.Router {
   });
 
   router.get("/visitor-logs", async (_req, res) => {
-    if (!(await isMysqlAvailable())) {
-      return res.json({ success: true, visitors: [] });
+    let mysqlReady = await isMysqlAvailable();
+    if (!mysqlReady) {
+      const probe = await testDbConnection();
+      mysqlReady = probe.connected;
+    }
+    if (!mysqlReady) {
+      return res.json({ success: true, mode: "mysql-unavailable", visitors: [] });
     }
     try {
       await ensureExtendedAuditTables();
@@ -5420,7 +5438,7 @@ export function createDbRouter(): express.Router {
       const [rows]: any = await db.query(
         "SELECT * FROM visitor_location_logs ORDER BY visited_at DESC LIMIT 200"
       );
-      return res.json({ success: true, visitors: rows });
+      return res.json({ success: true, count: rows.length, visitors: rows });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err?.message || "Failed to fetch visitor logs." });
     }
