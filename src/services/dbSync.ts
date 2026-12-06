@@ -67,3 +67,68 @@ export function syncToApi(
     console.warn(`[MySQL Sync] ${method} ${path} notice:`, err?.message || err);
   });
 }
+
+const DB_SESSION_KEY = 'oass_db_login_session_id_v1';
+
+export async function recordLoginAndNotify(user: {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+}): Promise<{ ipAddress?: string; location?: string } | null> {
+  try {
+    const sessionId = `sess-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+    sessionStorage.setItem(DB_SESSION_KEY, sessionId);
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
+
+    const res = await fetch(getApiUrl('/api/db/auth/login-event'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sessionId,
+        userId: user.id,
+        userName: user.name,
+        userEmail: user.email,
+        userRole: user.role,
+        timezone,
+      }),
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export function recordLogoutSession(userId?: string): void {
+  try {
+    const sessionId = sessionStorage.getItem(DB_SESSION_KEY) || undefined;
+    sessionStorage.removeItem(DB_SESSION_KEY);
+    if (!sessionId && !userId) return;
+
+    fetch(getApiUrl('/api/db/auth/logout-event'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionId, userId }),
+      keepalive: true,
+    }).catch(() => {});
+  } catch {}
+}
+
+export async function sendForgotPasswordEmail(params: {
+  email: string;
+  name: string;
+  role: string;
+  code: string;
+}): Promise<{ success: boolean; emailSent?: boolean; error?: string }> {
+  try {
+    const res = await fetch(getApiUrl('/api/db/auth/forgot-password-email'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    return await res.json();
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Network error sending email' };
+  }
+}

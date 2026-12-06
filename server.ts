@@ -19,6 +19,7 @@ import { createDbRouter } from "./server/dbRoutes";
 
 async function startServer() {
   const app = express();
+  app.set("trust proxy", true);
   const PORT = Number(process.env.PORT) || 3000;
 
   app.use(express.json({ limit: "15mb" }));
@@ -62,10 +63,11 @@ async function startServer() {
       return res.status(500).json({ error: "SMTP configuration missing on server" });
     }
 
+    const smtpPort = Number(process.env.SMTP_PORT) || 587;
     const transporter = nodemailer.createTransport({
       host: process.env.SMTP_HOST,
-      port: Number(process.env.SMTP_PORT) || 587,
-      secure: false,
+      port: smtpPort,
+      secure: smtpPort === 465,
       auth: {
         user: process.env.SMTP_USER,
         pass: process.env.SMTP_PASS,

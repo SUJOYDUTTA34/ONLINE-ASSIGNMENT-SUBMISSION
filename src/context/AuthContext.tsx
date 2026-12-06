@@ -2,6 +2,11 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { User, UserRole } from '../types';
 import { storage } from '../services/storage';
 import {
+  recordLoginAndNotify,
+  recordLogoutSession,
+  sendForgotPasswordEmail,
+} from '../services/dbSync';
+import {
   createSessionToken,
   verifySessionToken,
   revokeSessionToken,
@@ -128,17 +133,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(foundUser);
     storage.setCurrentUserId(foundUser.id);
 
-    storage.addAuditLog({
-      userId: foundUser.id,
-      userName: foundUser.name,
-      userRole: foundUser.role,
-      action: 'USER_LOGIN',
-      entityType: 'Auth',
-      entityId: foundUser.id,
-      details: `Successful authentication via web portal (Cryptographic session issued)`,
-      ipAddress: '127.0.0.1',
+    // Track IP, location & login time in DB and dispatch HTML security alert email
+    recordLoginAndNotify(foundUser).then((meta) => {
+      storage.addAuditLog({
+        userId: foundUser.id,
+        userName: foundUser.name,
+        userRole: foundUser.role,
+        action: 'USER_LOGIN',
+        entityType: 'Auth',
+        entityId: foundUser.id,
+        details: meta?.location
+          ? `Successful authentication via web portal from ${meta.location}`
+          : `Successful authentication via web portal (Cryptographic session issued)`,
+        ipAddress: meta?.ipAddress || '127.0.0.1',
+      });
     });
-
 
     setIsLoading(false);
     return { success: true };
@@ -241,6 +250,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     removeSessionToken();
     if (user) {
+      recordLogoutSession(user.id);
       storage.addAuditLog({
         userId: user.id,
         userName: user.name,
@@ -348,7 +358,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
     }
 
-    const { expiresAt } = generatePasswordResetToken(email, target.id);
+    const tokenResult = generatePasswordResetToken(email, target.id);
+    if (!tokenResult.success || !tokenResult.code) {
+      return {
+        success: false,
+        message: tokenResult.error || 'Unable to process password reset request right now.',
+      };
+    }
+
+    // Dispatch sleek HTML verification email to Student / Faculty / Admin
+    await sendForgotPasswordEmail({
+      email: target.email,
+      name: target.name,
+      role: target.role,
+      code: tokenResult.code,
+    });
 
     storage.addAuditLog({
       userId: target.id,
@@ -357,7 +381,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       action: 'PASSWORD_RESET_REQUESTED',
       entityType: 'Auth',
       entityId: target.id,
-      details: `Single-use recovery token issued (Expires in 15 minutes at ${new Date(expiresAt || Date.now()).toLocaleTimeString()})`,
+      details: `Single-use recovery token issued (Expires in 15 minutes at ${new Date(tokenResult.expiresAt || Date.now()).toLocaleTimeString()})`,
       ipAddress: '127.0.0.1',
     });
 

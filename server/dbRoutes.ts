@@ -1,6 +1,13 @@
 import express from "express";
 import crypto from "crypto";
 import { getDbPool, testDbConnection, toMysqlDatetime, toMysqlDate, safeJsonParse } from "./db";
+import {
+  extractClientIp,
+  lookupIpLocation,
+  sendHtmlEmail,
+  buildLoginAlertEmail,
+  buildForgotPasswordEmail,
+} from "./emailService";
 
 function formatFileSize(bytes: number): string {
   if (!bytes || bytes <= 0) return "0 KB";
@@ -988,6 +995,206 @@ export function createDbRouter(): express.Router {
         [t.id, t.key, t.name, t.subject, t.bodyTemplate]
       );
       return res.json({ success: true });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  // =========================================================================
+  // AUTH LOGIN / LOGOUT SESSION TRACKING & SECURITY HTML EMAILS
+  // =========================================================================
+  async function ensureLoginSessionsTable() {
+    const db = getDbPool();
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS user_login_sessions (
+        id VARCHAR(64) PRIMARY KEY,
+        user_id VARCHAR(64) NULL,
+        user_name VARCHAR(150) NOT NULL,
+        user_email VARCHAR(180) NOT NULL,
+        user_role ENUM('student', 'faculty', 'admin') NOT NULL,
+        ip_address VARCHAR(45) NOT NULL,
+        location VARCHAR(255) NULL,
+        timezone VARCHAR(100) NULL,
+        user_agent TEXT NULL,
+        login_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        logout_at DATETIME NULL,
+        session_status ENUM('active', 'logged_out') NOT NULL DEFAULT 'active',
+        CONSTRAINT fk_uls_user
+          FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+  }
+
+  router.get("/login-sessions", async (_req, res) => {
+    try {
+      await ensureLoginSessionsTable();
+      const db = getDbPool();
+      const [rows]: any = await db.query(
+        "SELECT * FROM user_login_sessions ORDER BY login_at DESC LIMIT 200"
+      );
+      return res.json({ success: true, sessions: rows });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  router.post("/auth/login-event", async (req, res) => {
+    try {
+      const { sessionId, userId, userName, userEmail, userRole, timezone } = req.body || {};
+      if (!userEmail || !userName) {
+        return res.status(400).json({ success: false, error: "userEmail and userName are required." });
+      }
+
+      const db = getDbPool();
+      await ensureLoginSessionsTable();
+
+      const ipAddress = extractClientIp(req);
+      const geo = await lookupIpLocation(req, ipAddress);
+      const resolvedTz = timezone || geo.timezone || "Asia/Kolkata";
+      const userAgent = String(req.headers["user-agent"] || "Web Browser");
+
+      let formattedLoginTime = new Date().toISOString();
+      try {
+        formattedLoginTime = new Date().toLocaleString("en-IN", {
+          timeZone: resolvedTz,
+          year: "numeric",
+          month: "short",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+          hour12: true,
+        });
+      } catch {
+        formattedLoginTime = new Date().toUTCString();
+      }
+
+      const id = sessionId || `sess-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+      const validUserId = userId && userId !== "system" ? userId : null;
+      let resolvedUserId: string | null = null;
+      if (validUserId) {
+        const [uRows]: any = await db.query("SELECT id FROM users WHERE id = ? LIMIT 1", [validUserId]);
+        if (uRows.length > 0) resolvedUserId = validUserId;
+      }
+      const validRole = userRole === "admin" || userRole === "faculty" ? userRole : "student";
+
+      await db.query(
+        `INSERT INTO user_login_sessions (
+          id, user_id, user_name, user_email, user_role,
+          ip_address, location, timezone, user_agent, login_at, session_status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active')`,
+        [
+          id,
+          resolvedUserId,
+          userName,
+          userEmail,
+          validRole,
+          ipAddress,
+          geo.location,
+          resolvedTz,
+          userAgent,
+          toMysqlDatetime(new Date()),
+        ]
+      );
+
+      // Send HTML Security Login Alert Email (works for student, faculty, and admin)
+      const emailPayload = buildLoginAlertEmail({
+        userName,
+        userEmail,
+        userRole: validRole,
+        ipAddress,
+        location: geo.location,
+        loginTime: formattedLoginTime,
+        timezone: resolvedTz,
+        userAgent,
+      });
+
+      const mailResult = await sendHtmlEmail({
+        to: userEmail,
+        subject: emailPayload.subject,
+        text: emailPayload.text,
+        html: emailPayload.html,
+      });
+
+      return res.json({
+        success: true,
+        sessionId: id,
+        ipAddress,
+        location: geo.location,
+        timezone: resolvedTz,
+        loginTime: formattedLoginTime,
+        emailSent: mailResult.sent,
+        emailError: mailResult.error,
+      });
+    } catch (err: any) {
+      console.error("[LoginSession] Error:", err?.message || err);
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  router.post("/auth/logout-event", async (req, res) => {
+    try {
+      const { sessionId, userId } = req.body || {};
+      const db = getDbPool();
+      await ensureLoginSessionsTable();
+      const now = toMysqlDatetime(new Date());
+
+      if (sessionId) {
+        const [result]: any = await db.query(
+          `UPDATE user_login_sessions
+           SET logout_at = ?, session_status = 'logged_out'
+           WHERE id = ?`,
+          [now, sessionId]
+        );
+        if (result?.affectedRows > 0) {
+          return res.json({ success: true });
+        }
+      }
+
+      if (userId) {
+        await db.query(
+          `UPDATE user_login_sessions
+           SET logout_at = ?, session_status = 'logged_out'
+           WHERE user_id = ? AND session_status = 'active'
+           ORDER BY login_at DESC
+           LIMIT 1`,
+          [now, userId]
+        );
+      }
+
+      return res.json({ success: true });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  router.post("/auth/forgot-password-email", async (req, res) => {
+    try {
+      const { email, name, role, code } = req.body || {};
+      if (!email || !code) {
+        return res.status(400).json({ success: false, error: "email and code are required." });
+      }
+
+      const emailPayload = buildForgotPasswordEmail({
+        userName: name || "Portal User",
+        userEmail: email,
+        userRole: role || "student",
+        code: String(code),
+        expiresInMinutes: 15,
+      });
+
+      const mailResult = await sendHtmlEmail({
+        to: email,
+        subject: emailPayload.subject,
+        text: emailPayload.text,
+        html: emailPayload.html,
+      });
+
+      return res.json({
+        success: true,
+        emailSent: mailResult.sent,
+        error: mailResult.error,
+      });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err?.message });
     }
