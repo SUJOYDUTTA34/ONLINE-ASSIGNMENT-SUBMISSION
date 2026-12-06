@@ -6,7 +6,7 @@ import {
   recordLogoutSession,
   sendForgotPasswordEmail,
   sendAccountCreatedEmail,
-  sendAccountDeletedEmail,
+  completeAccountDeletionOnServer,
 } from '../services/dbSync';
 import {
   createSessionToken,
@@ -260,7 +260,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     removeSessionToken();
     if (user) {
-      recordLogoutSession(user.id);
+      recordLogoutSession(user.id, user.email);
       storage.addAuditLog({
         userId: user.id,
         userName: user.name,
@@ -440,15 +440,26 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const deleteAccount = async (): Promise<{ success: boolean; message?: string }> => {
     if (!user) return { success: false, message: 'No active session.' };
     const userId = user.id;
-    const deletedSnapshot = {
-      email: user.email,
-      name: user.name,
-      role: user.role,
+
+    // Enforce Admin approval for students on the backend & record in deleted_accounts
+    const serverRes = await completeAccountDeletionOnServer(userId, {
+      userName: user.name,
+      userEmail: user.email,
+      userRole: user.role,
+      studentIdNumber: user.studentIdNumber,
+      departmentName: user.departmentName,
       deletedBy: user.name,
-    };
+    });
+
+    if (!serverRes.success) {
+      return {
+        success: false,
+        message: serverRes.error || 'Account deletion could not be completed on server.',
+      };
+    }
+
     const result = storage.purgeUserPersonalData(userId);
     if (result.success) {
-      sendAccountDeletedEmail(deletedSnapshot);
       const currentToken = retrieveSessionToken();
       if (currentToken) {
         revokeSessionToken(currentToken);

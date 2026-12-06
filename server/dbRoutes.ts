@@ -11,6 +11,8 @@ import {
   buildForgotPasswordEmail,
   buildAccountCreatedEmail,
   buildAccountDeletedEmail,
+  buildDeletionRequestAdminEmail,
+  buildDeletionDecisionStudentEmail,
 } from "./emailService";
 
 function formatFileSize(bytes: number): string {
@@ -1172,31 +1174,35 @@ export function createDbRouter(): express.Router {
 
   router.post("/auth/logout-event", async (req, res) => {
     try {
-      const { sessionId, userId } = req.body || {};
+      const { sessionId, userId, userEmail } = req.body || {};
       const db = getDbPool();
       await ensureLoginSessionsTable();
       const now = toMysqlDatetime(new Date());
 
       if (sessionId) {
-        const [result]: any = await db.query(
+        await db.query(
           `UPDATE user_login_sessions
            SET logout_at = ?, session_status = 'logged_out'
            WHERE id = ?`,
           [now, sessionId]
         );
-        if (result?.affectedRows > 0) {
-          return res.json({ success: true });
-        }
       }
 
       if (userId) {
         await db.query(
           `UPDATE user_login_sessions
            SET logout_at = ?, session_status = 'logged_out'
-           WHERE user_id = ? AND session_status = 'active'
-           ORDER BY login_at DESC
-           LIMIT 1`,
+           WHERE user_id = ? AND session_status = 'active'`,
           [now, userId]
+        );
+      }
+
+      if (userEmail) {
+        await db.query(
+          `UPDATE user_login_sessions
+           SET logout_at = ?, session_status = 'logged_out'
+           WHERE LOWER(user_email) = LOWER(?) AND session_status = 'active'`,
+          [now, userEmail]
         );
       }
 
@@ -1327,6 +1333,421 @@ export function createDbRouter(): express.Router {
       configured: isEmailConfigured(),
       provider: getEmailProviderName(),
     });
+  });
+
+  // =========================================================================
+  // STUDENT ACCOUNT DELETION APPROVAL & DELETED ACCOUNTS LEDGER
+  // =========================================================================
+  async function ensureAccountDeletionTables() {
+    const db = getDbPool();
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS account_deletion_requests (
+        id VARCHAR(64) PRIMARY KEY,
+        user_id VARCHAR(64) NULL,
+        user_name VARCHAR(150) NOT NULL,
+        user_email VARCHAR(180) NOT NULL,
+        user_role ENUM('student', 'faculty', 'admin') NOT NULL DEFAULT 'student',
+        student_id_number VARCHAR(64) NULL,
+        reason TEXT NULL,
+        status ENUM('pending', 'approved', 'rejected', 'completed') NOT NULL DEFAULT 'pending',
+        requested_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        reviewed_by VARCHAR(64) NULL,
+        reviewed_by_name VARCHAR(150) NULL,
+        reviewed_at DATETIME NULL,
+        completed_at DATETIME NULL,
+        CONSTRAINT fk_adr_user
+          FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS deleted_accounts (
+        id VARCHAR(64) PRIMARY KEY,
+        original_user_id VARCHAR(64) NOT NULL,
+        user_name VARCHAR(150) NOT NULL,
+        user_email VARCHAR(180) NOT NULL,
+        user_role ENUM('student', 'faculty', 'admin') NOT NULL,
+        student_id_number VARCHAR(64) NULL,
+        department_name VARCHAR(150) NULL,
+        deletion_status ENUM('deleted') NOT NULL DEFAULT 'deleted',
+        approved_by VARCHAR(150) NULL,
+        deleted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+  }
+
+  router.get("/account-deletion-requests", async (req, res) => {
+    try {
+      await ensureAccountDeletionTables();
+      const db = getDbPool();
+      const userId = req.query.userId ? String(req.query.userId) : null;
+      const userEmail = req.query.userEmail ? String(req.query.userEmail) : null;
+
+      let rows: any[];
+      if (userId || userEmail) {
+        const [r]: any = await db.query(
+          `SELECT * FROM account_deletion_requests
+           WHERE (? IS NOT NULL AND user_id = ?) OR (? IS NOT NULL AND LOWER(user_email) = LOWER(?))
+           ORDER BY requested_at DESC`,
+          [userId, userId, userEmail, userEmail]
+        );
+        rows = r;
+      } else {
+        const [r]: any = await db.query(
+          "SELECT * FROM account_deletion_requests ORDER BY requested_at DESC LIMIT 200"
+        );
+        rows = r;
+      }
+
+      return res.json({
+        success: true,
+        requests: rows.map((r: any) => ({
+          id: r.id,
+          userId: r.user_id,
+          userName: r.user_name,
+          userEmail: r.user_email,
+          userRole: r.user_role,
+          studentIdNumber: r.student_id_number,
+          reason: r.reason || "",
+          status: r.status,
+          requestedAt: toIsoString(r.requested_at),
+          reviewedBy: r.reviewed_by,
+          reviewedByName: r.reviewed_by_name,
+          reviewedAt: r.reviewed_at ? toIsoString(r.reviewed_at) : undefined,
+          completedAt: r.completed_at ? toIsoString(r.completed_at) : undefined,
+        })),
+      });
+    } catch (err: any) {
+      console.error("[MySQL DB Route] Error:", err?.message || err);
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  router.post("/account-deletion-requests", async (req, res) => {
+    try {
+      await ensureAccountDeletionTables();
+      const { userId, userName, userEmail, userRole, studentIdNumber, reason } = req.body || {};
+      if (!userEmail || !userName) {
+        return res.status(400).json({ success: false, error: "userName and userEmail are required." });
+      }
+
+      const db = getDbPool();
+      // Check if an active pending or approved request already exists
+      const [existing]: any = await db.query(
+        `SELECT * FROM account_deletion_requests
+         WHERE (user_id = ? OR LOWER(user_email) = LOWER(?)) AND status IN ('pending', 'approved')
+         ORDER BY requested_at DESC LIMIT 1`,
+        [userId || "", userEmail]
+      );
+      if (existing.length > 0) {
+        return res.json({
+          success: true,
+          alreadyExists: true,
+          request: {
+            id: existing[0].id,
+            status: existing[0].status,
+            requestedAt: toIsoString(existing[0].requested_at),
+          },
+        });
+      }
+
+      let resolvedUserId: string | null = null;
+      if (userId) {
+        const [uRows]: any = await db.query("SELECT id FROM users WHERE id = ? LIMIT 1", [userId]);
+        if (uRows.length > 0) resolvedUserId = userId;
+      }
+
+      const id = `delreq-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      const now = toMysqlDatetime(new Date());
+      await db.query(
+        `INSERT INTO account_deletion_requests (
+          id, user_id, user_name, user_email, user_role, student_id_number, reason, status, requested_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
+        [
+          id,
+          resolvedUserId,
+          userName,
+          userEmail,
+          userRole || "student",
+          studentIdNumber || null,
+          reason || "Student requested personal account deletion",
+          now,
+        ]
+      );
+
+      // Notify all Admin users in notifications table + email them
+      const [admins]: any = await db.query(
+        "SELECT id, name, email FROM users WHERE role = 'admin' AND status = 'active'"
+      );
+
+      for (const admin of admins) {
+        const notifId = `notif-delreq-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+        await db.query(
+          `INSERT INTO notifications (id, user_id, role_scope, title, message, type, is_read, action_tab, created_at)
+           VALUES (?, ?, 'admin', ?, ?, 'system', 0, 'users', ?)`,
+          [
+            notifId,
+            admin.id,
+            `Account Deletion Request: ${userName}`,
+            `${userName} (${userEmail}) requested to delete their account. Review and approve/reject in User Directory.`,
+            now,
+          ]
+        );
+
+        if (admin.email && !admin.email.endsWith("@campus.edu")) {
+          const adminMail = buildDeletionRequestAdminEmail({
+            adminName: admin.name,
+            studentName: userName,
+            studentEmail: userEmail,
+            studentIdNumber,
+            reason,
+          });
+          sendHtmlEmail({
+            to: admin.email,
+            subject: adminMail.subject,
+            text: adminMail.text,
+            html: adminMail.html,
+          }).catch(() => {});
+        }
+      }
+
+      return res.json({
+        success: true,
+        request: {
+          id,
+          userId: resolvedUserId,
+          userName,
+          userEmail,
+          userRole: userRole || "student",
+          studentIdNumber,
+          reason: reason || "",
+          status: "pending",
+          requestedAt: new Date().toISOString(),
+        },
+      });
+    } catch (err: any) {
+      console.error("[MySQL DB Route] Error:", err?.message || err);
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  router.patch("/account-deletion-requests/:id/review", async (req, res) => {
+    try {
+      await ensureAccountDeletionTables();
+      const { decision, reviewedBy, reviewedByName } = req.body || {};
+      if (decision !== "approved" && decision !== "rejected") {
+        return res.status(400).json({ success: false, error: "decision must be 'approved' or 'rejected'." });
+      }
+
+      const db = getDbPool();
+      const [rows]: any = await db.query(
+        "SELECT * FROM account_deletion_requests WHERE id = ? LIMIT 1",
+        [req.params.id]
+      );
+      if (rows.length === 0) {
+        return res.status(404).json({ success: false, error: "Deletion request not found." });
+      }
+
+      const reqRow = rows[0];
+      const now = toMysqlDatetime(new Date());
+
+      await db.query(
+        `UPDATE account_deletion_requests
+         SET status = ?, reviewed_by = ?, reviewed_by_name = ?, reviewed_at = ?
+         WHERE id = ?`,
+        [decision, reviewedBy || null, reviewedByName || "Administrator", now, req.params.id]
+      );
+
+      // Notify student in-app
+      if (reqRow.user_id) {
+        const notifId = `notif-deldec-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+        await db.query(
+          `INSERT INTO notifications (id, user_id, role_scope, title, message, type, is_read, action_tab, created_at)
+           VALUES (?, ?, 'student', ?, ?, 'system', 0, 'settings', ?)`,
+          [
+            notifId,
+            reqRow.user_id,
+            decision === "approved"
+              ? "Account Deletion Approved"
+              : "Account Deletion Declined",
+            decision === "approved"
+              ? `Administrator (${reviewedByName || "Admin"}) approved your deletion request. Go to Settings to confirm deletion.`
+              : `Administrator (${reviewedByName || "Admin"}) declined your account deletion request.`,
+            now,
+          ]
+        );
+      }
+
+      // Send HTML email to student
+      if (reqRow.user_email) {
+        const mail = buildDeletionDecisionStudentEmail({
+          studentName: reqRow.user_name,
+          studentEmail: reqRow.user_email,
+          decision,
+          reviewedByName: reviewedByName || "Administrator",
+        });
+        await sendHtmlEmail({
+          to: reqRow.user_email,
+          subject: mail.subject,
+          text: mail.text,
+          html: mail.html,
+        });
+      }
+
+      return res.json({ success: true, status: decision });
+    } catch (err: any) {
+      console.error("[MySQL DB Route] Error:", err?.message || err);
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  router.get("/deleted-accounts", async (_req, res) => {
+    try {
+      await ensureAccountDeletionTables();
+      const db = getDbPool();
+      const [rows]: any = await db.query(
+        "SELECT * FROM deleted_accounts ORDER BY deleted_at DESC LIMIT 200"
+      );
+      return res.json({
+        success: true,
+        deletedAccounts: rows.map((r: any) => ({
+          id: r.id,
+          originalUserId: r.original_user_id,
+          userName: r.user_name,
+          userEmail: r.user_email,
+          userRole: r.user_role,
+          studentIdNumber: r.student_id_number,
+          departmentName: r.department_name,
+          deletionStatus: r.deletion_status,
+          approvedBy: r.approved_by,
+          deletedAt: toIsoString(r.deleted_at),
+        })),
+      });
+    } catch (err: any) {
+      console.error("[MySQL DB Route] Error:", err?.message || err);
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  router.post("/users/:id/complete-deletion", async (req, res) => {
+    try {
+      await ensureAccountDeletionTables();
+      await ensureLoginSessionsTable();
+      const userId = req.params.id;
+      const { userName, userEmail, userRole, studentIdNumber, departmentName, deletedBy, timezone } =
+        req.body || {};
+
+      const db = getDbPool();
+      const [uRows]: any = await db.query(
+        `SELECT u.*, d.name AS dept_name
+         FROM users u
+         LEFT JOIN departments d ON u.department_id = d.id
+         WHERE u.id = ? LIMIT 1`,
+        [userId]
+      );
+      const dbUser = uRows[0];
+      const effectiveRole = dbUser?.role || userRole || "student";
+      const effectiveEmail = dbUser?.email || userEmail || "";
+      const effectiveName = dbUser?.name || userName || "User";
+      const effectiveStudentId = dbUser?.student_id_number || studentIdNumber || null;
+      const effectiveDept = dbUser?.dept_name || departmentName || null;
+
+      let approvedByName = deletedBy || "Administrator";
+
+      // Enforce Admin approval for students self-deleting
+      if (effectiveRole === "student" && (!deletedBy || deletedBy === effectiveName)) {
+        const [reqRows]: any = await db.query(
+          `SELECT * FROM account_deletion_requests
+           WHERE (user_id = ? OR LOWER(user_email) = LOWER(?)) AND status = 'approved'
+           ORDER BY reviewed_at DESC LIMIT 1`,
+          [userId, effectiveEmail]
+        );
+        if (reqRows.length === 0) {
+          return res.status(403).json({
+            success: false,
+            error: "Administrator approval is required before a student can permanently delete their account.",
+          });
+        }
+        approvedByName = reqRows[0].reviewed_by_name || "Administrator";
+      }
+
+      const now = toMysqlDatetime(new Date());
+
+      // 1. Mark deletion request completed
+      await db.query(
+        `UPDATE account_deletion_requests
+         SET status = 'completed', completed_at = ?
+         WHERE (user_id = ? OR LOWER(user_email) = LOWER(?)) AND status IN ('approved', 'pending')`,
+        [now, userId, effectiveEmail]
+      );
+
+      // 2. Record permanently in deleted_accounts ledger
+      await db.query(
+        `INSERT INTO deleted_accounts (
+          id, original_user_id, user_name, user_email, user_role,
+          student_id_number, department_name, deletion_status, approved_by, deleted_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, 'deleted', ?, ?)`,
+        [
+          `del-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          userId,
+          effectiveName,
+          effectiveEmail,
+          effectiveRole,
+          effectiveStudentId,
+          effectiveDept,
+          approvedByName,
+          now,
+        ]
+      );
+
+      // 3. Close any active login sessions for this user
+      await db.query(
+        `UPDATE user_login_sessions
+         SET logout_at = ?, session_status = 'logged_out'
+         WHERE (user_id = ? OR LOWER(user_email) = LOWER(?)) AND session_status = 'active'`,
+        [now, userId, effectiveEmail]
+      );
+
+      // 4. Delete user from users table (cascades enrollments, notifications, submissions)
+      await db.query("DELETE FROM users WHERE id = ?", [userId]);
+
+      // 5. Send Account Deleted confirmation HTML email
+      if (effectiveEmail) {
+        let formattedTime = new Date().toISOString();
+        try {
+          formattedTime = new Date().toLocaleString("en-IN", {
+            timeZone: timezone || "Asia/Kolkata",
+            year: "numeric",
+            month: "short",
+            day: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+            hour12: true,
+          });
+        } catch {
+          formattedTime = new Date().toUTCString();
+        }
+        const mail = buildAccountDeletedEmail({
+          userName: effectiveName,
+          userEmail: effectiveEmail,
+          userRole: effectiveRole,
+          deletedBy: approvedByName,
+          deletedAtFormatted: formattedTime,
+        });
+        await sendHtmlEmail({
+          to: effectiveEmail,
+          subject: mail.subject,
+          text: mail.text,
+          html: mail.html,
+        });
+      }
+
+      return res.json({ success: true });
+    } catch (err: any) {
+      console.error("[MySQL DB Route] Error:", err?.message || err);
+      return res.status(500).json({ success: false, error: err?.message });
+    }
   });
 
   return router;

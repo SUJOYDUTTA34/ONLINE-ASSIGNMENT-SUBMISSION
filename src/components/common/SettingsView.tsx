@@ -3,6 +3,13 @@ import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
 import { playAudioEffect } from '../../lib/audio';
+import { hashPassword } from '../../lib/security';
+import {
+  fetchAccountDeletionRequests,
+  createAccountDeletionRequest,
+  AccountDeletionRequestRecord,
+} from '../../services/dbSync';
+import { ForgotPasswordModal } from '../public/ForgotPasswordModal';
 import {
   Settings as SettingsIcon,
   Moon,
@@ -29,6 +36,11 @@ export const SettingsView: React.FC = () => {
   const { showToast } = useNotifications();
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deletionReason, setDeletionReason] = useState('');
+  const [deletionRequest, setDeletionRequest] = useState<AccountDeletionRequestRecord | null>(null);
+  const [isLoadingReq, setIsLoadingReq] = useState(false);
+  const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false);
 
   // Appearance State
   const [isDark, setIsDark] = useState<boolean>(() => {
@@ -59,6 +71,21 @@ export const SettingsView: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [passwordSuccess, setPasswordSuccess] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
+
+  const loadDeletionRequestStatus = async () => {
+    if (!user || user.role !== 'student') return;
+    setIsLoadingReq(true);
+    const list = await fetchAccountDeletionRequests({
+      userId: user.id,
+      userEmail: user.email,
+    });
+    setDeletionRequest(list[0] || null);
+    setIsLoadingReq(false);
+  };
+
+  useEffect(() => {
+    loadDeletionRequestStatus();
+  }, [user?.id]);
 
   if (!user) return null;
 
@@ -148,7 +175,7 @@ export const SettingsView: React.FC = () => {
     }
   };
 
-  const handlePasswordChange = (e: React.FormEvent) => {
+  const handlePasswordChange = async (e: React.FormEvent) => {
     e.preventDefault();
     setPasswordError(null);
     setPasswordSuccess(false);
@@ -165,6 +192,9 @@ export const SettingsView: React.FC = () => {
       setPasswordError('New password and confirmation do not match.');
       return;
     }
+
+    const hashed = await hashPassword(newPassword);
+    storage.updateUserPassword(user.id, hashed);
 
     // Log password change in audit logs
     storage.addAuditLog({
@@ -535,7 +565,15 @@ export const SettingsView: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex justify-end pt-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                <button
+                  type="button"
+                  id="settings-forgot-password-btn"
+                  onClick={() => setForgotPasswordOpen(true)}
+                  className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                >
+                  Forgot Password? Reset via Email Code
+                </button>
                 <button
                   id="update-password-submit-btn"
                   type="submit"
@@ -600,17 +638,99 @@ export const SettingsView: React.FC = () => {
             </button>
           </div>
 
-          {/* Privacy & Account Deletion (GDPR / FERPA) */}
-          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-red-200 dark:border-red-900/50 p-5 shadow-xs">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-red-600 dark:text-red-400 mb-2 flex items-center gap-1.5">
+          {/* Privacy & Account Deletion (GDPR / FERPA + Admin Approval for Students) */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-red-200 dark:border-red-900/50 p-5 shadow-xs space-y-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-red-600 dark:text-red-400 flex items-center gap-1.5">
               <Trash2 className="w-4 h-4 text-red-500" />
               Data Privacy & Account Erasure
             </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mb-4 leading-relaxed">
-              Exercise your FERPA / GDPR Right to be Forgotten. Permanently deletes your account and scrubs all personal identifiable data.
+            <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+              {user.role === 'student'
+                ? 'Student account deletion requires Administrator approval. Submit a request first; once approved, you can permanently erase your account.'
+                : 'Exercise your FERPA / GDPR Right to be Forgotten. Permanently deletes your account and scrubs all personal identifiable data.'}
             </p>
 
-            {!showDeleteConfirm ? (
+            {deleteError && (
+              <div className="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 text-[11px] text-rose-700 dark:text-rose-300 flex items-start gap-1.5">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                <span>{deleteError}</span>
+              </div>
+            )}
+
+            {user.role === 'student' && deletionRequest?.status === 'pending' && (
+              <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 space-y-2">
+                <p className="text-xs font-bold text-amber-800 dark:text-amber-300">
+                  Pending Administrator Approval
+                </p>
+                <p className="text-[11px] text-amber-700 dark:text-amber-400 leading-relaxed">
+                  Your deletion request has been sent to the Admin. You can delete your account once Admin accepts it.
+                </p>
+                <button
+                  type="button"
+                  onClick={loadDeletionRequestStatus}
+                  disabled={isLoadingReq}
+                  className="text-[11px] font-semibold text-amber-800 dark:text-amber-300 underline cursor-pointer"
+                >
+                  {isLoadingReq ? 'Checking...' : 'Refresh Approval Status'}
+                </button>
+              </div>
+            )}
+
+            {user.role === 'student' && deletionRequest?.status === 'rejected' && (
+              <div className="p-3 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-[11px] text-rose-700 dark:text-rose-300">
+                Your previous deletion request was declined by {deletionRequest.reviewedByName || 'Administrator'}. You may submit a new request below.
+              </div>
+            )}
+
+            {user.role === 'student' && deletionRequest?.status === 'approved' && (
+              <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-[11px] text-emerald-700 dark:text-emerald-300 font-medium">
+                Approved by {deletionRequest.reviewedByName || 'Administrator'}. You can now permanently delete your account.
+              </div>
+            )}
+
+            {user.role === 'student' && deletionRequest?.status !== 'pending' && deletionRequest?.status !== 'approved' ? (
+              <div className="space-y-2.5">
+                <input
+                  type="text"
+                  value={deletionReason}
+                  onChange={(e) => setDeletionReason(e.target.value)}
+                  placeholder="Optional reason for account deletion..."
+                  className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                />
+                <button
+                  id="request-delete-account-btn"
+                  type="button"
+                  disabled={isDeleting}
+                  onClick={async () => {
+                    setDeleteError(null);
+                    setIsDeleting(true);
+                    const res = await createAccountDeletionRequest({
+                      userId: user.id,
+                      userName: user.name,
+                      userEmail: user.email,
+                      userRole: user.role,
+                      studentIdNumber: user.studentIdNumber,
+                      reason: deletionReason.trim(),
+                    });
+                    setIsDeleting(false);
+                    if (res.success && res.request) {
+                      setDeletionRequest(res.request);
+                      showToast({
+                        type: 'info',
+                        title: 'Deletion Request Sent',
+                        message: 'Admin has been notified. You can delete your account once approved.',
+                      });
+                    } else {
+                      setDeleteError(res.error || 'Unable to send deletion request.');
+                    }
+                  }}
+                  className="w-full py-2.5 px-3 rounded-xl text-xs font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900 border border-amber-200 dark:border-amber-800 transition-colors flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  {isDeleting ? 'Sending Request...' : 'Request Admin Approval to Delete'}
+                </button>
+              </div>
+            ) : (user.role !== 'student' || deletionRequest?.status === 'approved') && !showDeleteConfirm ? (
               <button
                 id="delete-account-trigger-btn"
                 onClick={() => setShowDeleteConfirm(true)}
@@ -619,21 +739,26 @@ export const SettingsView: React.FC = () => {
                 <Trash2 className="w-4 h-4" />
                 Delete My Account & Personal Data
               </button>
-            ) : (
+            ) : (user.role !== 'student' || deletionRequest?.status === 'approved') && showDeleteConfirm ? (
               <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/80 border border-red-200 dark:border-red-800 space-y-3">
                 <p className="text-xs font-bold text-red-900 dark:text-red-200">
                   Are you absolutely certain?
                 </p>
                 <p className="text-[11px] text-red-700 dark:text-red-300 leading-relaxed">
-                  This action is permanent. Your credentials will be erased, course enrollments removed, and submissions anonymized.
+                  This action is permanent. Your account will be deleted from the database, enrollments removed, and confirmation sent to your email.
                 </p>
                 <div className="flex gap-2">
                   <button
                     id="confirm-delete-account-btn"
                     disabled={isDeleting}
                     onClick={async () => {
+                      setDeleteError(null);
                       setIsDeleting(true);
-                      await deleteAccount();
+                      const res = await deleteAccount();
+                      if (!res.success) {
+                        setIsDeleting(false);
+                        setDeleteError(res.message || 'Failed to delete account.');
+                      }
                     }}
                     className="flex-1 py-2 px-3 rounded-lg text-xs font-bold bg-red-600 hover:bg-red-700 text-white transition-colors disabled:opacity-50 cursor-pointer"
                   >
@@ -649,10 +774,15 @@ export const SettingsView: React.FC = () => {
                   </button>
                 </div>
               </div>
-            )}
+            ) : null}
           </div>
         </div>
       </div>
+
+      <ForgotPasswordModal
+        isOpen={forgotPasswordOpen}
+        onClose={() => setForgotPasswordOpen(false)}
+      />
     </div>
   );
 };

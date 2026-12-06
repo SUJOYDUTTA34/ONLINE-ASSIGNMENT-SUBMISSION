@@ -116,16 +116,16 @@ export async function recordLoginAndNotify(user: {
   }
 }
 
-export function recordLogoutSession(userId?: string): void {
+export function recordLogoutSession(userId?: string, userEmail?: string): void {
   try {
     const sessionId = sessionStorage.getItem(DB_SESSION_KEY) || undefined;
     sessionStorage.removeItem(DB_SESSION_KEY);
-    if (!sessionId && !userId) return;
+    if (!sessionId && !userId && !userEmail) return;
 
     fetch(getApiUrl('/api/db/auth/logout-event'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId, userId }),
+      body: JSON.stringify({ sessionId, userId, userEmail }),
       keepalive: true,
     }).catch(() => {});
   } catch {}
@@ -177,4 +177,127 @@ export function sendAccountDeletedEmail(params: {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ...params, timezone }),
   }).catch(() => {});
+}
+
+export interface AccountDeletionRequestRecord {
+  id: string;
+  userId?: string;
+  userName: string;
+  userEmail: string;
+  userRole: string;
+  studentIdNumber?: string;
+  reason?: string;
+  status: 'pending' | 'approved' | 'rejected' | 'completed';
+  requestedAt: string;
+  reviewedBy?: string;
+  reviewedByName?: string;
+  reviewedAt?: string;
+  completedAt?: string;
+}
+
+export interface DeletedAccountRecord {
+  id: string;
+  originalUserId: string;
+  userName: string;
+  userEmail: string;
+  userRole: string;
+  studentIdNumber?: string;
+  departmentName?: string;
+  deletionStatus: 'deleted';
+  approvedBy?: string;
+  deletedAt: string;
+}
+
+export async function fetchAccountDeletionRequests(params?: {
+  userId?: string;
+  userEmail?: string;
+}): Promise<AccountDeletionRequestRecord[]> {
+  try {
+    const qs = new URLSearchParams();
+    if (params?.userId) qs.set('userId', params.userId);
+    if (params?.userEmail) qs.set('userEmail', params.userEmail);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    const res = await fetch(getApiUrl(`/api/db/account-deletion-requests${suffix}`));
+    if (!res.ok) return [];
+    const json = await res.json();
+    return Array.isArray(json?.requests) ? json.requests : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function createAccountDeletionRequest(params: {
+  userId: string;
+  userName: string;
+  userEmail: string;
+  userRole: string;
+  studentIdNumber?: string;
+  reason?: string;
+}): Promise<{ success: boolean; request?: AccountDeletionRequestRecord; error?: string }> {
+  try {
+    const res = await fetch(getApiUrl('/api/db/account-deletion-requests'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    return await res.json();
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Failed to submit deletion request' };
+  }
+}
+
+export async function reviewAccountDeletionRequest(
+  requestId: string,
+  decision: 'approved' | 'rejected',
+  reviewer: { id?: string; name?: string }
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const res = await fetch(getApiUrl(`/api/db/account-deletion-requests/${encodeURIComponent(requestId)}/review`), {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        decision,
+        reviewedBy: reviewer.id,
+        reviewedByName: reviewer.name || 'Administrator',
+      }),
+    });
+    return await res.json();
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Failed to review request' };
+  }
+}
+
+export async function fetchDeletedAccounts(): Promise<DeletedAccountRecord[]> {
+  try {
+    const res = await fetch(getApiUrl('/api/db/deleted-accounts'));
+    if (!res.ok) return [];
+    const json = await res.json();
+    return Array.isArray(json?.deletedAccounts) ? json.deletedAccounts : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function completeAccountDeletionOnServer(
+  userId: string,
+  details: {
+    userName: string;
+    userEmail: string;
+    userRole: string;
+    studentIdNumber?: string;
+    departmentName?: string;
+    deletedBy?: string;
+  }
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
+    const res = await fetch(getApiUrl(`/api/db/users/${encodeURIComponent(userId)}/complete-deletion`), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...details, timezone }),
+    });
+    return await res.json();
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Failed to delete account on server' };
+  }
 }

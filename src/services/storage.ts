@@ -40,7 +40,7 @@ import {
   getApiUrl,
   syncToApi,
   sendAccountCreatedEmail,
-  sendAccountDeletedEmail,
+  completeAccountDeletionOnServer,
 } from './dbSync';
 
 const KEYS = {
@@ -542,17 +542,16 @@ export const storage = {
     const users = this.getUsers().filter((u) => u.id !== id);
     setItem(KEYS.USERS, users);
     removeStoredCredential(id);
-    syncToApi(`/users/${id}`, 'DELETE');
 
     if (targetUser) {
-      if (targetUser.email) {
-        sendAccountDeletedEmail({
-          email: targetUser.email,
-          name: targetUser.name,
-          role: targetUser.role,
-          deletedBy: resolvedDeleter?.name || 'Administrator',
-        });
-      }
+      completeAccountDeletionOnServer(id, {
+        userName: targetUser.name,
+        userEmail: targetUser.email,
+        userRole: targetUser.role,
+        studentIdNumber: targetUser.studentIdNumber,
+        departmentName: targetUser.departmentName,
+        deletedBy: resolvedDeleter?.name || 'Administrator',
+      });
       const deletedArchive = getItem<any[]>('oass_deleted_users_v1', []);
       deletedArchive.unshift({
         user: targetUser,

@@ -540,3 +540,115 @@ export function buildAccountDeletedEmail(params: {
 
   return { subject, html, text };
 }
+
+export function buildDeletionRequestAdminEmail(params: {
+  adminName: string;
+  studentName: string;
+  studentEmail: string;
+  studentIdNumber?: string;
+  reason?: string;
+}) {
+  const subject = `[${SITE_NAME}] Account Deletion Request from ${params.studentName}`;
+
+  const bodyHtml = `
+    <p style="margin:0 0 14px 0;font-size:15px;line-height:1.6;">
+      Hello <strong>${escapeHtml(params.adminName)}</strong>,
+    </p>
+    <p style="margin:0 0 20px 0;font-size:14px;line-height:1.6;color:#334155;">
+      A student has requested permission to permanently delete their account on <strong>${escapeHtml(SITE_NAME)}</strong>. Admin approval is required before deletion can proceed.
+    </p>
+
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#fffbeb;border:1px solid #fde68a;border-radius:12px;margin-bottom:22px;">
+      <tr>
+        <td style="padding:14px 18px;border-bottom:1px solid #fde68a;">
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:#92400e;">Student Name</div>
+          <div style="font-size:14px;font-weight:600;color:#78350f;margin-top:3px;">${escapeHtml(params.studentName)}</div>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:14px 18px;border-bottom:1px solid #fde68a;">
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:#92400e;">Student Email & ID</div>
+          <div style="font-size:14px;font-weight:600;color:#78350f;margin-top:3px;">${escapeHtml(params.studentEmail)} ${params.studentIdNumber ? `(${escapeHtml(params.studentIdNumber)})` : ""}</div>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:14px 18px;">
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:#92400e;">Reason</div>
+          <div style="font-size:13px;color:#78350f;margin-top:3px;">${escapeHtml(params.reason || "No reason provided")}</div>
+        </td>
+      </tr>
+    </table>
+
+    <div style="text-align:center;">
+      <a href="${escapeHtml(SITE_URL)}" style="display:inline-block;background-color:#b45309;color:#ffffff;font-size:13px;font-weight:700;text-decoration:none;padding:12px 26px;border-radius:10px;">
+        Review Request in Admin Panel
+      </a>
+    </div>
+  `;
+
+  const html = wrapEmailLayout(
+    "Account Deletion Approval Needed",
+    "Student Account Erasure Request",
+    bodyHtml
+  );
+
+  const text =
+    `Hello ${params.adminName},\n\n` +
+    `Student ${params.studentName} (${params.studentEmail}) requested to delete their account on ${SITE_NAME}.\n` +
+    `Reason: ${params.reason || "No reason provided"}\n\n` +
+    `Please log in to the Admin Panel -> User Directory to Approve or Reject this request: ${SITE_URL}`;
+
+  return { subject, html, text };
+}
+
+export function buildDeletionDecisionStudentEmail(params: {
+  studentName: string;
+  studentEmail: string;
+  decision: "approved" | "rejected";
+  reviewedByName: string;
+}) {
+  const isApproved = params.decision === "approved";
+  const subject = isApproved
+    ? `[${SITE_NAME}] Your Account Deletion Request Was Approved`
+    : `[${SITE_NAME}] Your Account Deletion Request Was Declined`;
+
+  const bodyHtml = `
+    <p style="margin:0 0 14px 0;font-size:15px;line-height:1.6;">
+      Hello <strong>${escapeHtml(params.studentName)}</strong>,
+    </p>
+    <p style="margin:0 0 20px 0;font-size:14px;line-height:1.6;color:#334155;">
+      Your account deletion request on <strong>${escapeHtml(SITE_NAME)}</strong> has been
+      <strong style="color:${isApproved ? "#059669" : "#dc2626"};">${isApproved ? "APPROVED" : "DECLINED"}</strong>
+      by <strong>${escapeHtml(params.reviewedByName)}</strong>.
+    </p>
+
+    <div style="background-color:${isApproved ? "#ecfdf5" : "#fef2f2"};border-left:4px solid ${isApproved ? "#10b981" : "#ef4444"};padding:14px 18px;border-radius:8px;margin-bottom:22px;font-size:13px;color:${isApproved ? "#065f46" : "#991b1b"};line-height:1.6;">
+      ${
+        isApproved
+          ? "You can now open Settings -> Data Privacy & Account Erasure and click 'Confirm & Permanently Delete' to complete your account deletion."
+          : "Your account remains active. Please contact your institutional administrator if you have questions."
+      }
+    </div>
+
+    <div style="text-align:center;">
+      <a href="${escapeHtml(SITE_URL)}" style="display:inline-block;background-color:#0f172a;color:#ffffff;font-size:13px;font-weight:700;text-decoration:none;padding:12px 26px;border-radius:10px;">
+        Open ${escapeHtml(SITE_NAME)}
+      </a>
+    </div>
+  `;
+
+  const html = wrapEmailLayout(
+    isApproved ? "Deletion Request Approved" : "Deletion Request Declined",
+    "Administrator Decision Notice",
+    bodyHtml
+  );
+
+  const text =
+    `Hello ${params.studentName},\n\n` +
+    `Your account deletion request on ${SITE_NAME} was ${isApproved ? "APPROVED" : "DECLINED"} by ${params.reviewedByName}.\n` +
+    (isApproved
+      ? `You may now finalize account deletion in Settings at ${SITE_URL}.`
+      : `Your account remains active.`);
+
+  return { subject, html, text };
+}
