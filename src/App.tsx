@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { NotificationProvider } from './context/NotificationContext';
+import { initVisitorTracking } from './services/dbSync';
 import { LandingPage } from './components/public/LandingPage';
 import { AuthModal } from './components/public/AuthModal';
 import { ForgotPasswordModal } from './components/public/ForgotPasswordModal';
@@ -80,6 +81,11 @@ const AppContent: React.FC = () => {
 
   // Allow authenticated users to view the marketing landing page if they wish
   const [viewLandingWhenAuth, setViewLandingWhenAuth] = useState(false);
+
+  // Track visitor IP, GPS/IP coordinates, geolocation & Google Maps link into MySQL
+  useEffect(() => {
+    initVisitorTracking(user);
+  }, [user?.id, user?.email]);
 
   const handleOpenLogin = () => {
     setAuthModalMode('login');

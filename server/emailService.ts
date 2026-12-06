@@ -319,36 +319,67 @@ function isPrivateIp(ip: string): boolean {
   );
 }
 
-const ipGeoCache = new Map<string, { location: string; timezone?: string; expiresAt: number }>();
+const ipGeoCache = new Map<
+  string,
+  {
+    location: string;
+    timezone?: string;
+    latitude?: number | null;
+    longitude?: number | null;
+    expiresAt: number;
+  }
+>();
+
+function parseCoord(val: unknown): number | null {
+  if (val === undefined || val === null || val === "") return null;
+  const num = Number(val);
+  return Number.isFinite(num) ? num : null;
+}
 
 /**
- * Looks up approximate geographic location for a public IP address with caching and a 500ms timeout.
+ * Looks up approximate geographic location & coordinates for a public IP address with caching and a 500ms timeout.
  */
 export async function lookupIpLocation(
   req: express.Request,
   ip: string
-): Promise<{ location: string; timezone?: string }> {
+): Promise<{
+  location: string;
+  timezone?: string;
+  latitude?: number | null;
+  longitude?: number | null;
+}> {
   const cfCity = typeof req.headers["cf-ipcity"] === "string" ? req.headers["cf-ipcity"] : "";
   const cfRegion = typeof req.headers["cf-region"] === "string" ? req.headers["cf-region"] : "";
   const cfCountry = typeof req.headers["cf-ipcountry"] === "string" ? req.headers["cf-ipcountry"] : "";
+  const cfLat = parseCoord(req.headers["cf-iplatitude"]);
+  const cfLng = parseCoord(req.headers["cf-iplongitude"]);
 
   if (cfCity || cfCountry) {
     const parts = [cfCity, cfRegion, cfCountry].filter(Boolean);
-    return { location: parts.join(", ") };
+    return {
+      location: parts.join(", "),
+      latitude: cfLat,
+      longitude: cfLng,
+    };
   }
 
   if (isPrivateIp(ip)) {
-    return { location: "Local Network / Development" };
+    return { location: "Local Network / Development", latitude: null, longitude: null };
   }
 
   const cached = ipGeoCache.get(ip);
   if (cached && cached.expiresAt > Date.now()) {
-    return { location: cached.location, timezone: cached.timezone };
+    return {
+      location: cached.location,
+      timezone: cached.timezone,
+      latitude: cached.latitude ?? null,
+      longitude: cached.longitude ?? null,
+    };
   }
 
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 500);
+    const timer = setTimeout(() => controller.abort(), 700);
     const res = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}`, {
       signal: controller.signal,
     });
@@ -361,6 +392,8 @@ export async function lookupIpLocation(
         const result = {
           location: parts.length > 0 ? parts.join(", ") : "Unknown Location",
           timezone: data.timezone?.id || undefined,
+          latitude: parseCoord(data.latitude),
+          longitude: parseCoord(data.longitude),
         };
         if (ipGeoCache.size > 500) ipGeoCache.clear();
         ipGeoCache.set(ip, { ...result, expiresAt: Date.now() + 60 * 60 * 1000 });
@@ -371,7 +404,7 @@ export async function lookupIpLocation(
     // Non-fatal: fall back gracefully
   }
 
-  return { location: "Unknown Location" };
+  return { location: "Unknown Location", latitude: null, longitude: null };
 }
 
 export function isSmsConfigured(): boolean {

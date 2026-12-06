@@ -1043,3 +1043,115 @@ export function sendFacultyPermissionEmail(params: {
   if (!params.facultyEmail) return;
   dispatchEmailRoute('/faculty-permission', params);
 }
+
+const VISITOR_LOG_ID_KEY = 'oass_visitor_log_id_v1';
+const VISITOR_GPS_ATTEMPTED_KEY = 'oass_visitor_gps_attempted_v1';
+
+function getOrCreateVisitId(): string {
+  try {
+    const existing = sessionStorage.getItem(VISITOR_LOG_ID_KEY);
+    if (existing) return existing;
+    const generated = `vis-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
+    sessionStorage.setItem(VISITOR_LOG_ID_KEY, generated);
+    return generated;
+  } catch {
+    return `vis-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
+  }
+}
+
+export async function recordVisitorLocation(params?: {
+  userId?: string;
+  userName?: string;
+  userEmail?: string;
+  userRole?: string;
+  latitude?: number;
+  longitude?: number;
+  accuracyMeters?: number;
+}): Promise<void> {
+  if (typeof fetch === 'undefined' || typeof window === 'undefined') return;
+  try {
+    const visitId = getOrCreateVisitId();
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
+    await fetch(getApiUrl('/api/db/visitor-logs'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        visitId,
+        userId: params?.userId,
+        userName: params?.userName,
+        userEmail: params?.userEmail,
+        userRole: params?.userRole,
+        latitude: params?.latitude,
+        longitude: params?.longitude,
+        accuracyMeters: params?.accuracyMeters,
+        timezone,
+        pageUrl: window.location.pathname || '/',
+      }),
+    });
+  } catch {
+    // Non-fatal visitor tracking
+  }
+}
+
+export function initVisitorTracking(
+  user?: { id?: string; name?: string; email?: string; role?: string } | null
+): void {
+  if (typeof window === 'undefined') return;
+
+  const userPayload = user
+    ? {
+        userId: user.id,
+        userName: user.name,
+        userEmail: user.email,
+        userRole: user.role,
+      }
+    : undefined;
+
+  // 1. Immediately capture visitor IP, IP geolocation & visit timestamp
+  void recordVisitorLocation(userPayload);
+
+  // 2. Request accurate GPS coordinates (prompts browser permission once per tab session)
+  if (typeof navigator === 'undefined' || !('geolocation' in navigator)) return;
+
+  const requestGps = () => {
+    try {
+      sessionStorage.setItem(VISITOR_GPS_ATTEMPTED_KEY, '1');
+    } catch {}
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        void recordVisitorLocation({
+          ...userPayload,
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+          accuracyMeters: position.coords.accuracy,
+        });
+      },
+      () => {
+        // User denied or GPS unavailable; IP geolocation row remains saved
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 60000,
+      }
+    );
+  };
+
+  let alreadyAttempted = false;
+  try {
+    alreadyAttempted = sessionStorage.getItem(VISITOR_GPS_ATTEMPTED_KEY) === '1';
+  } catch {}
+
+  if (!alreadyAttempted) {
+    requestGps();
+  } else if (navigator.permissions?.query) {
+    navigator.permissions
+      .query({ name: 'geolocation' })
+      .then((status) => {
+        if (status.state === 'granted') {
+          requestGps();
+        }
+      })
+      .catch(() => {});
+  }
+}

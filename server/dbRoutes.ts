@@ -291,6 +291,30 @@ export function createDbRouter(): express.Router {
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
       `);
 
+      // 5. Website visitor IP, GPS/IP coordinates, geolocation & Google Maps link log
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS visitor_location_logs (
+          id VARCHAR(80) PRIMARY KEY,
+          user_id VARCHAR(64) NULL,
+          user_name VARCHAR(150) NULL,
+          user_email VARCHAR(180) NULL,
+          user_role VARCHAR(32) NOT NULL DEFAULT 'visitor',
+          ip_address VARCHAR(45) NOT NULL,
+          latitude DECIMAL(10, 7) NULL,
+          longitude DECIMAL(10, 7) NULL,
+          accuracy_meters INT NULL,
+          geolocation VARCHAR(255) NOT NULL,
+          google_maps_url VARCHAR(255) NULL,
+          location_source VARCHAR(24) NOT NULL DEFAULT 'ip',
+          page_url VARCHAR(255) NULL,
+          timezone VARCHAR(100) NULL,
+          user_agent TEXT NULL,
+          visited_at_ist VARCHAR(64) NOT NULL,
+          updated_at_ist VARCHAR(64) NULL,
+          visited_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+      `);
+
       // Initial backfill of user_two_factor_status & user_password_hashes for existing users
       const [existingUsers]: any = await db.query(
         "SELECT id, name, email, role, password_hash, two_factor_enabled, two_factor_method, telegram_chat_id, telegram_username FROM users"
@@ -5210,6 +5234,195 @@ export function createDbRouter(): express.Router {
       });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err?.message || "Failed to resend code." });
+    }
+  });
+
+  // =========================================================================
+  // WEBSITE VISITOR IP, GPS COORDINATES & GOOGLE MAPS LOGGING
+  // =========================================================================
+  async function reverseGeocodeGps(lat: number, lng: number): Promise<string | null> {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 900);
+      const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
+        String(lat)
+      )}&lon=${encodeURIComponent(String(lng))}&zoom=14&addressdetails=1`;
+      const res = await fetch(url, {
+        signal: controller.signal,
+        headers: { "User-Agent": "ScholarisPortal/1.0" },
+      });
+      clearTimeout(timer);
+      if (!res.ok) return null;
+      const data: any = await res.json().catch(() => null);
+      if (data?.address) {
+        const a = data.address;
+        const parts = [
+          a.suburb || a.neighbourhood || a.village || a.town,
+          a.city || a.county || a.state_district,
+          a.state,
+          a.country,
+        ].filter(Boolean);
+        if (parts.length > 0) return parts.join(", ").slice(0, 240);
+      }
+      if (typeof data?.display_name === "string" && data.display_name.trim()) {
+        return data.display_name.trim().slice(0, 240);
+      }
+    } catch {
+      // Non-fatal fallback to IP geolocation label
+    }
+    return null;
+  }
+
+  router.post("/visitor-logs", async (req, res) => {
+    try {
+      const {
+        visitId,
+        userId,
+        userName,
+        userEmail,
+        userRole,
+        latitude,
+        longitude,
+        accuracyMeters,
+        timezone,
+        pageUrl,
+      } = req.body || {};
+
+      const id =
+        String(visitId || "").trim().slice(0, 80) ||
+        `vis-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
+      const ipAddress = extractClientIp(req);
+      const geo = await lookupIpLocation(req, ipAddress);
+      const resolvedTz = String(timezone || geo.timezone || "Asia/Kolkata").slice(0, 100);
+      const userAgent = String(req.headers["user-agent"] || "Web Browser");
+
+      const parsedLat = latitude !== undefined && latitude !== null && latitude !== "" ? Number(latitude) : NaN;
+      const parsedLng = longitude !== undefined && longitude !== null && longitude !== "" ? Number(longitude) : NaN;
+      const hasGps =
+        Number.isFinite(parsedLat) &&
+        Number.isFinite(parsedLng) &&
+        parsedLat >= -90 &&
+        parsedLat <= 90 &&
+        parsedLng >= -180 &&
+        parsedLng <= 180;
+
+      const finalLat = hasGps
+        ? Number(parsedLat.toFixed(7))
+        : geo.latitude !== undefined && geo.latitude !== null
+        ? Number(Number(geo.latitude).toFixed(7))
+        : null;
+      const finalLng = hasGps
+        ? Number(parsedLng.toFixed(7))
+        : geo.longitude !== undefined && geo.longitude !== null
+        ? Number(Number(geo.longitude).toFixed(7))
+        : null;
+      const locationSource = hasGps ? "gps" : "ip";
+      const accuracyVal =
+        hasGps && Number.isFinite(Number(accuracyMeters))
+          ? Math.max(0, Math.round(Number(accuracyMeters)))
+          : null;
+
+      let geolocationLabel = geo.location || "Unknown Location";
+      if (hasGps && finalLat !== null && finalLng !== null) {
+        const precisePlace = await reverseGeocodeGps(finalLat, finalLng);
+        geolocationLabel = precisePlace
+          ? `${precisePlace} (GPS)`
+          : `${geolocationLabel} (GPS ${finalLat.toFixed(4)}, ${finalLng.toFixed(4)})`;
+      }
+
+      const googleMapsUrl =
+        finalLat !== null && finalLng !== null
+          ? `https://www.google.com/maps?q=${finalLat},${finalLng}`
+          : null;
+
+      const now = new Date();
+      const nowIst = formatIstFull(now);
+      const cleanUserId = userId && userId !== "system" ? String(userId).slice(0, 64) : null;
+      const cleanUserName = userName ? String(userName).slice(0, 150) : null;
+      const cleanUserEmail = userEmail ? String(userEmail).slice(0, 180) : null;
+      const cleanUserRole = userRole ? String(userRole).slice(0, 32) : "visitor";
+      const cleanPageUrl = pageUrl ? String(pageUrl).slice(0, 255) : null;
+
+      if (await isMysqlAvailable()) {
+        try {
+          await ensureExtendedAuditTables();
+          const db = getDbPool();
+          await db.query(
+            `INSERT INTO visitor_location_logs (
+              id, user_id, user_name, user_email, user_role, ip_address,
+              latitude, longitude, accuracy_meters, geolocation, google_maps_url,
+              location_source, page_url, timezone, user_agent, visited_at_ist, updated_at_ist, visited_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE
+              user_id = COALESCE(VALUES(user_id), user_id),
+              user_name = COALESCE(VALUES(user_name), user_name),
+              user_email = COALESCE(VALUES(user_email), user_email),
+              user_role = IF(VALUES(user_role) <> 'visitor', VALUES(user_role), user_role),
+              ip_address = VALUES(ip_address),
+              latitude = IF(VALUES(location_source) = 'gps' OR location_source <> 'gps', VALUES(latitude), latitude),
+              longitude = IF(VALUES(location_source) = 'gps' OR location_source <> 'gps', VALUES(longitude), longitude),
+              accuracy_meters = IF(VALUES(location_source) = 'gps', VALUES(accuracy_meters), accuracy_meters),
+              geolocation = IF(VALUES(location_source) = 'gps' OR location_source <> 'gps', VALUES(geolocation), geolocation),
+              google_maps_url = IF(VALUES(location_source) = 'gps' OR location_source <> 'gps', VALUES(google_maps_url), google_maps_url),
+              location_source = IF(VALUES(location_source) = 'gps' OR location_source <> 'gps', VALUES(location_source), location_source),
+              page_url = COALESCE(VALUES(page_url), page_url),
+              timezone = VALUES(timezone),
+              updated_at_ist = VALUES(updated_at_ist)`,
+            [
+              id,
+              cleanUserId,
+              cleanUserName,
+              cleanUserEmail,
+              cleanUserRole,
+              ipAddress,
+              finalLat,
+              finalLng,
+              accuracyVal,
+              geolocationLabel,
+              googleMapsUrl,
+              locationSource,
+              cleanPageUrl,
+              resolvedTz,
+              userAgent,
+              nowIst,
+              nowIst,
+              toMysqlDatetime(now),
+            ]
+          );
+        } catch {
+          // Non-fatal MySQL visitor log error
+        }
+      }
+
+      return res.json({
+        success: true,
+        visitId: id,
+        ipAddress,
+        latitude: finalLat,
+        longitude: finalLng,
+        geolocation: geolocationLabel,
+        googleMapsUrl,
+        locationSource,
+        visitedAtIst: nowIst,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || "Failed to log visitor." });
+    }
+  });
+
+  router.get("/visitor-logs", async (_req, res) => {
+    if (!(await isMysqlAvailable())) {
+      return res.json({ success: true, visitors: [] });
+    }
+    try {
+      await ensureExtendedAuditTables();
+      const db = getDbPool();
+      const [rows]: any = await db.query(
+        "SELECT * FROM visitor_location_logs ORDER BY visited_at DESC LIMIT 200"
+      );
+      return res.json({ success: true, visitors: rows });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || "Failed to fetch visitor logs." });
     }
   });
 
