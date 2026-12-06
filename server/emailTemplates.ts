@@ -24,6 +24,7 @@ export interface RenderedEmail {
 }
 
 const DEFAULT_SITE_NAME = process.env.SITE_NAME || "Scholaris — Online Assignment Portal";
+const SUBJECT_BRAND = "Scholaris Portal";
 const DEFAULT_SITE_URL =
   process.env.SITE_URL || "https://online-assignment-submission.sujoydutta830.workers.dev";
 
@@ -232,14 +233,9 @@ export function wrapModernEmailLayout(options: {
     <tr>
       <td align="center">
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:600px;background-color:#ffffff;border-radius:20px;overflow:hidden;border:1px solid #e2e8f0;box-shadow:0 14px 34px rgba(15,23,42,0.08);">
-          <!-- Top Accent Bar -->
-          <tr>
-            <td style="height:5px;background:${p.accentGradient};font-size:0;line-height:0;">&nbsp;</td>
-          </tr>
-
           <!-- Hero Header -->
           <tr>
-            <td style="background:${p.headerBg};padding:26px 30px 24px 30px;">
+            <td style="background:${p.headerBg};border-top:5px solid ${p.buttonBg};padding:26px 30px 24px 30px;">
               <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin-bottom:14px;">
                 <tr>
                   <td style="vertical-align:middle;">
@@ -282,10 +278,10 @@ export function wrapModernEmailLayout(options: {
           <tr>
             <td style="background-color:#f8fafc;padding:18px 30px;border-top:1px solid #e2e8f0;text-align:center;">
               <p style="margin:0 0 5px 0;font-size:12px;font-weight:600;color:#475569;">
-                ${escapeHtml(siteName)} &bull; Automated Academic &amp; Security Dispatch
+                ${escapeHtml(siteName)} &bull; Academic Portal Notification
               </p>
               <p style="margin:0;font-size:11px;color:#94a3b8;">
-                Portal Link: <a href="${escapeHtml(siteUrl)}" style="color:#2563eb;text-decoration:none;">${escapeHtml(siteUrl)}</a>
+                <a href="${escapeHtml(siteUrl)}" style="color:#2563eb;text-decoration:none;font-weight:600;">Visit Scholaris Academic Portal</a>
               </p>
             </td>
           </tr>
@@ -312,7 +308,7 @@ export function buildLoginAlertEmail(params: {
   userAgent: string;
 }): RenderedEmail {
   const roleLabel = formatRoleLabel(params.userRole);
-  const subject = `[${DEFAULT_SITE_NAME}] Login Alert (${roleLabel}) — ${params.loginTime}`;
+  const subject = `${SUBJECT_BRAND}: Sign-in activity (${roleLabel}) — ${params.loginTime}`;
 
   const bodyHtml = `
     <p style="margin:0 0 12px 0;font-size:15px;line-height:1.6;">
@@ -359,7 +355,7 @@ export function buildLoginAlertEmail(params: {
     `Location: ${params.location}\n` +
     `Device: ${params.userAgent}\n` +
     `Time: ${params.loginTime} (${params.timezone})\n\n` +
-    `If this was not you, reset your password immediately at ${DEFAULT_SITE_URL}.`;
+    `If this was not you, please reset your password in the portal immediately.`;
 
   return { subject, html, text, category: "Login Security", tone: "indigo" };
 }
@@ -380,7 +376,7 @@ export function buildLogoutAlertEmail(params: {
   sessionDuration?: string;
 }): RenderedEmail {
   const roleLabel = formatRoleLabel(params.userRole);
-  const subject = `[${DEFAULT_SITE_NAME}] Logout Confirmation (${roleLabel}) — ${params.logoutTime}`;
+  const subject = `${SUBJECT_BRAND}: Signed out confirmation (${roleLabel}) — ${params.logoutTime}`;
 
   const extraRows: Array<{ label: string; value: string; mono?: boolean; highlight?: boolean }> = [
     { label: "Signed-Out Role", value: roleLabel, highlight: true },
@@ -438,7 +434,7 @@ export function buildAccountCreatedEmail(params: {
   location?: string;
 }): RenderedEmail {
   const roleLabel = formatRoleLabel(params.userRole);
-  const subject = `[${DEFAULT_SITE_NAME}] Welcome! ${roleLabel} Account Activated`;
+  const subject = `${SUBJECT_BRAND}: Welcome ${params.userName} (${roleLabel} Account)`;
 
   const rows: Array<{ label: string; value: string; mono?: boolean; highlight?: boolean }> = [
     { label: "Account Role", value: roleLabel, highlight: true },
@@ -494,7 +490,7 @@ export function buildForgotPasswordEmail(params: {
 }): RenderedEmail {
   const roleLabel = formatRoleLabel(params.userRole);
   const mins = params.expiresInMinutes || 15;
-  const subject = `[${DEFAULT_SITE_NAME}] Password Reset Code: ${params.code}`;
+  const subject = `${SUBJECT_BRAND}: Password verification code — ${params.code}`;
 
   const bodyHtml = `
     <p style="margin:0 0 12px 0;font-size:15px;line-height:1.6;">
@@ -562,7 +558,7 @@ export function buildPasswordChangedEmail(params: {
   telemetry: TelemetryContext;
 }): RenderedEmail {
   const roleLabel = formatRoleLabel(params.userRole);
-  const subject = `[${DEFAULT_SITE_NAME}] Password Updated Successfully (${roleLabel})`;
+  const subject = `${SUBJECT_BRAND}: Password updated (${roleLabel})`;
 
   const bodyHtml = `
     <p style="margin:0 0 12px 0;font-size:15px;line-height:1.6;">
@@ -610,7 +606,7 @@ export function buildMobileChangedEmail(params: {
   telemetry: TelemetryContext;
 }): RenderedEmail {
   const roleLabel = formatRoleLabel(params.userRole);
-  const subject = `[${DEFAULT_SITE_NAME}] Mobile Number Updated (${roleLabel})`;
+  const subject = `${SUBJECT_BRAND}: Mobile number updated (${roleLabel})`;
 
   const rows: Array<{ label: string; value: string; mono?: boolean; highlight?: boolean }> = [
     { label: "Account Role", value: roleLabel },
@@ -668,8 +664,8 @@ export function buildSecurityAlertEmail(params: {
   telemetry: TelemetryContext;
 }): RenderedEmail {
   const roleLabel = formatRoleLabel(params.userRole);
-  const sevLabel = params.severity === "critical" ? "CRITICAL SECURITY ALERT" : "SECURITY WARNING";
-  const subject = `[${DEFAULT_SITE_NAME}] ${sevLabel}: ${params.alertTitle}`;
+  const sevLabel = params.severity === "critical" ? "Important Security Notice" : "Security Notice";
+  const subject = `${SUBJECT_BRAND}: ${sevLabel} — ${params.alertTitle}`;
 
   const bodyHtml = `
     <div style="background-color:#fff1f2;border:1px solid #fecdd3;border-radius:12px;padding:14px 16px;margin:0 0 18px 0;">
@@ -732,7 +728,7 @@ export function buildAssignmentSubmittedEmail(params: {
   telemetry: TelemetryContext;
 }): RenderedEmail {
   const statusLabel = params.isLate ? "Submitted (Late)" : "Submitted On Time";
-  const subject = `[${DEFAULT_SITE_NAME}] Assignment Receipt: ${params.assignmentTitle} (${params.courseCode})`;
+  const subject = `${SUBJECT_BRAND}: Assignment receipt — ${params.assignmentTitle} (${params.courseCode})`;
 
   const fileListText = params.fileNames.length > 0 ? params.fileNames.join(", ") : "Digital Submission";
   const rows: Array<{ label: string; value: string; mono?: boolean; highlight?: boolean }> = [
@@ -803,7 +799,7 @@ export function buildApprovedMarksPublishedEmail(params: {
 }): RenderedEmail {
   const pct = params.maxMarks > 0 ? Math.round((params.marksObtained / params.maxMarks) * 100) : 0;
   const roleLabel = formatRoleLabel(params.recipientRole);
-  const subject = `[${DEFAULT_SITE_NAME}] Approved Marks Published: ${params.assignmentTitle} (${params.courseCode})`;
+  const subject = `${SUBJECT_BRAND}: Approved marks published — ${params.assignmentTitle} (${params.courseCode})`;
 
   const bodyHtml = `
     <p style="margin:0 0 12px 0;font-size:15px;line-height:1.6;">
@@ -885,7 +881,7 @@ export function buildCourseOrAssignmentAnnouncementEmail(params: {
   const isAssignment = params.announcementType === "new_assignment";
   const roleLabel = formatRoleLabel(params.recipientRole);
   const categoryLabel = isAssignment ? "New Assignment Announced" : "New Course Announced";
-  const subject = `[${DEFAULT_SITE_NAME}] ${categoryLabel}: ${params.courseCode} — ${params.title}`;
+  const subject = `${SUBJECT_BRAND}: ${categoryLabel} (${params.courseCode}) — ${params.title}`;
 
   const rows: Array<{ label: string; value: string; mono?: boolean; highlight?: boolean }> = [
     { label: "Notice Audience", value: `${roleLabel} (Course Circular)`, highlight: true },
@@ -958,7 +954,7 @@ export function buildNewCourseAssignedFacultyEmail(params: {
   credits?: number;
   assignedBy: string;
 }): RenderedEmail {
-  const subject = `[${DEFAULT_SITE_NAME}] New Course Assigned: ${params.courseCode} — ${params.courseName}`;
+  const subject = `${SUBJECT_BRAND}: New course assigned — ${params.courseCode} (${params.courseName})`;
 
   const rows: Array<{ label: string; value: string; mono?: boolean; highlight?: boolean }> = [
     { label: "Course Code", value: params.courseCode, mono: true, highlight: true },
@@ -1013,7 +1009,7 @@ export function buildFacultyPermissionEmail(params: {
   const isRevoked = params.decision === "revoked";
   const tone: ThemeTone = isApproved ? "emerald" : isRevoked ? "rose" : "indigo";
   const statusUpper = params.decision.toUpperCase();
-  const subject = `[${DEFAULT_SITE_NAME}] Faculty Permission ${statusUpper}: ${params.permissionName}`;
+  const subject = `${SUBJECT_BRAND}: Faculty permission ${params.decision} — ${params.permissionName}`;
 
   const bodyHtml = `
     <p style="margin:0 0 12px 0;font-size:15px;line-height:1.6;">
@@ -1064,7 +1060,7 @@ export function buildDeletionRequestAdminEmail(params: {
   reason?: string;
 }): RenderedEmail {
   const roleLabel = formatRoleLabel(params.requesterRole);
-  const subject = `[${DEFAULT_SITE_NAME}] Account Deletion Approval Needed (${roleLabel}) — ${params.requesterName}`;
+  const subject = `${SUBJECT_BRAND}: Account deletion approval needed — ${params.requesterName}`;
 
   const bodyHtml = `
     <p style="margin:0 0 12px 0;font-size:15px;line-height:1.6;">
@@ -1110,7 +1106,7 @@ export function buildAccountDeletedEmail(params: {
   deletedAtFormatted: string;
 }): RenderedEmail {
   const roleLabel = formatRoleLabel(params.userRole);
-  const subject = `[${DEFAULT_SITE_NAME}] Account Deleted — ${params.userEmail}`;
+  const subject = `${SUBJECT_BRAND}: Account deletion confirmation — ${params.userEmail}`;
 
   const bodyHtml = `
     <p style="margin:0 0 12px 0;font-size:15px;line-height:1.6;">

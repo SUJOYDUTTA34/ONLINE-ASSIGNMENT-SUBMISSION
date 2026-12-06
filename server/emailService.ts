@@ -28,6 +28,15 @@ function getSenderEmail(): string {
   ).trim();
 }
 
+function getReplyToEmail(): string {
+  return (
+    process.env.EMAIL_REPLY_TO ||
+    process.env.EMAIL_FROM ||
+    process.env.SMTP_USER ||
+    ""
+  ).trim();
+}
+
 function createTransporter() {
   const port = Number(process.env.SMTP_PORT) || 587;
   const pass = (process.env.SMTP_PASS || "").replace(/\s+/g, "");
@@ -64,6 +73,7 @@ export async function sendHtmlEmail(options: {
         },
         body: JSON.stringify({
           sender: { name: SITE_NAME, email: senderEmail },
+          ...(getReplyToEmail() ? { replyTo: { email: getReplyToEmail() } } : {}),
           to: [{ email: options.to }],
           subject: options.subject,
           htmlContent: options.html,
@@ -93,7 +103,8 @@ export async function sendHtmlEmail(options: {
           subject: options.subject,
           text: options.text,
           html: options.html,
-          fromName: SITE_NAME,
+          fromName: "Scholaris Academic Portal",
+          replyTo: getReplyToEmail(),
           secret: process.env.EMAIL_WEBHOOK_SECRET || "",
         }),
       });
@@ -116,6 +127,7 @@ export async function sendHtmlEmail(options: {
       const transporter = createTransporter();
       await transporter.sendMail({
         from: process.env.SMTP_FROM || `"${SITE_NAME}" <${process.env.SMTP_USER}>`,
+        ...(getReplyToEmail() ? { replyTo: getReplyToEmail() } : {}),
         to: options.to,
         subject: options.subject,
         text: options.text,
