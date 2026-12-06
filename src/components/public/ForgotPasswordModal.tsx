@@ -6,6 +6,7 @@ import { useAuth } from '../../context/AuthContext';
 import { fetchEmailStatus } from '../../services/dbSync';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { HumanVerificationBox, HumanProofValue } from '../common/HumanVerificationBox';
+import { generateStrongPassword } from '../../lib/security';
 import {
   X,
   Mail,
@@ -18,6 +19,7 @@ import {
   Eye,
   EyeOff,
   Loader2,
+  Sparkles,
 } from 'lucide-react';
 
 interface ForgotPasswordModalProps {
@@ -538,12 +540,37 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
                   className="space-y-4"
                 >
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                      New Password
-                    </label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                        New Password
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const generated = generateStrongPassword(15);
+                          setNewPassword(generated);
+                          setConfirmPass(generated);
+                          setShowNewPassword(true);
+                          setShowConfirmPass(true);
+                          setInfoMessage('Strong password generated & copied to clipboard.');
+                          try {
+                            void navigator.clipboard?.writeText(generated);
+                          } catch {}
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                      >
+                        <Sparkles className="w-3 h-3" />
+                        Auto-Generate Strong Password
+                      </button>
+                    </div>
                     <div className="relative">
                       <input
+                        name="newPassword"
                         type={showNewPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
+                        {...({
+                          passwordrules: 'minlength: 12; required: lower; required: upper; required: digit; required: special;',
+                        } as any)}
                         value={newPassword}
                         onChange={(e) => setNewPassword(e.target.value)}
                         placeholder="Min 6 characters"
@@ -572,7 +599,9 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
                     </label>
                     <div className="relative">
                       <input
+                        name="confirmPassword"
                         type={showConfirmPass ? 'text' : 'password'}
+                        autoComplete="new-password"
                         value={confirmPass}
                         onChange={(e) => setConfirmPass(e.target.value)}
                         placeholder="Re-enter password"

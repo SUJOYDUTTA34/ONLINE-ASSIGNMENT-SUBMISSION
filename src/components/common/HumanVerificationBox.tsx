@@ -15,12 +15,14 @@ export interface HumanProofValue {
 interface HumanVerificationBoxProps {
   resetTrigger?: number;
   onProofChange: (proof: HumanProofValue | null) => void;
+  onVerifiedEnter?: () => void;
   compact?: boolean;
 }
 
 export const HumanVerificationBox: React.FC<HumanVerificationBoxProps> = ({
   resetTrigger = 0,
   onProofChange,
+  onVerifiedEnter,
   compact = false,
 }) => {
   const [challenge, setChallenge] = useState<HumanChallengePayload | null>(() =>
@@ -34,6 +36,7 @@ export const HumanVerificationBox: React.FC<HumanVerificationBoxProps> = ({
   const [challengeError, setChallengeError] = useState(false);
   const onProofChangeRef = useRef(onProofChange);
   onProofChangeRef.current = onProofChange;
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const retryCountRef = useRef(0);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isInitialMountRef = useRef(true);
@@ -107,12 +110,20 @@ export const HumanVerificationBox: React.FC<HumanVerificationBoxProps> = ({
     const expected = match ? String(Number(match[1]) + Number(match[2])) : null;
 
     if (expected && clean === expected) {
-      setVerified(true);
-      onProofChangeRef.current({
+      const proofPayload: HumanProofValue = {
         challengeToken: challenge.challengeToken,
         challengeAnswer: clean,
         honeypot,
-      });
+      };
+      setVerified(true);
+      onProofChangeRef.current(proofPayload);
+
+      // Keep keyboard focus inside the parent form (submit button) when Ans unmounts so pressing Enter submits immediately
+      setTimeout(() => {
+        const form = containerRef.current?.closest('form');
+        const submitBtn = form?.querySelector<HTMLButtonElement>('button[type="submit"]');
+        submitBtn?.focus();
+      }, 0);
     } else {
       setVerified(false);
       onProofChangeRef.current(null);
@@ -129,6 +140,7 @@ export const HumanVerificationBox: React.FC<HumanVerificationBoxProps> = ({
 
   return (
     <div
+      ref={containerRef}
       className={`rounded-xl border transition-colors ${
         verified
           ? 'border-emerald-300 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30'
@@ -210,8 +222,15 @@ export const HumanVerificationBox: React.FC<HumanVerificationBoxProps> = ({
           <input
             type="text"
             inputMode="numeric"
+            enterKeyHint="go"
             value={answer}
             onChange={(e) => handleAnswerChange(e.target.value)}
+            onKeyDown={(e) => {
+              if ((e.key === 'Enter' || e.keyCode === 13) && verified && onVerifiedEnter) {
+                e.preventDefault();
+                onVerifiedEnter();
+              }
+            }}
             placeholder="Ans"
             autoFocus
             className="w-16 px-2 py-1 text-center text-xs font-mono font-bold rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-white outline-none focus:border-blue-500"

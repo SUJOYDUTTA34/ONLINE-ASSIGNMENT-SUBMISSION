@@ -6,6 +6,7 @@ import { PasswordStrength } from '@/components/ui/password-strength';
 import { ShinyButton } from '@/components/ui/shiny-button';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { HumanVerificationBox, HumanProofValue } from '../common/HumanVerificationBox';
+import { generateStrongPassword } from '../../lib/security';
 import webpageLogo from '../../assets/images/webpage_logo_1791176307030.jpg';
 import {
   Mail,
@@ -24,6 +25,7 @@ import {
   ArrowLeft,
   RotateCcw,
   Send,
+  Sparkles,
 } from 'lucide-react';
 
 export interface AuthFormProps {
@@ -93,6 +95,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [passwordGeneratedNotice, setPasswordGeneratedNotice] = useState(false);
 
   const [registeredInfo, setRegisteredInfo] = useState<{
     name: string;
@@ -188,8 +191,8 @@ export const AuthForm: React.FC<AuthFormProps> = ({
     }
   };
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submitLogin = async () => {
+    if (loading) return;
     setError(null);
     if (!loginIdentifier.trim()) {
       setError(
@@ -239,8 +242,13 @@ export const AuthForm: React.FC<AuthFormProps> = ({
     }
   };
 
-  const handleRegister = async (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    await submitLogin();
+  };
+
+  const submitRegister = async () => {
+    if (loading) return;
     setError(null);
 
     if (!name.trim() || !email.trim()) {
@@ -293,6 +301,23 @@ export const AuthForm: React.FC<AuthFormProps> = ({
       });
     } else {
       setError(res.message || 'Registration failed.');
+    }
+  };
+
+  const handleRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitRegister();
+  };
+
+  const handleFormEnterKey = (e: React.KeyboardEvent<HTMLFormElement>, action: () => void) => {
+    if (e.key === 'Enter' || e.keyCode === 13) {
+      if (e.shiftKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'SELECT') {
+        e.preventDefault();
+        action();
+      }
     }
   };
 
@@ -451,19 +476,12 @@ export const AuthForm: React.FC<AuthFormProps> = ({
           animate={{ opacity: 1, x: 0 }}
           exit={{ opacity: 0, x: -8 }}
           transition={{ duration: 0.15 }}
+          noValidate
           onSubmit={(e) => {
             e.preventDefault();
             void verifyTwoFactorCode(twoFactorCode);
           }}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              const tag = (e.target as HTMLElement)?.tagName;
-              if (tag === 'INPUT') {
-                e.preventDefault();
-                e.currentTarget.requestSubmit();
-              }
-            }
-          }}
+          onKeyDown={(e) => handleFormEnterKey(e, () => void verifyTwoFactorCode(twoFactorCode))}
           className="space-y-3"
         >
           <div className="p-3 rounded-xl bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-800/60 space-y-1.5">
@@ -608,20 +626,16 @@ export const AuthForm: React.FC<AuthFormProps> = ({
         /* Login Form */
         <motion.form
           key="login-form"
+          id="institutional-login-form"
+          name="loginForm"
+          autoComplete="on"
           initial={{ opacity: 0, x: -8 }}
           animate={{ opacity: 1, x: 0 }}
           exit={{ opacity: 0, x: 8 }}
           transition={{ duration: 0.15 }}
+          noValidate
           onSubmit={handleLogin}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              const tag = (e.target as HTMLElement)?.tagName;
-              if (tag === 'INPUT' || tag === 'SELECT') {
-                e.preventDefault();
-                e.currentTarget.requestSubmit();
-              }
-            }
-          }}
+          onKeyDown={(e) => handleFormEnterKey(e, () => void submitLogin())}
           className="space-y-3"
         >
           {/* Role Tab */}
@@ -669,7 +683,11 @@ export const AuthForm: React.FC<AuthFormProps> = ({
               <div className="relative flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700/80 rounded-xl px-3 py-2">
                 <User className="w-4 h-4 text-neutral-400 mr-2 shrink-0" />
                 <input
+                  id="login-identifier"
+                  name="username"
                   type="text"
+                  autoComplete="username"
+                  enterKeyHint="next"
                   value={loginIdentifier}
                   onChange={(e) => setLoginIdentifier(e.target.value)}
                   placeholder={loginRoleTab === 'student' ? 'ID, Email, or Phone' : 'FAC-101, Email, or Phone'}
@@ -694,7 +712,11 @@ export const AuthForm: React.FC<AuthFormProps> = ({
               <div className="relative flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700/80 rounded-xl px-3 py-2">
                 <Calendar className="w-4 h-4 text-neutral-400 mr-2 shrink-0" />
                 <input
+                  id="login-password"
+                  name="password"
                   type={showLoginDob ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  enterKeyHint="go"
                   value={loginDob}
                   onChange={(e) => setLoginDob(e.target.value)}
                   placeholder="Password or YYYY-MM-DD"
@@ -737,6 +759,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
             compact
             resetTrigger={loginHumanResetKey}
             onProofChange={setLoginHumanProof}
+            onVerifiedEnter={() => void submitLogin()}
           />
 
           <ShinyButton
@@ -771,20 +794,16 @@ export const AuthForm: React.FC<AuthFormProps> = ({
         /* Sign Up Form - Compact 2-Column Grid (Zero Scroll) */
         <motion.form
           key="register-form"
+          id="institutional-register-form"
+          name="registerForm"
+          autoComplete="on"
           initial={{ opacity: 0, x: 8 }}
           animate={{ opacity: 1, x: 0 }}
           exit={{ opacity: 0, x: -8 }}
           transition={{ duration: 0.15 }}
+          noValidate
           onSubmit={handleRegister}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              const tag = (e.target as HTMLElement)?.tagName;
-              if (tag === 'INPUT' || tag === 'SELECT') {
-                e.preventDefault();
-                e.currentTarget.requestSubmit();
-              }
-            }
-          }}
+          onKeyDown={(e) => handleFormEnterKey(e, () => void submitRegister())}
           className="space-y-2.5"
         >
           {/* Sign Up Role Tab */}
@@ -829,7 +848,10 @@ export const AuthForm: React.FC<AuthFormProps> = ({
               <div className="flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 rounded-xl px-2.5 py-1.5">
                 <User className="w-3.5 h-3.5 text-neutral-400 mr-1.5 shrink-0" />
                 <input
+                  id="register-full-name"
+                  name="fullName"
                   type="text"
+                  autoComplete="name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Sujoy Dutta"
@@ -845,7 +867,10 @@ export const AuthForm: React.FC<AuthFormProps> = ({
               <div className="flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 rounded-xl px-2.5 py-1.5">
                 <Mail className="w-3.5 h-3.5 text-neutral-400 mr-1.5 shrink-0" />
                 <input
+                  id="register-email"
+                  name="email"
                   type="email"
+                  autoComplete="email"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder="student@scholaris.edu"
@@ -863,7 +888,10 @@ export const AuthForm: React.FC<AuthFormProps> = ({
               <div className="flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 rounded-xl px-2.5 py-1.5">
                 <GraduationCap className="w-3.5 h-3.5 text-neutral-400 mr-1.5 shrink-0" />
                 <input
+                  id="register-institutional-id"
+                  name="institutionalId"
                   type="text"
+                  autoComplete="off"
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
                   placeholder={registerRoleTab === 'student' ? 'CS-2024-001' : 'FAC-101'}
@@ -886,7 +914,10 @@ export const AuthForm: React.FC<AuthFormProps> = ({
               <div className="flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 rounded-xl px-2.5 py-1.5">
                 <Calendar className="w-3.5 h-3.5 text-neutral-400 mr-1.5 shrink-0" />
                 <input
+                  id="register-dob"
+                  name="birthDate"
                   type="text"
+                  autoComplete="bday"
                   value={dob}
                   onChange={(e) => setDob(e.target.value)}
                   placeholder="2005-08-15"
@@ -902,7 +933,11 @@ export const AuthForm: React.FC<AuthFormProps> = ({
               <div className="flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 rounded-xl px-2.5 py-1.5">
                 <span className="text-[10px] font-bold text-neutral-600 dark:text-neutral-300 mr-1.5">+91</span>
                 <input
+                  id="register-mobile"
+                  name="mobileNumber"
                   type="tel"
+                  inputMode="numeric"
+                  autoComplete="tel-national"
                   value={phone.replace(/^\+91\s*/, '')}
                   onChange={(e) => {
                     const digits = e.target.value.replace(/\D/g, '').slice(0, 10);
@@ -960,11 +995,40 @@ export const AuthForm: React.FC<AuthFormProps> = ({
 
             {/* Create Password */}
             <div>
-              <label className="block text-[9px] font-bold uppercase tracking-wider text-neutral-500 mb-0.5">Create Password *</label>
+              <div className="flex items-center justify-between mb-0.5">
+                <label className="text-[9px] font-bold uppercase tracking-wider text-neutral-500">Create Password *</label>
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={() => {
+                    const generated = generateStrongPassword(15);
+                    setPassword(generated);
+                    setConfirmPassword(generated);
+                    setShowPassword(true);
+                    setShowConfirmPassword(true);
+                    setPasswordGeneratedNotice(true);
+                    try {
+                      void navigator.clipboard?.writeText(generated);
+                    } catch {}
+                    setTimeout(() => setPasswordGeneratedNotice(false), 3000);
+                  }}
+                  className="inline-flex items-center gap-1 text-[9px] font-bold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                  title="Automatically generate a strong password"
+                >
+                  <Sparkles className="w-2.5 h-2.5" />
+                  {passwordGeneratedNotice ? 'Generated & Copied!' : 'Auto-Generate'}
+                </button>
+              </div>
               <div className="flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 rounded-xl px-2.5 py-1.5">
                 <Lock className="w-3.5 h-3.5 text-neutral-400 mr-1.5 shrink-0" />
                 <input
+                  id="register-password"
+                  name="newPassword"
                   type={showPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  {...({
+                    passwordrules: 'minlength: 12; required: lower; required: upper; required: digit; required: special;',
+                  } as any)}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Min 6 chars"
@@ -987,7 +1051,11 @@ export const AuthForm: React.FC<AuthFormProps> = ({
               <div className="flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 rounded-xl px-2.5 py-1.5">
                 <Lock className="w-3.5 h-3.5 text-neutral-400 mr-1.5 shrink-0" />
                 <input
+                  id="register-confirm-password"
+                  name="confirmPassword"
                   type={showConfirmPassword ? 'text' : 'password'}
+                  autoComplete="new-password"
+                  enterKeyHint="done"
                   value={confirmPassword}
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Re-enter password"

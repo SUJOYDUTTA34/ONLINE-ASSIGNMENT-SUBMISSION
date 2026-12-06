@@ -763,3 +763,44 @@ export function filterUserDataForClient<T extends Record<string, any>>(
   return publicDirectoryProfile as Partial<T>;
 }
 
+/**
+ * Generates a cryptographically strong Google-style password
+ * guaranteeing uppercase, lowercase, digits, and symbols.
+ */
+export function generateStrongPassword(length = 15): string {
+  const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const lower = 'abcdefghijkmnopqrstuvwxyz';
+  const digits = '23456789';
+  const symbols = '!@#$%^&*-_=+?';
+  const all = upper + lower + digits + symbols;
+
+  const getRandIndex = (max: number): number => {
+    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+      const arr = new Uint32Array(1);
+      crypto.getRandomValues(arr);
+      return arr[0] % max;
+    }
+    return Math.floor(Math.random() * max);
+  };
+
+  const chars: string[] = [
+    upper[getRandIndex(upper.length)],
+    lower[getRandIndex(lower.length)],
+    digits[getRandIndex(digits.length)],
+    symbols[getRandIndex(symbols.length)],
+  ];
+
+  while (chars.length < Math.max(12, length)) {
+    chars.push(all[getRandIndex(all.length)]);
+  }
+
+  for (let i = chars.length - 1; i > 0; i--) {
+    const j = getRandIndex(i + 1);
+    const tmp = chars[i];
+    chars[i] = chars[j];
+    chars[j] = tmp;
+  }
+
+  return chars.join('');
+}
+
