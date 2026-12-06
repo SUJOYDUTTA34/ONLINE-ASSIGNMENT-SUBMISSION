@@ -147,6 +147,397 @@ export function createDbRouter(): express.Router {
   // Pre-warm schema columns in background so first sign-in isn't delayed by SHOW COLUMNS
   void ensureTwoFactorColumns();
 
+  function formatIstFull(dateInput: Date | string | number = new Date()): string {
+    const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
+    try {
+      return (
+        d.toLocaleString("en-IN", {
+          timeZone: "Asia/Kolkata",
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+          hour12: true,
+        }) + " IST"
+      );
+    } catch {
+      return d.toISOString();
+    }
+  }
+
+  function formatIstShort(dateInput: Date | string | number = new Date(), includeDate = true): string {
+    const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
+    try {
+      return d.toLocaleString("en-IN", {
+        timeZone: "Asia/Kolkata",
+        ...(includeDate ? { day: "2-digit", month: "short" } : {}),
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: true,
+      });
+    } catch {
+      return d.toISOString().slice(11, 16);
+    }
+  }
+
+  function formatDurationHm(loginDate: Date, logoutDate: Date): { durationMinutes: number; durationHm: string } {
+    const diffMs = Math.max(0, logoutDate.getTime() - loginDate.getTime());
+    const totalMinutes = Math.floor(diffMs / 60_000);
+    const hours = Math.floor(totalMinutes / 60);
+    const minutes = totalMinutes % 60;
+    return {
+      durationMinutes: totalMinutes,
+      durationHm: `${hours}h ${minutes}m`,
+    };
+  }
+
+  function maskOtpSafe(code: string): string {
+    const clean = String(code || "").trim();
+    if (clean.length < 4) return "******";
+    return `${clean.slice(0, 2)}****`;
+  }
+
+  function detectHashAlgorithm(hashStr: string): string {
+    if (hashStr.startsWith("pbkdf2:")) return "pbkdf2-sha256";
+    if (/^[a-f0-9]{64}$/i.test(hashStr)) return "sha256";
+    return "legacy";
+  }
+
+  let extendedAuditTablesEnsured = false;
+  async function ensureExtendedAuditTables(): Promise<void> {
+    if (extendedAuditTablesEnsured) return;
+    if (!(await isMysqlAvailable())) return;
+    try {
+      await ensureTwoFactorColumns();
+      const db = getDbPool();
+
+      // 1. Hashed credential vault history (never stores plaintext passwords)
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS user_password_hashes (
+          id VARCHAR(80) PRIMARY KEY,
+          user_id VARCHAR(64) NOT NULL,
+          user_name VARCHAR(150) NOT NULL,
+          user_email VARCHAR(180) NOT NULL,
+          user_role VARCHAR(32) NOT NULL,
+          password_hash TEXT NOT NULL,
+          hash_algorithm VARCHAR(32) NOT NULL DEFAULT 'pbkdf2-sha256',
+          event_type VARCHAR(32) NOT NULL DEFAULT 'registration',
+          recorded_at_ist VARCHAR(64) NOT NULL,
+          recorded_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+      `);
+
+      // 2. Global-to-IST online session durations in short format + hours & minutes
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS user_session_durations (
+          session_id VARCHAR(64) PRIMARY KEY,
+          user_id VARCHAR(64) NULL,
+          user_name VARCHAR(150) NOT NULL,
+          user_email VARCHAR(180) NOT NULL,
+          user_role VARCHAR(32) NOT NULL,
+          user_timezone VARCHAR(100) NULL,
+          login_at_utc DATETIME NOT NULL,
+          logout_at_utc DATETIME NULL,
+          login_ist VARCHAR(48) NOT NULL,
+          logout_ist VARCHAR(48) NULL,
+          online_window_ist VARCHAR(80) NOT NULL,
+          duration_minutes INT NOT NULL DEFAULT 0,
+          duration_hm VARCHAR(32) NOT NULL DEFAULT '0h 0m',
+          session_status VARCHAR(24) NOT NULL DEFAULT 'active'
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+      `);
+
+      // 3. 2FA status & connected channels (Email / Telegram)
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS user_two_factor_status (
+          user_id VARCHAR(64) PRIMARY KEY,
+          user_name VARCHAR(150) NOT NULL,
+          user_email VARCHAR(180) NOT NULL,
+          user_role VARCHAR(32) NOT NULL,
+          two_factor_enabled TINYINT(1) NOT NULL DEFAULT 0,
+          two_factor_label VARCHAR(16) NOT NULL DEFAULT 'OFF',
+          email_connected TINYINT(1) NOT NULL DEFAULT 1,
+          connected_email VARCHAR(180) NULL,
+          telegram_connected TINYINT(1) NOT NULL DEFAULT 0,
+          telegram_username VARCHAR(120) NULL,
+          telegram_chat_id VARCHAR(64) NULL,
+          active_channels VARCHAR(64) NOT NULL DEFAULT 'email',
+          updated_at_ist VARCHAR(64) NOT NULL,
+          updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+      `);
+
+      // 4. OTP history & recent verified OTP log (hashed + masked ONLY, never raw usable OTPs)
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS user_otp_logs (
+          id VARCHAR(80) PRIMARY KEY,
+          challenge_id VARCHAR(80) NOT NULL,
+          user_id VARCHAR(64) NULL,
+          user_email VARCHAR(180) NOT NULL,
+          user_role VARCHAR(32) NOT NULL DEFAULT 'student',
+          otp_type VARCHAR(32) NOT NULL,
+          otp_masked VARCHAR(16) NOT NULL,
+          otp_hash VARCHAR(128) NOT NULL,
+          delivery_channels VARCHAR(64) NOT NULL DEFAULT 'email',
+          sequence_no INT NOT NULL DEFAULT 1,
+          status VARCHAR(24) NOT NULL DEFAULT 'sent',
+          is_recent_verified TINYINT(1) NOT NULL DEFAULT 0,
+          ip_address VARCHAR(45) NULL,
+          generated_at_ist VARCHAR(64) NOT NULL,
+          verified_at_ist VARCHAR(64) NULL,
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+      `);
+
+      // Initial backfill of user_two_factor_status & user_password_hashes for existing users
+      const [existingUsers]: any = await db.query(
+        "SELECT id, name, email, role, password_hash, two_factor_enabled, two_factor_method, telegram_chat_id, telegram_username FROM users"
+      );
+      const nowIst = formatIstFull(new Date());
+      for (const u of existingUsers || []) {
+        const enabled = Boolean(u.two_factor_enabled);
+        const tgConnected = Boolean(u.telegram_chat_id);
+        await db.query(
+          `INSERT IGNORE INTO user_two_factor_status (
+            user_id, user_name, user_email, user_role, two_factor_enabled, two_factor_label,
+            email_connected, connected_email, telegram_connected, telegram_username, telegram_chat_id,
+            active_channels, updated_at_ist
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            u.id,
+            u.name,
+            u.email,
+            u.role,
+            enabled ? 1 : 0,
+            enabled ? "ON" : "OFF",
+            u.email ? 1 : 0,
+            u.email || null,
+            tgConnected ? 1 : 0,
+            u.telegram_username || null,
+            u.telegram_chat_id || null,
+            String(u.two_factor_method || "email"),
+            nowIst,
+          ]
+        );
+        if (u.password_hash) {
+          await db.query(
+            `INSERT IGNORE INTO user_password_hashes (
+              id, user_id, user_name, user_email, user_role, password_hash, hash_algorithm, event_type, recorded_at_ist
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, 'initial_sync', ?)`,
+            [
+              `pwh-init-${u.id}`,
+              u.id,
+              u.name,
+              u.email,
+              u.role,
+              String(u.password_hash),
+              detectHashAlgorithm(String(u.password_hash)),
+              nowIst,
+            ]
+          );
+        }
+      }
+
+      extendedAuditTablesEnsured = true;
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  void ensureExtendedAuditTables();
+
+  async function recordPasswordHashEntry(params: {
+    userId: string;
+    userName?: string;
+    userEmail?: string;
+    userRole?: string;
+    passwordHash: string;
+    eventType: "registration" | "password_reset" | "password_change" | "login_verified";
+  }): Promise<void> {
+    if (!params.userId || !params.passwordHash) return;
+    if (!(await isMysqlAvailable())) return;
+    try {
+      await ensureExtendedAuditTables();
+      const db = getDbPool();
+      let name = params.userName || "";
+      let email = params.userEmail || "";
+      let role = params.userRole || "student";
+      if (!name || !email) {
+        const [uRows]: any = await db.query(
+          "SELECT name, email, role FROM users WHERE id = ? LIMIT 1",
+          [params.userId]
+        );
+        if (uRows[0]) {
+          name = name || uRows[0].name;
+          email = email || uRows[0].email;
+          role = uRows[0].role || role;
+        }
+      }
+      const id = `pwh-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
+      await db.query(
+        `INSERT INTO user_password_hashes (
+          id, user_id, user_name, user_email, user_role, password_hash, hash_algorithm, event_type, recorded_at_ist
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          id,
+          params.userId,
+          name || "Portal User",
+          email || "",
+          role,
+          params.passwordHash,
+          detectHashAlgorithm(params.passwordHash),
+          params.eventType,
+          formatIstFull(new Date()),
+        ]
+      );
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  async function syncTwoFactorStatusRow(userId: string): Promise<void> {
+    if (!userId || !(await isMysqlAvailable())) return;
+    try {
+      await ensureExtendedAuditTables();
+      const db = getDbPool();
+      const [rows]: any = await db.query(
+        "SELECT id, name, email, role, two_factor_enabled, two_factor_method, telegram_chat_id, telegram_username FROM users WHERE id = ? LIMIT 1",
+        [userId]
+      );
+      if (rows.length === 0) return;
+      const u = rows[0];
+      const enabled = Boolean(u.two_factor_enabled);
+      const tgConnected = Boolean(u.telegram_chat_id);
+      const nowIst = formatIstFull(new Date());
+      await db.query(
+        `INSERT INTO user_two_factor_status (
+          user_id, user_name, user_email, user_role, two_factor_enabled, two_factor_label,
+          email_connected, connected_email, telegram_connected, telegram_username, telegram_chat_id,
+          active_channels, updated_at_ist, updated_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON DUPLICATE KEY UPDATE
+          user_name = VALUES(user_name),
+          user_email = VALUES(user_email),
+          user_role = VALUES(user_role),
+          two_factor_enabled = VALUES(two_factor_enabled),
+          two_factor_label = VALUES(two_factor_label),
+          email_connected = VALUES(email_connected),
+          connected_email = VALUES(connected_email),
+          telegram_connected = VALUES(telegram_connected),
+          telegram_username = VALUES(telegram_username),
+          telegram_chat_id = VALUES(telegram_chat_id),
+          active_channels = VALUES(active_channels),
+          updated_at_ist = VALUES(updated_at_ist),
+          updated_at = VALUES(updated_at)`,
+        [
+          u.id,
+          u.name,
+          u.email,
+          u.role,
+          enabled ? 1 : 0,
+          enabled ? "ON" : "OFF",
+          u.email ? 1 : 0,
+          u.email || null,
+          tgConnected ? 1 : 0,
+          u.telegram_username || null,
+          u.telegram_chat_id || null,
+          String(u.two_factor_method || "email"),
+          nowIst,
+          toMysqlDatetime(new Date()),
+        ]
+      );
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  async function recordOtpAuditEntry(params: {
+    challengeId: string;
+    userId?: string | null;
+    userEmail: string;
+    userRole?: string;
+    otpType: "login_2fa" | "password_reset";
+    otpCode: string;
+    deliveryChannels: string;
+    sequenceNo: number;
+    status: "sent" | "resent";
+    ipAddress?: string;
+  }): Promise<void> {
+    if (!(await isMysqlAvailable())) return;
+    try {
+      await ensureExtendedAuditTables();
+      const db = getDbPool();
+      const id = `otp-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
+      await db.query(
+        `INSERT INTO user_otp_logs (
+          id, challenge_id, user_id, user_email, user_role, otp_type, otp_masked, otp_hash,
+          delivery_channels, sequence_no, status, is_recent_verified, ip_address, generated_at_ist
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+        [
+          id,
+          params.challengeId,
+          params.userId || null,
+          params.userEmail,
+          params.userRole || "student",
+          params.otpType,
+          maskOtpSafe(params.otpCode),
+          hashResetCode(params.challengeId, params.otpCode),
+          params.deliveryChannels,
+          params.sequenceNo,
+          params.status,
+          params.ipAddress || null,
+          formatIstFull(new Date()),
+        ]
+      );
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  async function markOtpAuditStatus(params: {
+    challengeId: string;
+    userId?: string | null;
+    userEmail?: string;
+    status: "verified" | "failed" | "expired";
+  }): Promise<void> {
+    if (!(await isMysqlAvailable())) return;
+    try {
+      await ensureExtendedAuditTables();
+      const db = getDbPool();
+      const [latest]: any = await db.query(
+        "SELECT id FROM user_otp_logs WHERE challenge_id = ? ORDER BY created_at DESC LIMIT 1",
+        [params.challengeId]
+      );
+      if (latest.length === 0) return;
+      const latestId = latest[0].id;
+      if (params.status === "verified") {
+        if (params.userId) {
+          await db.query("UPDATE user_otp_logs SET is_recent_verified = 0 WHERE user_id = ?", [
+            params.userId,
+          ]);
+        } else if (params.userEmail) {
+          await db.query(
+            "UPDATE user_otp_logs SET is_recent_verified = 0 WHERE LOWER(user_email) = LOWER(?)",
+            [params.userEmail]
+          );
+        }
+        await db.query(
+          "UPDATE user_otp_logs SET status = 'verified', is_recent_verified = 1, verified_at_ist = ? WHERE id = ?",
+          [formatIstFull(new Date()), latestId]
+        );
+      } else {
+        await db.query("UPDATE user_otp_logs SET status = ? WHERE id = ?", [
+          params.status,
+          latestId,
+        ]);
+      }
+    } catch {
+      // Non-fatal
+    }
+  }
+
   // Health check
   router.get("/health", async (_req, res) => {
     const status = await testDbConnection();
@@ -756,6 +1147,15 @@ export function createDbRouter(): express.Router {
           toMysqlDatetime(u.joinedDate) || toMysqlDatetime(new Date()),
         ]
       );
+      void recordPasswordHashEntry({
+        userId: u.id,
+        userName: u.name,
+        userEmail: u.email,
+        userRole: u.role || "student",
+        passwordHash,
+        eventType: "registration",
+      });
+      void syncTwoFactorStatusRow(u.id);
       return res.json({ success: true });
     } catch {
       markMysqlUnavailable();
@@ -786,6 +1186,19 @@ export function createDbRouter(): express.Router {
       await ensureTwoFactorColumns();
       const db = getDbPool();
       await db.query("UPDATE users SET password_hash = ? WHERE id = ?", [passwordHash, req.params.id]);
+      const [uRows]: any = await db.query(
+        "SELECT name, email, role FROM users WHERE id = ? LIMIT 1",
+        [req.params.id]
+      );
+      const userMeta = uRows?.[0];
+      void recordPasswordHashEntry({
+        userId: req.params.id,
+        userName: userMeta?.name,
+        userEmail: userMeta?.email,
+        userRole: userMeta?.role,
+        passwordHash,
+        eventType: "password_change",
+      });
       return res.json({ success: true });
     } catch {
       markMysqlUnavailable();
@@ -1791,6 +2204,7 @@ export function createDbRouter(): express.Router {
             }
           }
 
+          const loginDate = new Date();
           await db.query(
             `INSERT INTO user_login_sessions (
               id, user_id, user_name, user_email, user_role,
@@ -1806,9 +2220,34 @@ export function createDbRouter(): express.Router {
               geo.location,
               resolvedTz,
               userAgent,
-              toMysqlDatetime(new Date()),
+              toMysqlDatetime(loginDate),
             ]
           );
+
+          try {
+            await ensureExtendedAuditTables();
+            const loginIstShort = formatIstShort(loginDate, true);
+            await db.query(
+              `INSERT INTO user_session_durations (
+                session_id, user_id, user_name, user_email, user_role, user_timezone,
+                login_at_utc, logout_at_utc, login_ist, logout_ist, online_window_ist,
+                duration_minutes, duration_hm, session_status
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, NULL, ?, NULL, ?, 0, '0h 0m', 'active')`,
+              [
+                id,
+                resolvedUserId,
+                userName,
+                userEmail,
+                validRole,
+                resolvedTz || null,
+                toMysqlDatetime(loginDate),
+                loginIstShort,
+                `${loginIstShort} - Active (IST)`,
+              ]
+            );
+          } catch {
+            // Non-fatal session duration logging
+          }
         } catch {
           markMysqlUnavailable();
           recordInLocalStore();
@@ -1948,6 +2387,56 @@ export function createDbRouter(): express.Router {
                WHERE LOWER(user_email) = LOWER(?) AND session_status = 'active'`,
               [now, userEmail]
             );
+          }
+
+          try {
+            await ensureExtendedAuditTables();
+            const logoutDate = new Date();
+            const logoutMysql = toMysqlDatetime(logoutDate);
+            const logoutIstWithDate = formatIstShort(logoutDate, true);
+            const logoutIstTimeOnly = formatIstShort(logoutDate, false);
+            const logoutDayIst = logoutIstWithDate.split(",")[0]?.trim() || "";
+
+            const [durRows]: any = await db.query(
+              `SELECT session_id, login_ist,
+                      GREATEST(0, TIMESTAMPDIFF(SECOND, login_at_utc, ?)) AS elapsed_seconds
+               FROM user_session_durations
+               WHERE (${sessionId ? "session_id = ?" : "0=1"}
+                  OR (${userId ? "user_id = ? AND session_status = 'active'" : "0=1"})
+                  OR (${userEmail ? "LOWER(user_email) = LOWER(?) AND session_status = 'active'" : "0=1"}))`,
+              [
+                logoutMysql,
+                ...(sessionId ? [sessionId] : []),
+                ...(userId ? [userId] : []),
+                ...(userEmail ? [userEmail] : []),
+              ]
+            );
+
+            for (const dur of durRows || []) {
+              const totalMinutes = Math.max(0, Math.round(Number(dur.elapsed_seconds || 0) / 60));
+              const hours = Math.floor(totalMinutes / 60);
+              const mins = totalMinutes % 60;
+              const durationHm = `${hours}h ${mins}m`;
+              const loginIstStr = String(dur.login_ist || "").trim();
+              const loginDayIst = loginIstStr.split(",")[0]?.trim() || "";
+              const endShort =
+                loginDayIst && logoutDayIst && loginDayIst === logoutDayIst
+                  ? logoutIstTimeOnly
+                  : logoutIstWithDate;
+              const windowStr = loginIstStr
+                ? `${loginIstStr} - ${endShort} IST`
+                : `${logoutIstWithDate} IST`;
+
+              await db.query(
+                `UPDATE user_session_durations
+                 SET logout_at_utc = ?, logout_ist = ?, online_window_ist = ?,
+                     duration_minutes = ?, duration_hm = ?, session_status = 'logged_out'
+                 WHERE session_id = ?`,
+                [logoutMysql, logoutIstWithDate, windowStr, totalMinutes, durationHm, dur.session_id]
+              );
+            }
+          } catch {
+            // Non-fatal session duration logging
           }
         } catch {
           markMysqlUnavailable();
@@ -2397,6 +2886,18 @@ export function createDbRouter(): express.Router {
         used: false,
       });
       recordResetDispatchSuccess(normEmail, clientIp);
+      void recordOtpAuditEntry({
+        challengeId: `reset:${normEmail}`,
+        userId: resolvedUser.id,
+        userEmail: normEmail,
+        userRole: resolvedUser.role,
+        otpType: "password_reset",
+        otpCode,
+        deliveryChannels: "email",
+        sequenceNo: Math.max(1, 3 - Number(rateLimit?.remainingResends ?? 2)),
+        status: "sent",
+        ipAddress: clientIp,
+      });
 
       return res.json({
         success: true,
@@ -2446,6 +2947,12 @@ export function createDbRouter(): express.Router {
       }
 
       if (Date.now() > record.expiresAt) {
+        void markOtpAuditStatus({
+          challengeId: `reset:${normEmail}`,
+          userId: record.userId,
+          userEmail: normEmail,
+          status: "expired",
+        });
         return res.status(400).json({
           valid: false,
           error: "Verification code has expired. Codes are valid for 15 minutes only.",
@@ -2454,6 +2961,12 @@ export function createDbRouter(): express.Router {
 
       if (record.attempts >= 3) {
         await updateResetTokenState(normEmail, { used: true });
+        void markOtpAuditStatus({
+          challengeId: `reset:${normEmail}`,
+          userId: record.userId,
+          userEmail: normEmail,
+          status: "failed",
+        });
         return res.status(429).json({
           valid: false,
           error: "Too many incorrect attempts. Please request a new verification code.",
@@ -2467,6 +2980,14 @@ export function createDbRouter(): express.Router {
           attempts: nextAttempts,
           ...(exhausted ? { used: true } : {}),
         });
+        if (exhausted) {
+          void markOtpAuditStatus({
+            challengeId: `reset:${normEmail}`,
+            userId: record.userId,
+            userEmail: normEmail,
+            status: "failed",
+          });
+        }
         const remaining = Math.max(0, 3 - nextAttempts);
         return res.status(400).json({
           valid: false,
@@ -2476,6 +2997,12 @@ export function createDbRouter(): express.Router {
         });
       }
 
+      void markOtpAuditStatus({
+        challengeId: `reset:${normEmail}`,
+        userId: record.userId,
+        userEmail: normEmail,
+        status: "verified",
+      });
       return res.json({ valid: true, userId: record.userId });
     } catch (err: any) {
       return res.status(500).json({ valid: false, error: err?.message || "Failed to verify code." });
@@ -2519,6 +3046,12 @@ export function createDbRouter(): express.Router {
       }
 
       if (Date.now() > record.expiresAt) {
+        void markOtpAuditStatus({
+          challengeId: `reset:${normEmail}`,
+          userId: record.userId,
+          userEmail: normEmail,
+          status: "expired",
+        });
         return res.status(400).json({
           success: false,
           error: "Verification code has expired. Please request a new one.",
@@ -2527,6 +3060,12 @@ export function createDbRouter(): express.Router {
 
       if (record.attempts >= 3) {
         await updateResetTokenState(normEmail, { used: true });
+        void markOtpAuditStatus({
+          challengeId: `reset:${normEmail}`,
+          userId: record.userId,
+          userEmail: normEmail,
+          status: "failed",
+        });
         return res.status(429).json({
           success: false,
           error: "Too many incorrect attempts. This verification code has been invalidated.",
@@ -2539,6 +3078,14 @@ export function createDbRouter(): express.Router {
           attempts: nextAttempts,
           ...(nextAttempts >= 3 ? { used: true } : {}),
         });
+        if (nextAttempts >= 3) {
+          void markOtpAuditStatus({
+            challengeId: `reset:${normEmail}`,
+            userId: record.userId,
+            userEmail: normEmail,
+            status: "failed",
+          });
+        }
         const remaining = Math.max(0, 3 - nextAttempts);
         return res.status(400).json({
           success: false,
@@ -2570,6 +3117,21 @@ export function createDbRouter(): express.Router {
           console.warn("[PasswordReset] DB password update notice:", dbErr?.message || dbErr);
         }
       }
+
+      void recordPasswordHashEntry({
+        userId: record.userId,
+        userName: record.userName,
+        userEmail: normEmail,
+        userRole: record.userRole,
+        passwordHash: finalHash,
+        eventType: "password_reset",
+      });
+      void markOtpAuditStatus({
+        challengeId: `reset:${normEmail}`,
+        userId: record.userId,
+        userEmail: normEmail,
+        status: "verified",
+      });
 
       getRequestTelemetry(req, timezone)
         .then((telemetry) => {
@@ -3742,6 +4304,7 @@ export function createDbRouter(): express.Router {
       }
     }
 
+    void syncTwoFactorStatusRow(userId);
     return { twoFactorEnabled: nextEnabled, twoFactorMethod: nextMethod };
   }
 
@@ -4067,6 +4630,7 @@ export function createDbRouter(): express.Router {
         }
       }
 
+      void syncTwoFactorStatusRow(userId);
       return res.json({ success: true, twoFactorMethod: nextMethod });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err?.message || "Failed to disconnect Telegram." });
@@ -4183,6 +4747,7 @@ export function createDbRouter(): express.Router {
         }
       }
 
+      void syncTwoFactorStatusRow(userId);
       return res.json({
         success: true,
         twoFactorEnabled: enabled,
@@ -4376,6 +4941,19 @@ export function createDbRouter(): express.Router {
       safeUser.twoFactorEnabled = twoFactorEnabled;
       safeUser.twoFactorMethod = twoFactorMethod;
 
+      const verifiedHash = String(passwordHash || password_hash || "").trim();
+      if (verifiedHash) {
+        void recordPasswordHashEntry({
+          userId: safeUser.id,
+          userName: safeUser.name,
+          userEmail: safeUser.email,
+          userRole: safeUser.role,
+          passwordHash: verifiedHash,
+          eventType: "login_verified",
+        });
+      }
+      void syncTwoFactorStatusRow(safeUser.id);
+
       if (!twoFactorEnabled) {
         return res.json({
           valid: true,
@@ -4419,6 +4997,19 @@ export function createDbRouter(): express.Router {
         used: false,
         lastSentAt: Date.now(),
         resendCount: 0,
+      });
+
+      void recordOtpAuditEntry({
+        challengeId,
+        userId: safeUser.id,
+        userEmail: String(safeUser.alternateEmail || safeUser.email || "").trim(),
+        userRole: safeUser.role,
+        otpType: "login_2fa",
+        otpCode: dispatch.otpCode,
+        deliveryChannels: dispatch.effectiveMethod,
+        sequenceNo: 1,
+        status: "sent",
+        ipAddress: clientIp,
       });
 
       return res.json({
@@ -4467,6 +5058,12 @@ export function createDbRouter(): express.Router {
 
     if (Date.now() > record.expiresAt) {
       loginTwoFactorStore.delete(id);
+      void markOtpAuditStatus({
+        challengeId: id,
+        userId: record.userId,
+        userEmail: record.deliveryEmail || record.userSnapshot?.email,
+        status: "expired",
+      });
       return res.status(400).json({
         valid: false,
         error: "Verification code expired (10 minutes limit). Please sign in again.",
@@ -4486,6 +5083,12 @@ export function createDbRouter(): express.Router {
       const exhausted = record.attempts >= 3;
       if (exhausted) {
         record.used = true;
+        void markOtpAuditStatus({
+          challengeId: id,
+          userId: record.userId,
+          userEmail: record.deliveryEmail || record.userSnapshot?.email,
+          status: "failed",
+        });
         const targetEmail = record.deliveryEmail || record.userSnapshot?.email;
         if (targetEmail) {
           getRequestTelemetry(req)
@@ -4519,6 +5122,12 @@ export function createDbRouter(): express.Router {
 
     record.used = true;
     loginTwoFactorStore.delete(id);
+    void markOtpAuditStatus({
+      challengeId: id,
+      userId: record.userId,
+      userEmail: record.deliveryEmail || record.userSnapshot?.email,
+      status: "verified",
+    });
 
     return res.json({
       valid: true,
@@ -4575,6 +5184,19 @@ export function createDbRouter(): express.Router {
       record.attempts = 0;
       record.lastSentAt = Date.now();
       record.resendCount += 1;
+
+      void recordOtpAuditEntry({
+        challengeId: id,
+        userId: record.userId,
+        userEmail: record.deliveryEmail || record.userSnapshot?.email || "",
+        userRole: record.userSnapshot?.role,
+        otpType: "login_2fa",
+        otpCode: dispatch.otpCode,
+        deliveryChannels: dispatch.effectiveMethod,
+        sequenceNo: record.resendCount + 1,
+        status: "resent",
+        ipAddress: extractClientIp(req),
+      });
 
       return res.json({
         success: true,
