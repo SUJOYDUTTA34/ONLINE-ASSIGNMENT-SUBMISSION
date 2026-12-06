@@ -13,6 +13,9 @@ import {
   verifyLoginTwoFactor,
   resendLoginTwoFactor,
   updateUserTwoFactorSettings,
+  startTelegramConnect,
+  verifyTelegramConnect,
+  disconnectTelegramOnServer,
   warmupBackendConnection,
 } from '../services/dbSync';
 import { verifyPassword, getStoredCredentialHash, setStoredCredentialHash } from '../lib/security';
@@ -50,7 +53,8 @@ export interface LoginResult {
   success: boolean;
   requiresTwoFactor?: boolean;
   challengeId?: string;
-  twoFactorMethod?: 'email' | 'phone';
+  twoFactorMethod?: string;
+  deliveredChannels?: string[];
   maskedTarget?: string;
   deliveryNote?: string;
   smsFallbackUsed?: boolean;
@@ -72,10 +76,11 @@ interface AuthContextType {
   completeTwoFactorLogin: (challengeId: string, code: string) => Promise<LoginResult>;
   resendTwoFactorCode: (
     challengeId: string,
-    method?: 'email' | 'phone'
+    method?: string
   ) => Promise<{
     success: boolean;
-    twoFactorMethod?: 'email' | 'phone';
+    twoFactorMethod?: string;
+    deliveredChannels?: string[];
     maskedTarget?: string;
     deliveryNote?: string;
     cooldownSeconds?: number;
@@ -85,9 +90,25 @@ interface AuthContextType {
   }>;
   updateTwoFactorPreferences: (params: {
     enabled: boolean;
-    method: 'email' | 'phone';
+    method: string;
     phone?: string;
   }) => Promise<{ success: boolean; message?: string }>;
+  connectTelegramStart: () => Promise<{
+    success: boolean;
+    configured?: boolean;
+    botUsername?: string;
+    code?: string;
+    deepLink?: string;
+    error?: string;
+  }>;
+  verifyTelegramConnection: (code?: string) => Promise<{
+    success: boolean;
+    connected?: boolean;
+    telegramChatId?: string;
+    telegramUsername?: string;
+    error?: string;
+  }>;
+  disconnectTelegramAccount: () => Promise<{ success: boolean; message?: string }>;
   loginWithGoogle: () => Promise<{ success: boolean; message?: string }>;
   register: (data: Partial<User> & { password?: string }) => Promise<{ success: boolean; message?: string }>;
   logout: () => void;
@@ -282,6 +303,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           requiresTwoFactor: true,
           challengeId: serverAuth.challengeId,
           twoFactorMethod: serverAuth.twoFactorMethod || 'email',
+          deliveredChannels: serverAuth.deliveredChannels,
           maskedTarget: serverAuth.maskedTarget,
           deliveryNote: serverAuth.deliveryNote,
           smsFallbackUsed: serverAuth.smsFallbackUsed,
@@ -302,18 +324,24 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       // Offline / local fallback
       await storage.syncFromDatabase();
       const users = storage.getUsers();
+      const idDigits = identifier.replace(/\D/g, '');
+      const isPhoneInput = !identifier.includes('@') && idDigits.length >= 10;
       foundUser = users.find(
         (u) =>
           u.email.toLowerCase() === identifier.toLowerCase() ||
           (u.studentIdNumber && u.studentIdNumber.toLowerCase() === identifier.toLowerCase()) ||
-          (u.employeeIdNumber && u.employeeIdNumber.toLowerCase() === identifier.toLowerCase())
+          (u.employeeIdNumber && u.employeeIdNumber.toLowerCase() === identifier.toLowerCase()) ||
+          (isPhoneInput &&
+            u.phone &&
+            (u.phone.replace(/\D/g, '') === idDigits ||
+              u.phone.replace(/\D/g, '').slice(-10) === idDigits.slice(-10)))
       );
 
       if (!foundUser) {
         setIsLoading(false);
         return {
           success: false,
-          message: 'Account not found. Please check your ID/Email or Sign Up first.',
+          message: 'Account not found. Please check your ID, Email, Phone or Sign Up first.',
         };
       }
 
@@ -347,7 +375,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return finalizeAuthenticatedSession(foundUser);
   };
 
-  const resendTwoFactorCode = async (challengeId: string, method?: 'email' | 'phone') => {
+  const resendTwoFactorCode = async (challengeId: string, method?: string) => {
     const res = await resendLoginTwoFactor({ challengeId, method });
     if (!res.success) {
       return {
@@ -360,6 +388,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return {
       success: true,
       twoFactorMethod: res.twoFactorMethod,
+      deliveredChannels: res.deliveredChannels,
       maskedTarget: res.maskedTarget,
       deliveryNote: res.deliveryNote,
       cooldownSeconds: res.cooldownSeconds || 60,
@@ -369,7 +398,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const updateTwoFactorPreferences = async (params: {
     enabled: boolean;
-    method: 'email' | 'phone';
+    method: string;
     phone?: string;
   }) => {
     if (!user) return { success: false, message: 'No active session.' };
@@ -385,7 +414,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const updatedUser: User = {
       ...user,
       twoFactorEnabled: params.enabled,
-      twoFactorMethod: params.method,
+      twoFactorMethod: res.twoFactorMethod || params.method,
       ...(params.phone ? { phone: params.phone } : {}),
     };
     storage.saveUser(updatedUser);
@@ -398,10 +427,47 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       action: 'TWO_FACTOR_UPDATED',
       entityType: 'Auth',
       entityId: user.id,
-      details: `Two-Step Verification ${params.enabled ? `enabled (${params.method})` : 'disabled'} by user`,
+      details: `Two-Step Verification ${params.enabled ? `enabled (${res.twoFactorMethod || params.method})` : 'disabled'} by user`,
       ipAddress: '127.0.0.1',
     });
 
+    return { success: true };
+  };
+
+  const connectTelegramStart = async () => {
+    if (!user) return { success: false, error: 'No active session.' };
+    return startTelegramConnect(user.id);
+  };
+
+  const verifyTelegramConnection = async (code?: string) => {
+    if (!user) return { success: false, connected: false, error: 'No active session.' };
+    const res = await verifyTelegramConnect(user.id, code);
+    if (res.success && res.connected && res.telegramChatId) {
+      const updatedUser: User = {
+        ...user,
+        telegramChatId: res.telegramChatId,
+        telegramUsername: res.telegramUsername,
+      };
+      storage.saveUser(updatedUser);
+      setUser(updatedUser);
+    }
+    return res;
+  };
+
+  const disconnectTelegramAccount = async () => {
+    if (!user) return { success: false, message: 'No active session.' };
+    const res = await disconnectTelegramOnServer(user.id);
+    if (!res.success) {
+      return { success: false, message: res.error || 'Could not disconnect Telegram.' };
+    }
+    const updatedUser: User = {
+      ...user,
+      telegramChatId: undefined,
+      telegramUsername: undefined,
+      twoFactorMethod: res.twoFactorMethod || 'email',
+    };
+    storage.saveUser(updatedUser);
+    setUser(updatedUser);
     return { success: true };
   };
 
@@ -779,6 +845,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         completeTwoFactorLogin,
         resendTwoFactorCode,
         updateTwoFactorPreferences,
+        connectTelegramStart,
+        verifyTelegramConnection,
+        disconnectTelegramAccount,
         loginWithGoogle,
         register,
         logout,

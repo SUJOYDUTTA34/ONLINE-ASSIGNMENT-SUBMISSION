@@ -34,6 +34,11 @@ import {
   buildSecurityAlertEmail,
   isSmsConfigured,
   sendSmsOtp,
+  isTelegramConfigured,
+  getTelegramBotUsername,
+  sendTelegramMessage,
+  sendTelegramOtp,
+  fetchTelegramRecentUpdates,
 } from "./emailService";
 import { issueHumanChallenge, verifyHumanChallenge } from "./securityFirewall";
 
@@ -110,7 +115,27 @@ export function createDbRouter(): express.Router {
       );
       if (colMethod.length === 0) {
         await db.query(
-          "ALTER TABLE users ADD COLUMN two_factor_method VARCHAR(16) NOT NULL DEFAULT 'email'"
+          "ALTER TABLE users ADD COLUMN two_factor_method VARCHAR(64) NOT NULL DEFAULT 'email'"
+        );
+      } else {
+        await db.query(
+          "ALTER TABLE users MODIFY COLUMN two_factor_method VARCHAR(64) NOT NULL DEFAULT 'email'"
+        ).catch(() => {});
+      }
+      const [colTgId]: any = await db.query(
+        "SHOW COLUMNS FROM users LIKE 'telegram_chat_id'"
+      );
+      if (colTgId.length === 0) {
+        await db.query(
+          "ALTER TABLE users ADD COLUMN telegram_chat_id VARCHAR(64) NULL"
+        );
+      }
+      const [colTgUser]: any = await db.query(
+        "SHOW COLUMNS FROM users LIKE 'telegram_username'"
+      );
+      if (colTgUser.length === 0) {
+        await db.query(
+          "ALTER TABLE users ADD COLUMN telegram_username VARCHAR(120) NULL"
         );
       }
       twoFactorColsEnsured = true;
@@ -263,7 +288,9 @@ export function createDbRouter(): express.Router {
         joinedDate: toIsoString(u.joined_date),
         createdAt: toIsoString(u.created_at),
         twoFactorEnabled: Boolean(u.two_factor_enabled),
-        twoFactorMethod: u.two_factor_method === "phone" ? "phone" : "email",
+        twoFactorMethod: normalizeTwoFactorMethodString(u.two_factor_method),
+        telegramChatId: u.telegram_chat_id || undefined,
+        telegramUsername: u.telegram_username || undefined,
       }));
 
       const courseMap = new Map<string, any>();
@@ -3574,9 +3601,10 @@ export function createDbRouter(): express.Router {
     userId: string;
     userSnapshot: any;
     codeHash: string;
-    method: "email" | "phone";
+    method: string;
     deliveryEmail: string;
     deliveryPhone: string;
+    telegramChatId: string;
     expiresAt: number;
     attempts: number;
     used: boolean;
@@ -3585,6 +3613,46 @@ export function createDbRouter(): express.Router {
   }
 
   const loginTwoFactorStore = new Map<string, LoginTwoFactorRecord>();
+  const telegramLinkTokens = new Map<
+    string,
+    { userId: string; userName: string; code: string; expiresAt: number }
+  >();
+
+  type TwoFactorChannel = "email" | "telegram";
+
+  function parseTwoFactorChannels(raw: unknown): TwoFactorChannel[] {
+    const str = String(raw || "email").trim().toLowerCase();
+    if (!str) return ["email"];
+    if (str === "both") return ["email", "telegram"];
+    const parts = str
+      .split(/[,+|\s]+/)
+      .map((s) => s.trim())
+      .filter((s): s is TwoFactorChannel => s === "email" || s === "telegram");
+    const unique = Array.from(new Set(parts));
+    return unique.length > 0 ? unique : ["email"];
+  }
+
+  function normalizeTwoFactorMethodString(raw: unknown): string {
+    const order: TwoFactorChannel[] = ["email", "telegram"];
+    const parsed = parseTwoFactorChannels(raw);
+    const ordered = order.filter((c) => parsed.includes(c));
+    return ordered.length > 0 ? ordered.join(",") : "email";
+  }
+
+  function normalizePhoneDigits(raw: unknown): string {
+    return String(raw || "").replace(/\D/g, "");
+  }
+
+  function phoneNumbersMatch(a: unknown, b: unknown): boolean {
+    const da = normalizePhoneDigits(a);
+    const dbDigits = normalizePhoneDigits(b);
+    if (!da || !dbDigits) return false;
+    if (da === dbDigits) return true;
+    if (da.length >= 10 && dbDigits.length >= 10) {
+      return da.slice(-10) === dbDigits.slice(-10);
+    }
+    return false;
+  }
 
   function maskEmailAddress(email: string): string {
     const clean = String(email || "").trim();
@@ -3601,107 +3669,421 @@ export function createDbRouter(): express.Router {
     return `••••••${digits.slice(-4)}`;
   }
 
+  async function saveUserTelegramConnection(
+    userId: string,
+    chatId: string | null,
+    username: string | null
+  ): Promise<void> {
+    const store = getLocalStore();
+    const localUser = store.users.find((u) => u.id === userId);
+    if (localUser) {
+      localUser.telegramChatId = chatId || undefined;
+      localUser.telegramUsername = username || undefined;
+      saveLocalStore();
+    }
+
+    if (await isMysqlAvailable()) {
+      try {
+        await ensureTwoFactorColumns();
+        const db = getDbPool();
+        await db.query(
+          "UPDATE users SET telegram_chat_id = ?, telegram_username = ? WHERE id = ?",
+          [chatId, username, userId]
+        );
+      } catch {
+        markMysqlUnavailable();
+      }
+    }
+  }
+
   async function dispatchLoginTwoFactorOtp(
     req: express.Request,
     userObj: any,
-    method: "email" | "phone"
+    methodInput: string
   ): Promise<{
     sent: boolean;
     otpCode: string;
+    effectiveMethod: string;
     maskedTarget: string;
     deliveryNote?: string;
     smsFallbackUsed?: boolean;
+    deliveredChannels: string[];
     error?: string;
   }> {
     const otpCode = String(crypto.randomInt(100000, 1000000));
+    const channels = parseTwoFactorChannels(methodInput);
     const deliveryEmail = String(userObj.alternateEmail || userObj.email || "").trim();
-    const deliveryPhone = String(userObj.phone || "").trim();
-
-    if (method === "phone" && deliveryPhone && isSmsConfigured()) {
-      const smsRes = await sendSmsOtp(
-        deliveryPhone,
-        `Scholaris Portal: Your 2-Step Login Verification code is ${otpCode}. Valid for 10 minutes.`
-      );
-      if (smsRes.sent) {
-        return {
-          sent: true,
-          otpCode,
-          maskedTarget: maskPhoneNumber(deliveryPhone),
-        };
-      }
-    }
-
-    // Either method === 'email' OR phone SMS gateway is not configured -> send via Email
-    const smsFallbackUsed = method === "phone";
-    if (!deliveryEmail) {
-      return {
-        sent: false,
-        otpCode,
-        maskedTarget: maskPhoneNumber(deliveryPhone),
-        error: "No registered email or active SMS gateway found to deliver your 2-Step Verification code.",
-      };
-    }
-
+    const telegramChatId = String(userObj.telegramChatId || "").trim();
     const telemetry = await getRequestTelemetry(req);
-    const mail = buildLoginTwoFactorEmail({
-      userName: userObj.name || "Portal User",
-      userEmail: deliveryEmail,
-      userRole: userObj.role || "student",
-      code: otpCode,
-      methodLabel: smsFallbackUsed ? "Phone 2FA Backup via Email" : "Email 2FA",
-      expiresInMinutes: 10,
-      ipAddress: telemetry.ipAddress,
-      location: telemetry.location,
-    });
-    const mailRes = await sendHtmlEmail({
-      to: deliveryEmail,
-      subject: mail.subject,
-      text: mail.text,
-      html: mail.html,
-    });
 
-    if (!mailRes.sent) {
+    const deliveredChannels: string[] = [];
+    const targetLabels: string[] = [];
+    const errors: string[] = [];
+    let emailAlreadySent = false;
+    let telegramAlreadySent = false;
+
+    const trySendEmail = async () => {
+      if (emailAlreadySent || !deliveryEmail) return false;
+      const mail = buildLoginTwoFactorEmail({
+        userName: userObj.name || "Portal User",
+        userEmail: deliveryEmail,
+        userRole: userObj.role || "student",
+        code: otpCode,
+        methodLabel: channels.includes("telegram") ? "Email + Telegram 2FA" : "Email 2FA",
+        expiresInMinutes: 10,
+        ipAddress: telemetry.ipAddress,
+        location: telemetry.location,
+      });
+      const mailRes = await sendHtmlEmail({
+        to: deliveryEmail,
+        subject: mail.subject,
+        text: mail.text,
+        html: mail.html,
+      });
+      if (mailRes.sent) {
+        emailAlreadySent = true;
+        deliveredChannels.push("email");
+        targetLabels.push(maskEmailAddress(deliveryEmail));
+        return true;
+      }
+      errors.push(mailRes.error || "Email delivery failed");
+      return false;
+    };
+
+    const trySendTelegram = async () => {
+      if (telegramAlreadySent || !telegramChatId || !isTelegramConfigured()) return false;
+      const tgRes = await sendTelegramOtp({
+        chatId: telegramChatId,
+        userName: userObj.name || "Portal User",
+        userRole: userObj.role || "student",
+        code: otpCode,
+        ipAddress: telemetry.ipAddress,
+        location: telemetry.location,
+      });
+      if (tgRes.sent) {
+        telegramAlreadySent = true;
+        deliveredChannels.push("telegram");
+        targetLabels.push(
+          userObj.telegramUsername ? `Telegram (@${userObj.telegramUsername})` : "Telegram Bot"
+        );
+        return true;
+      }
+      errors.push(tgRes.error || "Telegram delivery failed");
+      return false;
+    };
+
+    // Dispatch Email & Telegram simultaneously when both (or either) are enabled
+    await Promise.all([
+      channels.includes("email") ? trySendEmail() : Promise.resolve(false),
+      channels.includes("telegram") ? trySendTelegram() : Promise.resolve(false),
+    ]);
+
+    // Safety fallback to Email if Telegram-only failed or was disconnected
+    if (deliveredChannels.length === 0 && deliveryEmail && !emailAlreadySent) {
+      await trySendEmail();
+    }
+
+    if (deliveredChannels.length === 0) {
       return {
         sent: false,
         otpCode,
-        maskedTarget: smsFallbackUsed
-          ? maskPhoneNumber(deliveryPhone)
-          : maskEmailAddress(deliveryEmail),
-        error: mailRes.error || "Failed to send 2-Step Verification code.",
+        effectiveMethod: normalizeTwoFactorMethodString(methodInput),
+        maskedTarget: targetLabels.join(" + "),
+        deliveredChannels,
+        error: errors[0] || "Could not deliver Two-Step Verification code.",
       };
+    }
+
+    let deliveryNote: string | undefined;
+    if (deliveredChannels.includes("email") && deliveredChannels.includes("telegram")) {
+      deliveryNote =
+        "The same 6-digit security code was sent to both your Email and Telegram simultaneously.";
+    } else if (deliveredChannels.includes("telegram")) {
+      deliveryNote = "Check your Telegram Bot message for the 6-digit security code.";
     }
 
     return {
       sent: true,
       otpCode,
-      maskedTarget: smsFallbackUsed
-        ? `${maskPhoneNumber(deliveryPhone)} (backup: ${maskEmailAddress(deliveryEmail)})`
-        : maskEmailAddress(deliveryEmail),
-      smsFallbackUsed,
-      deliveryNote: smsFallbackUsed
-        ? `SMS gateway is not configured on the server; your 6-digit login code was sent to your backup email (${maskEmailAddress(deliveryEmail)}).`
-        : undefined,
+      effectiveMethod: deliveredChannels.join(","),
+      maskedTarget: targetLabels.join(" + "),
+      deliveryNote,
+      smsFallbackUsed: false,
+      deliveredChannels,
     };
   }
+
+  router.post("/users/:id/telegram/connect-start", async (req, res) => {
+    try {
+      const userId = req.params.id;
+      if (!isTelegramConfigured()) {
+        return res.json({
+          success: false,
+          configured: false,
+          error:
+            "Telegram Bot is not configured on the server yet. Add TELEGRAM_BOT_TOKEN in Render Environment Variables.",
+        });
+      }
+
+      const botUsername = await getTelegramBotUsername();
+      if (!botUsername) {
+        return res.json({
+          success: false,
+          configured: true,
+          error:
+            "Could not resolve Telegram Bot username. Please also set TELEGRAM_BOT_USERNAME on Render.",
+        });
+      }
+
+      const now = Date.now();
+      for (const [k, v] of telegramLinkTokens.entries()) {
+        if (now > v.expiresAt) telegramLinkTokens.delete(k);
+      }
+
+      const code = `sc_${crypto.randomBytes(6).toString("hex")}`;
+      const store = getLocalStore();
+      const userName = store.users.find((u) => u.id === userId)?.name || "Portal User";
+      telegramLinkTokens.set(code, {
+        userId,
+        userName,
+        code,
+        expiresAt: now + 15 * 60 * 1000,
+      });
+
+      const deepLink = `https://t.me/${encodeURIComponent(botUsername)}?start=${encodeURIComponent(code)}`;
+      return res.json({
+        success: true,
+        configured: true,
+        botUsername,
+        code,
+        deepLink,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || "Failed to start Telegram link." });
+    }
+  });
+
+  router.post("/users/:id/telegram/connect-verify", async (req, res) => {
+    try {
+      const userId = req.params.id;
+      const requestedCode = String(req.body?.code || "").trim();
+
+      // 1. Check if already linked via webhook or DB
+      const store = getLocalStore();
+      const localUser = store.users.find((u) => u.id === userId);
+      if (localUser?.telegramChatId && !requestedCode) {
+        return res.json({
+          success: true,
+          connected: true,
+          telegramChatId: localUser.telegramChatId,
+          telegramUsername: localUser.telegramUsername || undefined,
+        });
+      }
+
+      if (await isMysqlAvailable()) {
+        try {
+          await ensureTwoFactorColumns();
+          const db = getDbPool();
+          const [rows]: any = await db.query(
+            "SELECT telegram_chat_id, telegram_username FROM users WHERE id = ? LIMIT 1",
+            [userId]
+          );
+          if (rows.length > 0 && rows[0].telegram_chat_id && !requestedCode) {
+            return res.json({
+              success: true,
+              connected: true,
+              telegramChatId: rows[0].telegram_chat_id,
+              telegramUsername: rows[0].telegram_username || undefined,
+            });
+          }
+        } catch {
+          markMysqlUnavailable();
+        }
+      }
+
+      // 2. Poll recent Telegram updates for `/start <code>`
+      const activeTokens = Array.from(telegramLinkTokens.values()).filter(
+        (t) => t.userId === userId && (!requestedCode || t.code === requestedCode) && Date.now() <= t.expiresAt
+      );
+
+      if (activeTokens.length === 0) {
+        // Re-check DB in case webhook already consumed token and linked user!
+        if (localUser?.telegramChatId) {
+          return res.json({
+            success: true,
+            connected: true,
+            telegramChatId: localUser.telegramChatId,
+            telegramUsername: localUser.telegramUsername || undefined,
+          });
+        }
+        return res.json({ success: true, connected: false });
+      }
+
+      const updates = await fetchTelegramRecentUpdates();
+      for (let i = updates.length - 1; i >= 0; i--) {
+        const msg = updates[i]?.message || updates[i]?.edited_message;
+        const text = String(msg?.text || "").trim();
+        const chatId = msg?.chat?.id ? String(msg.chat.id) : "";
+        if (!text || !chatId) continue;
+
+        const matched = activeTokens.find(
+          (t) => text === `/start ${t.code}` || text.includes(t.code)
+        );
+        if (matched) {
+          const username = msg?.from?.username
+            ? String(msg.from.username)
+            : msg?.chat?.username
+            ? String(msg.chat.username)
+            : msg?.from?.first_name
+            ? String(msg.from.first_name)
+            : "Telegram User";
+
+          telegramLinkTokens.delete(matched.code);
+          await saveUserTelegramConnection(userId, chatId, username);
+          void sendTelegramMessage(
+            chatId,
+            `✅ <b>Connected to Scholaris Portal!</b>\nYour account is now linked for Two-Step Verification OTPs.`,
+            "HTML"
+          );
+
+          return res.json({
+            success: true,
+            connected: true,
+            telegramChatId: chatId,
+            telegramUsername: username,
+          });
+        }
+      }
+
+      return res.json({ success: true, connected: false });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || "Failed to verify Telegram link." });
+    }
+  });
+
+  router.post("/users/:id/telegram/disconnect", async (req, res) => {
+    try {
+      const userId = req.params.id;
+      await saveUserTelegramConnection(userId, null, null);
+
+      const store = getLocalStore();
+      const localUser = store.users.find((u) => u.id === userId);
+      let nextMethod = "email";
+      if (localUser) {
+        const remaining = parseTwoFactorChannels(localUser.twoFactorMethod).filter(
+          (c) => c !== "telegram"
+        );
+        nextMethod = remaining.length > 0 ? remaining.join(",") : "email";
+        localUser.twoFactorMethod = nextMethod;
+        saveLocalStore();
+      }
+
+      if (await isMysqlAvailable()) {
+        try {
+          await ensureTwoFactorColumns();
+          const db = getDbPool();
+          const [rows]: any = await db.query(
+            "SELECT two_factor_method FROM users WHERE id = ? LIMIT 1",
+            [userId]
+          );
+          if (rows.length > 0) {
+            const remaining = parseTwoFactorChannels(rows[0].two_factor_method).filter(
+              (c) => c !== "telegram"
+            );
+            nextMethod = remaining.length > 0 ? remaining.join(",") : "email";
+          }
+          await db.query("UPDATE users SET two_factor_method = ? WHERE id = ?", [
+            nextMethod,
+            userId,
+          ]);
+        } catch {
+          markMysqlUnavailable();
+        }
+      }
+
+      return res.json({ success: true, twoFactorMethod: nextMethod });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || "Failed to disconnect Telegram." });
+    }
+  });
+
+  router.post("/telegram/webhook", async (req, res) => {
+    try {
+      const expectedSecret = process.env.TELEGRAM_WEBHOOK_SECRET?.trim();
+      if (expectedSecret) {
+        const got = String(req.headers["x-telegram-bot-api-secret-token"] || "").trim();
+        if (got !== expectedSecret) {
+          return res.status(403).json({ ok: false });
+        }
+      }
+
+      const msg = req.body?.message || req.body?.edited_message;
+      const text = String(msg?.text || "").trim();
+      const chatId = msg?.chat?.id ? String(msg.chat.id) : "";
+
+      if (text && chatId) {
+        const match = text.match(/\/start\s+(sc_[a-f0-9]+)/i);
+        if (match) {
+          const code = match[1];
+          const record = telegramLinkTokens.get(code);
+          if (record && Date.now() <= record.expiresAt) {
+            const username = msg?.from?.username
+              ? String(msg.from.username)
+              : msg?.from?.first_name
+              ? String(msg.from.first_name)
+              : "Telegram User";
+            telegramLinkTokens.delete(code);
+            await saveUserTelegramConnection(record.userId, chatId, username);
+            await sendTelegramMessage(
+              chatId,
+              `✅ <b>Connected to Scholaris Portal!</b>\nHello <b>${record.userName}</b>, your Telegram is now linked for instant 2FA login codes.`,
+              "HTML"
+            );
+          } else {
+            await sendTelegramMessage(
+              chatId,
+              "⚠️ This verification link has expired or was already used. Please click Connect Telegram again in your Portal Settings."
+            );
+          }
+        }
+      }
+      return res.json({ ok: true });
+    } catch {
+      return res.json({ ok: true });
+    }
+  });
 
   router.patch("/users/:id/two-factor", async (req, res) => {
     try {
       const userId = req.params.id;
       const { twoFactorEnabled, twoFactorMethod, phone } = req.body || {};
       const enabled = Boolean(twoFactorEnabled);
-      const method: "email" | "phone" = twoFactorMethod === "phone" ? "phone" : "email";
+      const method = normalizeTwoFactorMethodString(twoFactorMethod);
+      const channels = parseTwoFactorChannels(method);
       const cleanPhone = phone !== undefined ? String(phone).trim() : undefined;
 
       const store = getLocalStore();
       const localUser = store.users.find((u) => u.id === userId);
 
-      if (enabled && method === "phone") {
-        const effectivePhone = cleanPhone || localUser?.phone || "";
-        const digits = effectivePhone.replace(/\D/g, "");
-        if (digits.length < 10) {
+      if (enabled && channels.includes("telegram")) {
+        let hasTelegram = Boolean(localUser?.telegramChatId);
+        if (!hasTelegram && (await isMysqlAvailable())) {
+          try {
+            await ensureTwoFactorColumns();
+            const db = getDbPool();
+            const [tgRows]: any = await db.query(
+              "SELECT telegram_chat_id FROM users WHERE id = ? LIMIT 1",
+              [userId]
+            );
+            hasTelegram = Boolean(tgRows[0]?.telegram_chat_id);
+          } catch {
+            markMysqlUnavailable();
+          }
+        }
+        if (!hasTelegram) {
           return res.status(400).json({
             success: false,
-            error: "Please provide a valid 10-digit mobile number for Phone Two-Step Verification.",
+            error: "Please connect your Telegram account first before enabling Telegram Two-Step Verification.",
           });
         }
       }
@@ -3771,16 +4153,28 @@ export function createDbRouter(): express.Router {
       }
 
       const term = String(identifier).trim().toLowerCase();
+      const termDigits = normalizePhoneDigits(identifier);
+      const isPhoneCandidate = !term.includes("@") && termDigits.length >= 10;
 
       const verifyAgainstLocalStore = () => {
         const store = getLocalStore();
-        const u = store.users.find(
+        let u = store.users.find(
           (user) =>
             (user.email && user.email.toLowerCase() === term) ||
             (user.alternateEmail && user.alternateEmail.toLowerCase() === term) ||
             (user.studentIdNumber && user.studentIdNumber.toLowerCase() === term) ||
             (user.employeeIdNumber && user.employeeIdNumber.toLowerCase() === term)
         );
+        if (!u && isPhoneCandidate) {
+          const phoneMatches = store.users.filter((user) => phoneNumbersMatch(user.phone, termDigits));
+          if (phoneMatches.length > 0) {
+            u =
+              phoneMatches.find((cand) => {
+                const h = String(cand.passwordHash || cand.password_hash || "");
+                return h ? verifyPasswordHash(String(password), h) : false;
+              }) || phoneMatches[0];
+          }
+        }
         if (!u) return { notFound: true, valid: false, user: null };
 
         const storedHash = String(u.passwordHash || u.password_hash || "");
@@ -3807,7 +4201,7 @@ export function createDbRouter(): express.Router {
         try {
           await ensureTwoFactorColumns();
           const db = getDbPool();
-          const [rows]: any = await db.query(
+          let [rows]: any = await db.query(
             `SELECT u.*, d.name AS dept_name
              FROM users u
              LEFT JOIN departments d ON u.department_id = d.id
@@ -3817,6 +4211,26 @@ export function createDbRouter(): express.Router {
              LIMIT 1`,
             [term, term, term]
           );
+
+          if (rows.length === 0 && isPhoneCandidate) {
+            const [phoneRows]: any = await db.query(
+              `SELECT u.*, d.name AS dept_name
+               FROM users u
+               LEFT JOIN departments d ON u.department_id = d.id
+               WHERE REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(u.phone, ''), ' ', ''), '-', ''), '+', ''), '(', ''), ')', '') LIKE ?
+               LIMIT 10`,
+              [`%${termDigits.slice(-10)}`]
+            );
+            const strictMatches = (phoneRows || []).filter((r: any) =>
+              phoneNumbersMatch(r.phone, termDigits)
+            );
+            if (strictMatches.length > 0) {
+              const pwdMatched = strictMatches.find((r: any) =>
+                verifyPasswordHash(String(password), String(r.password_hash || ""))
+              );
+              rows = [pwdMatched || strictMatches[0]];
+            }
+          }
 
           if (rows.length === 0) {
             isNotFound = true;
@@ -3845,7 +4259,9 @@ export function createDbRouter(): express.Router {
               joinedDate: toIsoString(u.joined_date),
               createdAt: toIsoString(u.created_at),
               twoFactorEnabled: Boolean(u.two_factor_enabled),
-              twoFactorMethod: u.two_factor_method === "phone" ? "phone" : "email",
+              twoFactorMethod: normalizeTwoFactorMethodString(u.two_factor_method),
+              telegramChatId: u.telegram_chat_id || undefined,
+              telegramUsername: u.telegram_username || undefined,
             };
             isValid = verifyPasswordHash(String(password), String(u.password_hash || ""));
           }
@@ -3890,8 +4306,7 @@ export function createDbRouter(): express.Router {
 
       const { passwordHash, password_hash, password: _p, ...safeUser } = matchUser;
       const twoFactorEnabled = Boolean(safeUser.twoFactorEnabled);
-      const twoFactorMethod: "email" | "phone" =
-        safeUser.twoFactorMethod === "phone" ? "phone" : "email";
+      const twoFactorMethod = normalizeTwoFactorMethodString(safeUser.twoFactorMethod);
       safeUser.twoFactorEnabled = twoFactorEnabled;
       safeUser.twoFactorMethod = twoFactorMethod;
 
@@ -3903,7 +4318,7 @@ export function createDbRouter(): express.Router {
         });
       }
 
-      // Two-Step Verification is ENABLED: dispatch 6-digit OTP and withhold session user until verified
+      // Two-Step Verification is ENABLED: dispatch 6-digit OTP to selected channel(s)
       const dispatch = await dispatchLoginTwoFactorOtp(req, safeUser, twoFactorMethod);
       if (!dispatch.sent) {
         return res.status(502).json({
@@ -3911,7 +4326,7 @@ export function createDbRouter(): express.Router {
           twoFactorDeliveryError: true,
           error:
             dispatch.error ||
-            "Could not send your Two-Step Verification code. Please check your email/SMS settings.",
+            "Could not send your Two-Step Verification code. Please check your Email/Telegram/SMS settings.",
         });
       }
 
@@ -3932,6 +4347,7 @@ export function createDbRouter(): express.Router {
         method: twoFactorMethod,
         deliveryEmail: String(safeUser.alternateEmail || safeUser.email || "").trim(),
         deliveryPhone: String(safeUser.phone || "").trim(),
+        telegramChatId: String(safeUser.telegramChatId || "").trim(),
         expiresAt: Date.now() + 10 * 60 * 1000,
         attempts: 0,
         used: false,
@@ -3943,7 +4359,8 @@ export function createDbRouter(): express.Router {
         valid: true,
         requiresTwoFactor: true,
         challengeId,
-        twoFactorMethod,
+        twoFactorMethod: dispatch.effectiveMethod,
+        deliveredChannels: dispatch.deliveredChannels,
         maskedTarget: dispatch.maskedTarget,
         deliveryNote: dispatch.deliveryNote,
         smsFallbackUsed: dispatch.smsFallbackUsed,
@@ -4053,8 +4470,7 @@ export function createDbRouter(): express.Router {
         });
       }
 
-      const targetMethod: "email" | "phone" =
-        method === "email" || method === "phone" ? method : record.method;
+      const targetMethod = method ? normalizeTwoFactorMethodString(method) : record.method;
 
       const dispatch = await dispatchLoginTwoFactorOtp(req, record.userSnapshot, targetMethod);
       if (!dispatch.sent) {
@@ -4073,7 +4489,8 @@ export function createDbRouter(): express.Router {
 
       return res.json({
         success: true,
-        twoFactorMethod: targetMethod,
+        twoFactorMethod: dispatch.effectiveMethod,
+        deliveredChannels: dispatch.deliveredChannels,
         maskedTarget: dispatch.maskedTarget,
         deliveryNote: dispatch.deliveryNote,
         smsFallbackUsed: dispatch.smsFallbackUsed,

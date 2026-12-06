@@ -704,7 +704,8 @@ export async function verifyCredentialsWithServer(
   twoFactorDeliveryError?: boolean;
   requiresTwoFactor?: boolean;
   challengeId?: string;
-  twoFactorMethod?: 'email' | 'phone';
+  twoFactorMethod?: string;
+  deliveredChannels?: string[];
   maskedTarget?: string;
   deliveryNote?: string;
   smsFallbackUsed?: boolean;
@@ -771,10 +772,11 @@ export async function verifyLoginTwoFactor(params: {
 
 export async function resendLoginTwoFactor(params: {
   challengeId: string;
-  method?: 'email' | 'phone';
+  method?: string;
 }): Promise<{
   success: boolean;
-  twoFactorMethod?: 'email' | 'phone';
+  twoFactorMethod?: string;
+  deliveredChannels?: string[];
   maskedTarget?: string;
   deliveryNote?: string;
   smsFallbackUsed?: boolean;
@@ -803,13 +805,13 @@ export async function updateUserTwoFactorSettings(
   userId: string,
   params: {
     twoFactorEnabled: boolean;
-    twoFactorMethod: 'email' | 'phone';
+    twoFactorMethod: string;
     phone?: string;
   }
 ): Promise<{
   success: boolean;
   twoFactorEnabled?: boolean;
-  twoFactorMethod?: 'email' | 'phone';
+  twoFactorMethod?: string;
   phone?: string;
   error?: string;
 }> {
@@ -829,6 +831,72 @@ export async function updateUserTwoFactorSettings(
     return json;
   } catch (err: any) {
     return { success: false, error: err?.message || 'Network error updating 2FA settings.' };
+  }
+}
+
+export async function startTelegramConnect(userId: string): Promise<{
+  success: boolean;
+  configured?: boolean;
+  botUsername?: string;
+  code?: string;
+  deepLink?: string;
+  error?: string;
+}> {
+  try {
+    const res = await fetchWithTimeout(
+      getApiUrl(`/api/db/users/${encodeURIComponent(userId)}/telegram/connect-start`),
+      { method: 'POST', headers: { 'Content-Type': 'application/json' } },
+      8000
+    );
+    const json = await safeJsonResponse(res);
+    return json || { success: false, error: `Unexpected server response (HTTP ${res.status}).` };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Network error starting Telegram connection.' };
+  }
+}
+
+export async function verifyTelegramConnect(
+  userId: string,
+  code?: string
+): Promise<{
+  success: boolean;
+  connected?: boolean;
+  telegramChatId?: string;
+  telegramUsername?: string;
+  error?: string;
+}> {
+  try {
+    const res = await fetchWithTimeout(
+      getApiUrl(`/api/db/users/${encodeURIComponent(userId)}/telegram/connect-verify`),
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code }),
+      },
+      8000
+    );
+    const json = await safeJsonResponse(res);
+    return json || { success: false, connected: false, error: `Unexpected response (HTTP ${res.status}).` };
+  } catch (err: any) {
+    return { success: false, connected: false, error: err?.message || 'Network error checking Telegram status.' };
+  }
+}
+
+export async function disconnectTelegramOnServer(userId: string): Promise<{
+  success: boolean;
+  twoFactorMethod?: string;
+  error?: string;
+}> {
+  try {
+    const res = await fetchWithTimeout(
+      getApiUrl(`/api/db/users/${encodeURIComponent(userId)}/telegram/disconnect`),
+      { method: 'POST', headers: { 'Content-Type': 'application/json' } },
+      8000
+    );
+    const json = await safeJsonResponse(res);
+    return json || { success: false, error: `Unexpected response (HTTP ${res.status}).` };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Network error disconnecting Telegram.' };
   }
 }
 

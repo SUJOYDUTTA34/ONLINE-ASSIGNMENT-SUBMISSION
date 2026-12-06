@@ -31,7 +31,9 @@ export interface User {
   phdMphilTitle?: string;
   institution?: string;
   twoFactorEnabled?: boolean;
-  twoFactorMethod?: 'email' | 'phone';
+  twoFactorMethod?: 'email' | 'telegram' | 'both' | string;
+  telegramChatId?: string;
+  telegramUsername?: string;
 }
 
 export interface Department {

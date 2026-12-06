@@ -21,9 +21,9 @@ import {
   X,
   Shield,
   Calendar,
-  Smartphone,
   ArrowLeft,
   RotateCcw,
+  Send,
 } from 'lucide-react';
 
 export interface AuthFormProps {
@@ -69,7 +69,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
   // Two-Step Verification (2FA) challenge state
   const [twoFactorState, setTwoFactorState] = useState<{
     challengeId: string;
-    method: 'email' | 'phone';
+    method: string;
     maskedTarget: string;
     deliveryNote?: string;
     smsFallbackUsed?: boolean;
@@ -157,7 +157,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
     }
   };
 
-  const handleResendTwoFactor = async (overrideMethod?: 'email' | 'phone') => {
+  const handleResendTwoFactor = async (overrideMethod?: string) => {
     if (!twoFactorState || twoFactorCooldown > 0 || loading) return;
     setLoading(true);
     setError(null);
@@ -169,7 +169,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
         prev
           ? {
               ...prev,
-              method: res.twoFactorMethod === 'phone' ? 'phone' : res.twoFactorMethod === 'email' ? 'email' : prev.method,
+              method: res.twoFactorMethod || prev.method,
               maskedTarget: res.maskedTarget ?? prev.maskedTarget,
               deliveryNote: res.deliveryNote,
               remainingResends: typeof res.remainingResends === 'number' ? res.remainingResends : prev.remainingResends,
@@ -192,11 +192,15 @@ export const AuthForm: React.FC<AuthFormProps> = ({
     e.preventDefault();
     setError(null);
     if (!loginIdentifier.trim()) {
-      setError(loginRoleTab === 'student' ? 'Please enter your Student ID or Email.' : 'Please enter your Teacher/Admin ID or Email.');
+      setError(
+        loginRoleTab === 'student'
+          ? 'Please enter your Student ID, Email, or Phone Number.'
+          : 'Please enter your Teacher/Admin ID, Email, or Phone Number.'
+      );
       return;
     }
     if (!loginDob.trim()) {
-      setError('Please enter your Birth Date (YYYY-MM-DD).');
+      setError('Please enter your Password or Birth Date (YYYY-MM-DD).');
       return;
     }
     if (!loginHumanProof) {
@@ -213,7 +217,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
       setLoginHumanResetKey((k) => k + 1);
       setTwoFactorState({
         challengeId: res.challengeId,
-        method: res.twoFactorMethod === 'phone' ? 'phone' : 'email',
+        method: res.twoFactorMethod || 'email',
         maskedTarget: res.maskedTarget || '',
         deliveryNote: res.deliveryNote,
         smsFallbackUsed: res.smsFallbackUsed,
@@ -340,11 +344,13 @@ export const AuthForm: React.FC<AuthFormProps> = ({
           {registeredInfo
             ? 'Your credentials are successfully registered'
             : twoFactorState
-            ? twoFactorState.method === 'phone'
-              ? 'Enter the 6-digit security code for your Phone Two-Step Verification'
+            ? twoFactorState.method.includes('telegram') && twoFactorState.method.includes('email')
+              ? 'Enter the 6-digit security code sent to your Email & Telegram'
+              : twoFactorState.method.includes('telegram')
+              ? 'Enter the 6-digit security code sent to your Telegram Bot'
               : 'Enter the 6-digit security code sent to your email'
             : mode === 'login'
-            ? 'Sign in using your ID and Birth Date'
+            ? 'Sign in using your ID, Email, or Phone Number'
             : 'Fill in your details in the compact form below'}
         </p>
       </div>
@@ -454,10 +460,15 @@ export const AuthForm: React.FC<AuthFormProps> = ({
           <div className="p-3 rounded-xl bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-800/60 space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-blue-700 dark:text-blue-300 uppercase tracking-wider">
-                {twoFactorState.method === 'phone' ? (
+                {twoFactorState.method.includes('telegram') && twoFactorState.method.includes('email') ? (
                   <>
-                    <Smartphone className="w-3.5 h-3.5" />
-                    Phone Number 2FA
+                    <Send className="w-3.5 h-3.5" />
+                    Email + Telegram 2FA
+                  </>
+                ) : twoFactorState.method.includes('telegram') ? (
+                  <>
+                    <Send className="w-3.5 h-3.5" />
+                    Telegram 2FA
                   </>
                 ) : (
                   <>
@@ -467,7 +478,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                 )}
               </span>
               {twoFactorState.maskedTarget && (
-                <span className="text-[11px] font-mono font-semibold text-neutral-700 dark:text-neutral-200">
+                <span className="text-[11px] font-mono font-semibold text-neutral-700 dark:text-neutral-200 text-right truncate max-w-[60%]">
                   {twoFactorState.maskedTarget}
                 </span>
               )}
@@ -546,7 +557,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                 : `Resend Code (${twoFactorState.remainingResends} left)`}
             </button>
 
-            {twoFactorState.method === 'phone' && twoFactorState.remainingResends > 0 && (
+            {!twoFactorState.method.includes('email') && twoFactorState.remainingResends > 0 && (
               <button
                 type="button"
                 disabled={twoFactorCooldown > 0 || loading}
@@ -635,7 +646,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
             {/* Identifier */}
             <div>
               <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400 mb-1">
-                {loginRoleTab === 'student' ? 'Student ID / Email *' : 'Teacher ID / Email *'}
+                {loginRoleTab === 'student' ? 'Student ID / Email / Phone *' : 'Teacher ID / Email / Phone *'}
               </label>
               <div className="relative flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700/80 rounded-xl px-3 py-2">
                 <User className="w-4 h-4 text-neutral-400 mr-2 shrink-0" />
@@ -643,7 +654,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                   type="text"
                   value={loginIdentifier}
                   onChange={(e) => setLoginIdentifier(e.target.value)}
-                  placeholder={loginRoleTab === 'student' ? 'STU-2024-001' : 'FAC-101'}
+                  placeholder={loginRoleTab === 'student' ? 'ID, Email, or Phone' : 'FAC-101, Email, or Phone'}
                   className="bg-transparent text-xs text-neutral-900 dark:text-white w-full outline-none font-mono"
                   required
                 />
