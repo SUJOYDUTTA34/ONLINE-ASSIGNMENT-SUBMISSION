@@ -148,7 +148,7 @@ export function createDbRouter(): express.Router {
         departmentId: u.department_id,
         departmentName: deptMap.get(u.department_id)?.name || undefined,
         studentIdNumber: u.student_id_number || undefined,
-        employeeIdNumber: u.employee_id_number || undefined,
+        employeeIdNumber: u.role !== 'student' ? (u.student_id_number || undefined) : undefined,
         semester: u.semester ?? undefined,
         program: u.program || undefined,
         designation: u.designation || undefined,
@@ -467,11 +467,11 @@ export function createDbRouter(): express.Router {
       await db.query(
         `INSERT INTO users (
           id, name, email, password_hash, role, status, department_id,
-          student_id_number, employee_id_number, semester, program,
+          student_id_number, semester, program,
           designation, qualification, alternate_email, date_of_joining,
           research_interests, phd_mphil_title, institution, phone, address,
           bio, avatar_url, cover_url, joined_date
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON DUPLICATE KEY UPDATE
           name = VALUES(name),
           email = VALUES(email),
@@ -479,7 +479,6 @@ export function createDbRouter(): express.Router {
           status = VALUES(status),
           department_id = VALUES(department_id),
           student_id_number = VALUES(student_id_number),
-          employee_id_number = VALUES(employee_id_number),
           semester = VALUES(semester),
           program = VALUES(program),
           designation = VALUES(designation),
@@ -502,8 +501,7 @@ export function createDbRouter(): express.Router {
           u.role || "student",
           u.status || "active",
           deptId,
-          u.studentIdNumber || null,
-          u.employeeIdNumber || null,
+          u.studentIdNumber || u.employeeIdNumber || null,
           u.semester ?? null,
           u.program || null,
           u.designation || null,
@@ -1796,9 +1794,8 @@ export function createDbRouter(): express.Router {
          WHERE LOWER(u.email) = LOWER(?)
             OR LOWER(COALESCE(u.alternate_email, '')) = LOWER(?)
             OR LOWER(COALESCE(u.student_id_number, '')) = LOWER(?)
-            OR LOWER(COALESCE(u.employee_id_number, '')) = LOWER(?)
          LIMIT 1`,
-        [term, term, term, term]
+        [term, term, term]
       );
 
       if (rows.length === 0) {
@@ -1846,7 +1843,7 @@ export function createDbRouter(): express.Router {
           departmentId: u.department_id,
           departmentName: u.dept_name || undefined,
           studentIdNumber: u.student_id_number || undefined,
-          employeeIdNumber: u.employee_id_number || undefined,
+          employeeIdNumber: u.role !== 'student' ? (u.student_id_number || undefined) : undefined,
           semester: u.semester ?? undefined,
           program: u.program || undefined,
           designation: u.designation || undefined,
