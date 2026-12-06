@@ -20,15 +20,24 @@ export interface BootstrapPayload {
   emailTemplates: EmailTemplate[];
 }
 
-const API_BASE = ((import.meta as any).env?.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+const ENV_API_BASE = ((import.meta as any).env?.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+const DEFAULT_RENDER_API = 'https://online-assignment-submission-n17w.onrender.com';
+
+function resolveApiBase(): string {
+  if (ENV_API_BASE) return ENV_API_BASE;
+  if (typeof window !== 'undefined' && window.location.hostname.endsWith('.workers.dev')) {
+    return DEFAULT_RENDER_API;
+  }
+  return '';
+}
 
 /**
- * Resolves a backend API path against VITE_API_BASE_URL when configured
- * (e.g., Cloudflare Workers frontend calling a Render/Railway backend).
+ * Resolves a backend API path against VITE_API_BASE_URL when configured,
+ * or automatically routes *.workers.dev traffic to the Render backend.
  */
 export function getApiUrl(path: string): string {
   const normalized = path.startsWith('/') ? path : `/${path}`;
-  return `${API_BASE}${normalized}`;
+  return `${resolveApiBase()}${normalized}`;
 }
 
 /**
