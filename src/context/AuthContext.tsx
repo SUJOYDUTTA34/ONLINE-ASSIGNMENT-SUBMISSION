@@ -6,6 +6,7 @@ import {
   recordLogoutSession,
   sendForgotPasswordEmail,
   sendAccountCreatedEmail,
+  sendPasswordChangedEmail,
   completeAccountDeletionOnServer,
   verifyCredentialsWithServer,
 } from '../services/dbSync';
@@ -276,7 +277,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     removeSessionToken();
     if (user) {
-      recordLogoutSession(user.id, user.email);
+      recordLogoutSession({
+        id: user.id,
+        email: user.email,
+        name: user.name,
+        role: user.role,
+      });
       storage.addAuditLog({
         userId: user.id,
         userName: user.name,
@@ -438,6 +444,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     // Salt and hash the new password using PBKDF2-SHA256
     const hashedPassword = await hashPassword(newPassword);
     storage.updateUserPassword(target.id, hashedPassword);
+    sendPasswordChangedEmail({
+      userEmail: target.email,
+      userName: target.name,
+      userRole: target.role,
+    });
 
     storage.addAuditLog({
       userId: target.id,

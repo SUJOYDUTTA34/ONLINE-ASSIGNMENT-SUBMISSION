@@ -1,0 +1,416 @@
+import express from "express";
+import { getDbPool } from "./db";
+import {
+  sendHtmlEmail,
+  getRequestTelemetry,
+  buildPasswordChangedEmail,
+  buildMobileChangedEmail,
+  buildSecurityAlertEmail,
+  buildAssignmentSubmittedEmail,
+  buildApprovedMarksPublishedEmail,
+  buildCourseOrAssignmentAnnouncementEmail,
+  buildNewCourseAssignedFacultyEmail,
+  buildFacultyPermissionEmail,
+} from "./emailService";
+
+export function createEmailRouter(): express.Router {
+  const router = express.Router();
+
+  // 1. Password Changed Confirmation (Student / Faculty / Admin)
+  router.post("/password-changed", async (req, res) => {
+    try {
+      const { userEmail, userName, userRole, timezone } = req.body || {};
+      if (!userEmail) return res.status(400).json({ success: false, error: "userEmail required" });
+
+      const telemetry = await getRequestTelemetry(req, timezone);
+      const payload = buildPasswordChangedEmail({
+        userName: userName || "Portal User",
+        userEmail,
+        userRole: userRole || "student",
+        telemetry,
+      });
+
+      const result = await sendHtmlEmail({ to: userEmail, ...payload });
+      return res.json({ success: true, ...result, telemetry });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  // 2. Mobile Number Changed Confirmation (Faculty / Student)
+  router.post("/mobile-changed", async (req, res) => {
+    try {
+      const { userEmail, userName, userRole, previousMobile, newMobile, timezone } = req.body || {};
+      if (!userEmail || !newMobile) {
+        return res.status(400).json({ success: false, error: "userEmail and newMobile required" });
+      }
+
+      const telemetry = await getRequestTelemetry(req, timezone);
+      const payload = buildMobileChangedEmail({
+        userName: userName || "Portal User",
+        userEmail,
+        userRole: userRole || "student",
+        previousMobile,
+        newMobile,
+        telemetry,
+      });
+
+      const result = await sendHtmlEmail({ to: userEmail, ...payload });
+      return res.json({ success: true, ...result, telemetry });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  // 3. Critical Security Alert (Student / Faculty / Admin)
+  router.post("/security-alert", async (req, res) => {
+    try {
+      const { userEmail, userName, userRole, alertTitle, alertDescription, severity, timezone } =
+        req.body || {};
+      if (!userEmail || !alertTitle) {
+        return res.status(400).json({ success: false, error: "userEmail and alertTitle required" });
+      }
+
+      const telemetry = await getRequestTelemetry(req, timezone);
+      const payload = buildSecurityAlertEmail({
+        userName: userName || "Portal User",
+        userEmail,
+        userRole: userRole || "student",
+        alertTitle,
+        alertDescription: alertDescription || "Unusual account security activity was detected.",
+        severity: severity === "critical" ? "critical" : "high",
+        telemetry,
+      });
+
+      const result = await sendHtmlEmail({ to: userEmail, ...payload });
+      return res.json({ success: true, ...result, telemetry });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  // 4. Student Assignment Submitted Receipt
+  router.post("/assignment-submitted", async (req, res) => {
+    try {
+      const {
+        studentEmail,
+        studentName,
+        studentIdNumber,
+        courseCode,
+        courseName,
+        assignmentTitle,
+        submissionId,
+        fileNames,
+        isLate,
+        timezone,
+      } = req.body || {};
+      if (!studentEmail || !assignmentTitle) {
+        return res.status(400).json({ success: false, error: "studentEmail and assignmentTitle required" });
+      }
+
+      const telemetry = await getRequestTelemetry(req, timezone);
+      const payload = buildAssignmentSubmittedEmail({
+        studentName: studentName || "Student",
+        studentEmail,
+        studentId: studentIdNumber,
+        courseCode: courseCode || "COURSE",
+        courseName: courseName || "Academic Course",
+        assignmentTitle,
+        submissionId: submissionId || `SUB-${Date.now()}`,
+        fileNames: Array.isArray(fileNames) ? fileNames : [],
+        isLate: Boolean(isLate),
+        telemetry,
+      });
+
+      const result = await sendHtmlEmail({ to: studentEmail, ...payload });
+      return res.json({ success: true, ...result });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  // 5. Approved Marks Published (Notifies Student + optional confirmation to Faculty)
+  router.post("/marks-published", async (req, res) => {
+    try {
+      const {
+        studentId,
+        studentEmail,
+        studentName,
+        facultyEmail,
+        facultyName,
+        courseCode,
+        courseName,
+        assignmentTitle,
+        marksObtained,
+        maxMarks,
+        letterGrade,
+        feedback,
+        timezone,
+      } = req.body || {};
+
+      const telemetry = await getRequestTelemetry(req, timezone);
+      const db = getDbPool();
+
+      let targetStudentEmail = studentEmail;
+      let targetStudentName = studentName || "Student";
+
+      if (!targetStudentEmail && studentId) {
+        const [rows]: any = await db.query(
+          "SELECT name, email FROM users WHERE id = ? LIMIT 1",
+          [studentId]
+        );
+        if (rows.length > 0) {
+          targetStudentEmail = rows[0].email;
+          targetStudentName = rows[0].name || targetStudentName;
+        }
+      }
+
+      if (!targetStudentEmail) {
+        return res.status(400).json({ success: false, error: "Could not resolve student email" });
+      }
+
+      const studentPayload = buildApprovedMarksPublishedEmail({
+        recipientName: targetStudentName,
+        recipientRole: "student",
+        courseCode: courseCode || "COURSE",
+        courseName: courseName || "Academic Course",
+        assignmentTitle: assignmentTitle || "Assignment",
+        marksObtained: Number(marksObtained) || 0,
+        maxMarks: Number(maxMarks) || 100,
+        letterGrade,
+        feedback,
+        approvedByName: facultyName || "Course Faculty",
+        publishedAt: `${telemetry.timestamp} (${telemetry.timezone})`,
+      });
+
+      const studentRes = await sendHtmlEmail({ to: targetStudentEmail, ...studentPayload });
+
+      // Confirmation copy to Faculty if email available
+      let facultySent = false;
+      if (facultyEmail && facultyEmail.toLowerCase() !== targetStudentEmail.toLowerCase()) {
+        const facPayload = buildApprovedMarksPublishedEmail({
+          recipientName: facultyName || "Faculty",
+          recipientRole: "faculty",
+          courseCode: courseCode || "COURSE",
+          courseName: courseName || "Academic Course",
+          assignmentTitle: assignmentTitle || "Assignment",
+          marksObtained: Number(marksObtained) || 0,
+          maxMarks: Number(maxMarks) || 100,
+          letterGrade,
+          feedback: feedback || `Approved and published for ${targetStudentName}.`,
+          approvedByName: facultyName || "Course Faculty",
+          publishedAt: `${telemetry.timestamp} (${telemetry.timezone})`,
+        });
+        const fRes = await sendHtmlEmail({ to: facultyEmail, ...facPayload });
+        facultySent = fRes.sent;
+      }
+
+      return res.json({ success: true, studentSent: studentRes.sent, facultySent });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  // 6. New Course Assigned to Teacher / Faculty
+  router.post("/course-assigned", async (req, res) => {
+    try {
+      const { facultyId, facultyEmail, facultyName, courseCode, courseName, departmentName, semester, credits, assignedBy } =
+        req.body || {};
+      const db = getDbPool();
+
+      let targetEmail = facultyEmail;
+      let targetName = facultyName || "Faculty Member";
+      if (!targetEmail && facultyId) {
+        const [rows]: any = await db.query(
+          "SELECT name, email FROM users WHERE id = ? LIMIT 1",
+          [facultyId]
+        );
+        if (rows.length > 0) {
+          targetEmail = rows[0].email;
+          targetName = rows[0].name || targetName;
+        }
+      }
+
+      if (!targetEmail) {
+        return res.json({ success: false, skipped: true, reason: "No faculty email resolved" });
+      }
+
+      const payload = buildNewCourseAssignedFacultyEmail({
+        facultyName: targetName,
+        facultyEmail: targetEmail,
+        courseCode: courseCode || "COURSE",
+        courseName: courseName || "Academic Course",
+        departmentName: departmentName || "Computer Science Department",
+        semester: semester || 1,
+        credits,
+        assignedBy: assignedBy || "Administrator",
+      });
+
+      const result = await sendHtmlEmail({ to: targetEmail, ...payload });
+      return res.json({ success: true, ...result });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  // 7. Broadcast New Course or New Assignment Announcement -> To Course Faculty & Students
+  router.post("/announce", async (req, res) => {
+    try {
+      const {
+        announcementType,
+        courseId,
+        courseCode,
+        courseName,
+        departmentId,
+        title,
+        description,
+        deadlineOrSchedule,
+        semester,
+        announcedBy,
+        extraRecipients,
+      } = req.body || {};
+
+      if (!title || !courseCode) {
+        return res.status(400).json({ success: false, error: "title and courseCode required" });
+      }
+
+      const db = getDbPool();
+      const recipientsMap = new Map<string, { email: string; name: string; role: string }>();
+
+      // Seed any explicitly supplied recipients first
+      if (Array.isArray(extraRecipients)) {
+        for (const r of extraRecipients) {
+          if (r?.email) {
+            recipientsMap.set(String(r.email).toLowerCase(), {
+              email: String(r.email),
+              name: r.name || "Portal User",
+              role: r.role || "student",
+            });
+          }
+        }
+      }
+
+      // Query MySQL for all Course Faculty (instructors or department faculty) & Enrolled/Active Students
+      let enrolledCount = 0;
+      try {
+        if (courseId) {
+          const [ciRows]: any = await db.query(
+            `SELECT u.name, u.email, u.role
+             FROM course_instructors ci
+             JOIN users u ON ci.faculty_id = u.id
+             WHERE ci.course_id = ?`,
+            [courseId]
+          );
+          for (const row of ciRows) {
+            if (row.email) {
+              recipientsMap.set(row.email.toLowerCase(), {
+                email: row.email,
+                name: row.name,
+                role: row.role || "faculty",
+              });
+            }
+          }
+
+          const [ceRows]: any = await db.query(
+            `SELECT u.name, u.email, u.role
+             FROM course_enrollments ce
+             JOIN users u ON ce.student_id = u.id
+             WHERE ce.course_id = ?`,
+            [courseId]
+          );
+          enrolledCount = ceRows.length;
+          for (const row of ceRows) {
+            if (row.email) {
+              recipientsMap.set(row.email.toLowerCase(), {
+                email: row.email,
+                name: row.name,
+                role: row.role || "student",
+              });
+            }
+          }
+        }
+
+        // Also include all active Course Faculty (focal instructors) & Students if Admin announced a new course or course has no explicit enrollments yet
+        const [allUsers]: any = await db.query(
+          "SELECT name, email, role, department_id FROM users WHERE status = 'active' AND role IN ('faculty', 'student')"
+        );
+        for (const u of allUsers) {
+          if (!u.email) continue;
+          const sameDept = !departmentId || u.department_id === departmentId;
+          const shouldIncludeStudent =
+            u.role === "student" &&
+            ((announcementType === "new_course" && sameDept) || (enrolledCount === 0 && sameDept) || !courseId);
+          if (u.role === "faculty" || shouldIncludeStudent) {
+            const key = u.email.toLowerCase();
+            if (!recipientsMap.has(key)) {
+              recipientsMap.set(key, {
+                email: u.email,
+                name: u.name,
+                role: u.role,
+              });
+            }
+          }
+        }
+      } catch (dbErr: any) {
+        console.warn("[EmailAnnounce] DB recipient lookup fallback:", dbErr?.message);
+      }
+
+      let sentCount = 0;
+      const recipients = Array.from(recipientsMap.values());
+      for (const recipient of recipients) {
+        const payload = buildCourseOrAssignmentAnnouncementEmail({
+          recipientName: recipient.name,
+          recipientRole: recipient.role,
+          announcementType: announcementType === "new_course" ? "new_course" : "new_assignment",
+          courseCode,
+          courseName: courseName || courseCode,
+          title,
+          description: description || "Please review the portal for complete details.",
+          deadlineOrSchedule,
+          semester,
+          announcedBy: announcedBy || "Administrator",
+        });
+
+        const resSend = await sendHtmlEmail({ to: recipient.email, ...payload });
+        if (resSend.sent) sentCount++;
+      }
+
+      return res.json({
+        success: true,
+        totalRecipients: recipients.length,
+        sentCount,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  // 8. Faculty Permission Update (Approved / Revoked / Updated)
+  router.post("/faculty-permission", async (req, res) => {
+    try {
+      const { facultyEmail, facultyName, permissionName, decision, details, reviewedByName, timezone } =
+        req.body || {};
+      if (!facultyEmail || !permissionName) {
+        return res.status(400).json({ success: false, error: "facultyEmail and permissionName required" });
+      }
+
+      const telemetry = await getRequestTelemetry(req, timezone);
+      const payload = buildFacultyPermissionEmail({
+        facultyName: facultyName || "Faculty Member",
+        facultyEmail,
+        permissionName,
+        decision: decision === "revoked" || decision === "updated" ? decision : "approved",
+        details: details || "Your institutional faculty permissions have been updated by the Administrator.",
+        reviewedByName: reviewedByName || "Administrator",
+        effectiveAt: `${telemetry.timestamp} (${telemetry.timezone})`,
+      });
+
+      const result = await sendHtmlEmail({ to: facultyEmail, ...payload });
+      return res.json({ success: true, ...result });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  return router;
+}

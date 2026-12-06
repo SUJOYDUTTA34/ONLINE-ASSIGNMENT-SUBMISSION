@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
+import { sendMarksPublishedEmail } from '../../services/dbSync';
 import { Submission, Assignment } from '../../types';
 import {
   X,
@@ -116,6 +117,25 @@ export const GradingDrawer: React.FC<GradingDrawerProps> = ({
         },
         user
       );
+
+      const studentRecord = storage.getUserById(submission.studentId);
+      const pct = maxMarks > 0 ? Math.round((marks / maxMarks) * 100) : 0;
+      const letterGrade =
+        pct >= 90 ? 'A+' : pct >= 80 ? 'A' : pct >= 70 ? 'B+' : pct >= 60 ? 'B' : pct >= 50 ? 'C' : pct >= 40 ? 'D' : 'F';
+      sendMarksPublishedEmail({
+        studentId: submission.studentId,
+        studentEmail: studentRecord?.email,
+        studentName: submission.studentName,
+        facultyEmail: user.email,
+        facultyName: user.name,
+        courseCode: submission.courseCode || assignment?.courseCode || 'COURSE',
+        courseName: submission.courseName || assignment?.courseName || 'Academic Course',
+        assignmentTitle: submission.assignmentTitle || assignment?.title || 'Assignment',
+        marksObtained: marks,
+        maxMarks,
+        letterGrade,
+        feedback: feedback.trim(),
+      });
 
       setIsSaving(false);
       onGradeSaved(updated);

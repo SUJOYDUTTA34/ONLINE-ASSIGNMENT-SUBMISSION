@@ -7,6 +7,7 @@ import { hashPassword } from '../../lib/security';
 import {
   fetchAccountDeletionRequests,
   createAccountDeletionRequest,
+  sendPasswordChangedEmail,
   AccountDeletionRequestRecord,
 } from '../../services/dbSync';
 import { ForgotPasswordModal } from '../public/ForgotPasswordModal';
@@ -195,6 +196,11 @@ export const SettingsView: React.FC = () => {
 
     const hashed = await hashPassword(newPassword);
     storage.updateUserPassword(user.id, hashed);
+    sendPasswordChangedEmail({
+      userEmail: user.email,
+      userName: user.name,
+      userRole: user.role,
+    });
 
     // Log password change in audit logs
     storage.addAuditLog({

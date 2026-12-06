@@ -6,6 +6,7 @@ import {
   fetchAccountDeletionRequests,
   reviewAccountDeletionRequest,
   fetchDeletedAccounts,
+  sendFacultyPermissionEmail,
   AccountDeletionRequestRecord,
   DeletedAccountRecord,
 } from '../../services/dbSync';
@@ -240,6 +241,19 @@ export const UserManagement: React.FC<UserManagementProps> = ({
     const newStatus = target.status === 'active' ? 'inactive' : 'active';
     const updated = storage.updateUser(target.id, { status: newStatus }, currentUser || undefined);
     setUsers(users.map((u) => (u.id === updated.id ? updated : u)));
+    if (target.role === 'faculty' && target.email) {
+      sendFacultyPermissionEmail({
+        facultyEmail: target.email,
+        facultyName: target.name,
+        permissionName: 'Faculty Portal & Course Access',
+        decision: newStatus === 'active' ? 'approved' : 'revoked',
+        details:
+          newStatus === 'active'
+            ? 'Your faculty portal privileges and grading permissions have been activated by the Administrator.'
+            : 'Your faculty portal access has been temporarily suspended by the Administrator.',
+        reviewedByName: currentUser?.name || 'Administrator',
+      });
+    }
     showToast({
       type: 'info',
       title: 'Status Updated',

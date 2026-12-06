@@ -3,7 +3,7 @@ import { Assignment, Submission } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
-import { getApiUrl } from '../../services/dbSync';
+import { getApiUrl, sendAssignmentSubmittedEmail } from '../../services/dbSync';
 import { playAudioEffect } from '../../lib/audio';
 import confetti from 'canvas-confetti';
 import { ProgressBar } from '@/components/ui/progress-bar';
@@ -403,6 +403,18 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
       setIsUploading(false);
       setIsSuccess(true);
       onSubmitted(submission);
+
+      sendAssignmentSubmittedEmail({
+        studentEmail: user.email,
+        studentName: user.name,
+        studentIdNumber: user.studentIdNumber,
+        courseCode: assignment.courseCode || 'COURSE',
+        courseName: assignment.courseName || 'Academic Course',
+        assignmentTitle: assignment.title,
+        submissionId: submission.receiptId || submission.id,
+        fileNames: [effectiveFile.name],
+        isLate,
+      });
 
       try {
         confetti({

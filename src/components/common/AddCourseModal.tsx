@@ -1,5 +1,9 @@
 import React, { useState } from 'react';
 import { storage } from '../../services/storage';
+import {
+  sendCourseAssignedEmail,
+  sendCourseOrAssignmentAnnouncementEmail,
+} from '../../services/dbSync';
 import { Course, User } from '../../types';
 import { BookOpen, X, AlertCircle, CheckCircle2, Sparkles } from 'lucide-react';
 
@@ -97,6 +101,46 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
         },
         currentUser
       );
+
+      const assignedFacultyObj = facultyMembers.find((f) => f.id === resolvedFacultyId);
+      if (assignedFacultyObj) {
+        sendCourseAssignedEmail({
+          facultyId: assignedFacultyObj.id,
+          facultyEmail: assignedFacultyObj.email,
+          facultyName: assignedFacultyObj.name,
+          courseCode: newCourse.code || cleanCode,
+          courseName: newCourse.title || cleanTitle,
+          departmentName: newCourse.departmentName,
+          semester: newCourse.semester,
+          credits: newCourse.credits,
+          assignedBy: currentUser.name,
+        });
+      }
+
+      if (currentUser.role === 'admin' || currentUser.role === 'faculty') {
+        const recipients = allUsers
+          .filter(
+            (u) =>
+              u.email &&
+              u.status === 'active' &&
+              (u.role === 'faculty' || u.role === 'student')
+          )
+          .map((u) => ({ email: u.email, name: u.name, role: u.role }));
+        sendCourseOrAssignmentAnnouncementEmail({
+          announcementType: 'new_course',
+          courseId: newCourse.id,
+          courseCode: newCourse.code || cleanCode,
+          courseName: newCourse.title || cleanTitle,
+          departmentId: newCourse.departmentId,
+          title: `${newCourse.code || cleanCode} — ${newCourse.title || cleanTitle}`,
+          description:
+            newCourse.description ||
+            `A new course (${cleanCode}) has been published in ${newCourse.departmentName}.`,
+          semester: newCourse.semester,
+          announcedBy: `${currentUser.name} (${currentUser.role === 'admin' ? 'Administrator' : 'Faculty'})`,
+          extraRecipients: recipients,
+        });
+      }
 
       setSuccess(`Course ${newCourse.code} created successfully!`);
       if (onCourseCreated) {

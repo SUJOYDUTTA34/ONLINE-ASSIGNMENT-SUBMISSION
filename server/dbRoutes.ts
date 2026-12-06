@@ -4,15 +4,19 @@ import { getDbPool, testDbConnection, toMysqlDatetime, toMysqlDate, safeJsonPars
 import {
   extractClientIp,
   lookupIpLocation,
+  getRequestTelemetry,
   sendHtmlEmail,
   isEmailConfigured,
   getEmailProviderName,
   buildLoginAlertEmail,
+  buildLogoutAlertEmail,
   buildForgotPasswordEmail,
   buildAccountCreatedEmail,
   buildAccountDeletedEmail,
   buildDeletionRequestAdminEmail,
   buildDeletionDecisionStudentEmail,
+  buildFacultyPermissionEmail,
+  buildSecurityAlertEmail,
 } from "./emailService";
 
 function formatFileSize(bytes: number): string {
@@ -1110,9 +1114,16 @@ export function createDbRouter(): express.Router {
       const id = sessionId || `sess-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
       const validUserId = userId && userId !== "system" ? userId : null;
       let resolvedUserId: string | null = null;
+      let resolvedStudentIdNumber: string | undefined;
       if (validUserId) {
-        const [uRows]: any = await db.query("SELECT id FROM users WHERE id = ? LIMIT 1", [validUserId]);
-        if (uRows.length > 0) resolvedUserId = validUserId;
+        const [uRows]: any = await db.query(
+          "SELECT id, student_id_number FROM users WHERE id = ? LIMIT 1",
+          [validUserId]
+        );
+        if (uRows.length > 0) {
+          resolvedUserId = validUserId;
+          resolvedStudentIdNumber = uRows[0].student_id_number || undefined;
+        }
       }
       const validRole = userRole === "admin" || userRole === "faculty" ? userRole : "student";
 
@@ -1140,6 +1151,7 @@ export function createDbRouter(): express.Router {
         userName,
         userEmail,
         userRole: validRole,
+        institutionalId: resolvedStudentIdNumber,
         ipAddress,
         location: geo.location,
         loginTime: formattedLoginTime,
@@ -1172,10 +1184,28 @@ export function createDbRouter(): express.Router {
 
   router.post("/auth/logout-event", async (req, res) => {
     try {
-      const { sessionId, userId, userEmail } = req.body || {};
+      const { sessionId, userId, userEmail, userName, userRole, timezone } = req.body || {};
       const db = getDbPool();
       await ensureLoginSessionsTable();
       const now = toMysqlDatetime(new Date());
+
+      // Look up active session metadata before closing so we can send a complete Logout Confirmation email
+      let sessionRow: any = null;
+      if (sessionId) {
+        const [sRows]: any = await db.query(
+          "SELECT * FROM user_login_sessions WHERE id = ? LIMIT 1",
+          [sessionId]
+        );
+        sessionRow = sRows[0] || null;
+      } else if (userId || userEmail) {
+        const [sRows]: any = await db.query(
+          `SELECT * FROM user_login_sessions
+           WHERE (${userId ? "user_id = ?" : "0=1"} OR LOWER(user_email) = LOWER(?))
+           ORDER BY login_at DESC LIMIT 1`,
+          userId ? [userId, userEmail || ""] : [userEmail || ""]
+        );
+        sessionRow = sRows[0] || null;
+      }
 
       if (sessionId) {
         await db.query(
@@ -1204,7 +1234,35 @@ export function createDbRouter(): express.Router {
         );
       }
 
-      return res.json({ success: true });
+      const targetEmail = userEmail || sessionRow?.user_email;
+      const targetName = userName || sessionRow?.user_name || "Portal User";
+      const targetRole = userRole || sessionRow?.user_role || "student";
+
+      let emailSent = false;
+      if (targetEmail) {
+        const telemetry = await getRequestTelemetry(req, timezone || sessionRow?.timezone);
+        let sessionDuration: string | undefined;
+        if (sessionRow?.login_at) {
+          const diffMs = Math.max(0, Date.now() - new Date(sessionRow.login_at).getTime());
+          const mins = Math.round(diffMs / 60000);
+          sessionDuration = mins < 1 ? "Less than 1 minute" : `${mins} min(s)`;
+        }
+        const logoutMail = buildLogoutAlertEmail({
+          userName: targetName,
+          userEmail: targetEmail,
+          userRole: targetRole,
+          ipAddress: telemetry.ipAddress,
+          location: telemetry.location,
+          logoutTime: telemetry.timestamp,
+          timezone: telemetry.timezone,
+          userAgent: telemetry.userAgent,
+          sessionDuration,
+        });
+        const mRes = await sendHtmlEmail({ to: targetEmail, ...logoutMail });
+        emailSent = mRes.sent;
+      }
+
+      return res.json({ success: true, emailSent });
     } catch (err: any) {
       console.error("[MySQL DB Route] Error:", err?.message || err);
       return res.status(500).json({ success: false, error: err?.message });
@@ -1213,17 +1271,20 @@ export function createDbRouter(): express.Router {
 
   router.post("/auth/forgot-password-email", async (req, res) => {
     try {
-      const { email, name, role, code } = req.body || {};
+      const { email, name, role, code, timezone } = req.body || {};
       if (!email || !code) {
         return res.status(400).json({ success: false, error: "email and code are required." });
       }
 
+      const telemetry = await getRequestTelemetry(req, timezone);
       const emailPayload = buildForgotPasswordEmail({
         userName: name || "Portal User",
         userEmail: email,
         userRole: role || "student",
         code: String(code),
         expiresInMinutes: 15,
+        ipAddress: telemetry.ipAddress,
+        location: telemetry.location,
       });
 
       const mailResult = await sendHtmlEmail({
@@ -1246,17 +1307,20 @@ export function createDbRouter(): express.Router {
 
   router.post("/auth/account-created-email", async (req, res) => {
     try {
-      const { email, name, role, identifier, departmentName } = req.body || {};
+      const { email, name, role, identifier, departmentName, timezone } = req.body || {};
       if (!email) {
         return res.status(400).json({ success: false, error: "email is required." });
       }
 
+      const telemetry = await getRequestTelemetry(req, timezone);
       const emailPayload = buildAccountCreatedEmail({
         userName: name || "Portal User",
         userEmail: email,
         userRole: role || "student",
         identifier,
         departmentName,
+        ipAddress: telemetry.ipAddress,
+        location: telemetry.location,
       });
 
       const mailResult = await sendHtmlEmail({
@@ -1582,20 +1646,42 @@ export function createDbRouter(): express.Router {
         );
       }
 
-      // Send HTML email to student
+      // Send HTML email to faculty (Faculty Permission Update) or student (Deletion Review)
       if (reqRow.user_email) {
-        const mail = buildDeletionDecisionStudentEmail({
-          studentName: reqRow.user_name,
-          studentEmail: reqRow.user_email,
-          decision,
-          reviewedByName: reviewedByName || "Administrator",
-        });
-        await sendHtmlEmail({
-          to: reqRow.user_email,
-          subject: mail.subject,
-          text: mail.text,
-          html: mail.html,
-        });
+        if (reqRow.user_role === "faculty") {
+          const telemetry = await getRequestTelemetry(req);
+          const mail = buildFacultyPermissionEmail({
+            facultyName: reqRow.user_name,
+            facultyEmail: reqRow.user_email,
+            permissionName: "Account Deletion Permission",
+            decision: decision === "approved" ? "approved" : "revoked",
+            details:
+              decision === "approved"
+                ? "Administrator approved your self-account deletion permission. Open Settings -> Data Privacy to finalize."
+                : "Administrator declined your account deletion permission request. Your faculty account remains active.",
+            reviewedByName: reviewedByName || "Administrator",
+            effectiveAt: `${telemetry.timestamp} (${telemetry.timezone})`,
+          });
+          await sendHtmlEmail({
+            to: reqRow.user_email,
+            subject: mail.subject,
+            text: mail.text,
+            html: mail.html,
+          });
+        } else {
+          const mail = buildDeletionDecisionStudentEmail({
+            studentName: reqRow.user_name,
+            studentEmail: reqRow.user_email,
+            decision,
+            reviewedByName: reviewedByName || "Administrator",
+          });
+          await sendHtmlEmail({
+            to: reqRow.user_email,
+            subject: mail.subject,
+            text: mail.text,
+            html: mail.html,
+          });
+        }
       }
 
       return res.json({ success: true, status: decision });
@@ -1824,6 +1910,22 @@ export function createDbRouter(): express.Router {
       }
 
       if (!valid) {
+        // Dispatch asynchronous security alert on failed password attempt
+        getRequestTelemetry(req)
+          .then((telemetry) => {
+            const alertMail = buildSecurityAlertEmail({
+              userName: u.name,
+              userEmail: u.email,
+              userRole: u.role || "student",
+              alertTitle: "Failed Sign-In Attempt Detected",
+              alertDescription:
+                "Someone entered an incorrect password while attempting to access your portal account.",
+              severity: "high",
+              telemetry,
+            });
+            return sendHtmlEmail({ to: u.email, ...alertMail });
+          })
+          .catch(() => {});
         return res.json({ valid: false });
       }
 

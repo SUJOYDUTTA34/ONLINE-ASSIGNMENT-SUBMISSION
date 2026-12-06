@@ -16,6 +16,7 @@ import {
 } from "./server/fileSecurity";
 import { testDbConnection } from "./server/db";
 import { createDbRouter } from "./server/dbRoutes";
+import { createEmailRouter } from "./server/emailRoutes";
 import { sendHtmlEmail } from "./server/emailService";
 
 async function startServer() {
@@ -55,6 +56,7 @@ async function startServer() {
 
   // Mount MySQL database API routes
   app.use("/api/db", createDbRouter());
+  app.use("/api/email", createEmailRouter());
 
   // API route for sending email
   app.post("/api/send-email", async (req, res) => {

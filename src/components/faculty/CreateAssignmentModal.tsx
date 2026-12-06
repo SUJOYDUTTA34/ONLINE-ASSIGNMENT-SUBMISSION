@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
+import { sendCourseOrAssignmentAnnouncementEmail } from '../../services/dbSync';
 import { Assignment } from '../../types';
 import {
   X,
@@ -217,6 +218,35 @@ export const CreateAssignmentModal: React.FC<CreateAssignmentModalProps> = ({
         });
       } else {
         saved = storage.saveAssignment(fullAssignment, user);
+        if (status === 'published') {
+          const enrolledIds = new Set(selectedCourse.enrolledStudentIds || []);
+          const recipients = storage
+            .getUsers()
+            .filter(
+              (u) =>
+                u.email &&
+                u.status === 'active' &&
+                (u.role === 'faculty' ||
+                  (u.role === 'student' &&
+                    (enrolledIds.size > 0
+                      ? enrolledIds.has(u.id)
+                      : u.departmentId === selectedCourse.departmentId)))
+            )
+            .map((u) => ({ email: u.email, name: u.name, role: u.role }));
+          sendCourseOrAssignmentAnnouncementEmail({
+            announcementType: 'new_assignment',
+            courseId: selectedCourse.id,
+            courseCode: saved.courseCode || selectedCourse.code || 'COURSE',
+            courseName: saved.courseName || selectedCourse.title || 'Academic Course',
+            departmentId: selectedCourse.departmentId,
+            title: saved.title,
+            description: saved.description || saved.instructions || 'New assignment published in the portal.',
+            deadlineOrSchedule: new Date(saved.dueAt).toLocaleString(),
+            semester: selectedCourse.semester,
+            announcedBy: `${user.name} (${user.role === 'admin' ? 'Administrator' : 'Course Faculty'})`,
+            extraRecipients: recipients,
+          });
+        }
         showToast({
           type: 'success',
           title: 'Assignment Published',

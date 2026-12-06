@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { storage } from '../../services/storage';
+import { sendMobileChangedEmail } from '../../services/dbSync';
 import { UserAvatar } from './UserAvatar';
 import { useNotifications } from '../../context/NotificationContext';
 import { compressImage } from '../../lib/imageUtils';
@@ -207,14 +208,25 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({ onNavigateToSe
 
     setSaving(true);
     try {
+      const previousMobile = user.phone || '';
+      const trimmedPhone = phone.trim();
       const ok = await updateProfile({
         name: name.trim(),
-        phone: phone.trim(),
+        phone: trimmedPhone,
         address: address.trim(),
         bio: bio.trim(),
       });
 
       if (ok) {
+        if (trimmedPhone && trimmedPhone !== previousMobile) {
+          sendMobileChangedEmail({
+            userEmail: user.email,
+            userName: name.trim() || user.name,
+            userRole: user.role,
+            previousMobile: previousMobile || undefined,
+            newMobile: trimmedPhone,
+          });
+        }
         setSaveSuccess(true);
         setTimeout(() => setSaveSuccess(false), 3500);
       } else {

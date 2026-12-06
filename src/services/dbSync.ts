@@ -116,16 +116,31 @@ export async function recordLoginAndNotify(user: {
   }
 }
 
-export function recordLogoutSession(userId?: string, userEmail?: string): void {
+export function recordLogoutSession(
+  userIdOrUser?: string | { id?: string; email?: string; name?: string; role?: string },
+  userEmail?: string
+): void {
   try {
     const sessionId = sessionStorage.getItem(DB_SESSION_KEY) || undefined;
     sessionStorage.removeItem(DB_SESSION_KEY);
-    if (!sessionId && !userId && !userEmail) return;
+    const info =
+      typeof userIdOrUser === 'object' && userIdOrUser !== null
+        ? userIdOrUser
+        : { id: userIdOrUser, email: userEmail };
+    if (!sessionId && !info.id && !info.email) return;
 
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
     fetch(getApiUrl('/api/db/auth/logout-event'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sessionId, userId, userEmail }),
+      body: JSON.stringify({
+        sessionId,
+        userId: info.id,
+        userEmail: info.email,
+        userName: info.name,
+        userRole: info.role,
+        timezone,
+      }),
       keepalive: true,
     }).catch(() => {});
   } catch {}
@@ -343,4 +358,120 @@ export async function fetchLoginSessions(): Promise<LoginSessionRecord[]> {
   } catch {
     return [];
   }
+}
+
+function dispatchEmailRoute(path: string, payload: Record<string, unknown>): void {
+  if (typeof fetch === 'undefined') return;
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
+  fetch(getApiUrl(`/api/email${path}`), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...payload, timezone }),
+  }).catch(() => {});
+}
+
+export function sendPasswordChangedEmail(params: {
+  userEmail: string;
+  userName: string;
+  userRole: string;
+}): void {
+  if (!params.userEmail) return;
+  dispatchEmailRoute('/password-changed', params);
+}
+
+export function sendMobileChangedEmail(params: {
+  userEmail: string;
+  userName: string;
+  userRole: string;
+  previousMobile?: string;
+  newMobile: string;
+}): void {
+  if (!params.userEmail || !params.newMobile) return;
+  dispatchEmailRoute('/mobile-changed', params);
+}
+
+export function sendSecurityAlertEmail(params: {
+  userEmail: string;
+  userName: string;
+  userRole: string;
+  alertTitle: string;
+  alertDescription: string;
+  severity?: 'high' | 'critical';
+}): void {
+  if (!params.userEmail) return;
+  dispatchEmailRoute('/security-alert', params);
+}
+
+export function sendAssignmentSubmittedEmail(params: {
+  studentEmail: string;
+  studentName: string;
+  studentIdNumber?: string;
+  courseCode: string;
+  courseName: string;
+  assignmentTitle: string;
+  submissionId: string;
+  fileNames: string[];
+  isLate?: boolean;
+}): void {
+  if (!params.studentEmail) return;
+  dispatchEmailRoute('/assignment-submitted', params);
+}
+
+export function sendMarksPublishedEmail(params: {
+  studentId?: string;
+  studentEmail?: string;
+  studentName: string;
+  facultyEmail?: string;
+  facultyName?: string;
+  courseCode: string;
+  courseName: string;
+  assignmentTitle: string;
+  marksObtained: number;
+  maxMarks: number;
+  letterGrade?: string;
+  feedback?: string;
+}): void {
+  dispatchEmailRoute('/marks-published', params);
+}
+
+export function sendCourseAssignedEmail(params: {
+  facultyId?: string;
+  facultyEmail?: string;
+  facultyName?: string;
+  courseCode: string;
+  courseName: string;
+  departmentName?: string;
+  semester?: number | string;
+  credits?: number;
+  assignedBy?: string;
+}): void {
+  dispatchEmailRoute('/course-assigned', params);
+}
+
+export function sendCourseOrAssignmentAnnouncementEmail(params: {
+  announcementType: 'new_course' | 'new_assignment';
+  courseId?: string;
+  courseCode: string;
+  courseName: string;
+  departmentId?: string;
+  title: string;
+  description: string;
+  deadlineOrSchedule?: string;
+  semester?: number | string;
+  announcedBy: string;
+  extraRecipients?: Array<{ email: string; name: string; role: string }>;
+}): void {
+  dispatchEmailRoute('/announce', params);
+}
+
+export function sendFacultyPermissionEmail(params: {
+  facultyEmail: string;
+  facultyName: string;
+  permissionName: string;
+  decision: 'approved' | 'revoked' | 'updated';
+  details: string;
+  reviewedByName: string;
+}): void {
+  if (!params.facultyEmail) return;
+  dispatchEmailRoute('/faculty-permission', params);
 }

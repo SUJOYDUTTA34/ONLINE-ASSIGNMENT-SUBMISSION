@@ -2,6 +2,10 @@ import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
+import {
+  sendCourseAssignedEmail,
+  sendCourseOrAssignmentAnnouncementEmail,
+} from '../../services/dbSync';
 import { Course } from '../../types';
 import { UploadDocumentModal } from '../common/UploadDocumentModal';
 import {
@@ -154,9 +158,58 @@ export const CourseManagement: React.FC<CourseManagementProps> = ({
       if (editingCourse) {
         saved = storage.updateCourse(editingCourse.id, courseData, currentUser || undefined);
         setCourses(courses.map((c) => (c.id === saved.id ? saved : c)));
+        if (assignedFaculty && editingCourse.facultyId !== facultyId) {
+          sendCourseAssignedEmail({
+            facultyId: assignedFaculty.id,
+            facultyEmail: assignedFaculty.email,
+            facultyName: assignedFaculty.name,
+            courseCode: saved.code || saved.courseCode,
+            courseName: saved.title || saved.courseName,
+            departmentName: saved.departmentName || 'Computer Science Department',
+            semester: saved.semester || 1,
+            credits: saved.credits,
+            assignedBy: currentUser?.name || 'Administrator',
+          });
+        }
       } else {
         saved = storage.createCourse(courseData, currentUser || undefined);
         setCourses([...courses, saved]);
+        if (assignedFaculty) {
+          sendCourseAssignedEmail({
+            facultyId: assignedFaculty.id,
+            facultyEmail: assignedFaculty.email,
+            facultyName: assignedFaculty.name,
+            courseCode: saved.code || saved.courseCode,
+            courseName: saved.title || saved.courseName,
+            departmentName: saved.departmentName || 'Computer Science Department',
+            semester: saved.semester || 1,
+            credits: saved.credits,
+            assignedBy: currentUser?.name || 'Administrator',
+          });
+        }
+        const recipients = storage
+          .getUsers()
+          .filter(
+            (u) =>
+              u.email &&
+              u.status === 'active' &&
+              (u.role === 'faculty' || u.role === 'student')
+          )
+          .map((u) => ({ email: u.email, name: u.name, role: u.role }));
+        sendCourseOrAssignmentAnnouncementEmail({
+          announcementType: 'new_course',
+          courseId: saved.id,
+          courseCode: saved.code || saved.courseCode,
+          courseName: saved.title || saved.courseName,
+          departmentId: saved.departmentId,
+          title: `${saved.code || saved.courseCode} — ${saved.title || saved.courseName}`,
+          description:
+            saved.description ||
+            `A new course has been added to the curriculum (Assigned Faculty: ${assignedFaculty?.name || 'Faculty'}).`,
+          semester: saved.semester || 1,
+          announcedBy: currentUser?.name || 'Administrator',
+          extraRecipients: recipients,
+        });
       }
 
       showToast({
