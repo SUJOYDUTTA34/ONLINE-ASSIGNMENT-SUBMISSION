@@ -151,16 +151,67 @@ export async function sendForgotPasswordEmail(params: {
   name: string;
   role: string;
   code: string;
-}): Promise<{ success: boolean; emailSent?: boolean; error?: string }> {
+  userId?: string;
+}): Promise<{
+  success: boolean;
+  emailSent?: boolean;
+  provider?: string;
+  deliveredTo?: string[];
+  recipientEmail?: string;
+  user?: {
+    id: string;
+    name: string;
+    email: string;
+    alternateEmail?: string;
+    role: string;
+  };
+  error?: string;
+}> {
   try {
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
     const res = await fetch(getApiUrl('/api/db/auth/forgot-password-email'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...params, timezone }),
+    });
+    return await res.json();
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Network error sending email' };
+  }
+}
+
+export async function verifyResetCodeOnServer(
+  email: string,
+  code: string
+): Promise<{ valid: boolean; userId?: string; notFoundOnServer?: boolean; error?: string } | null> {
+  try {
+    const res = await fetch(getApiUrl('/api/db/auth/verify-reset-code'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, code }),
+    });
+    if (!res.ok && res.status !== 400) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function confirmResetPasswordOnServer(params: {
+  email: string;
+  code: string;
+  passwordHash: string;
+  userId?: string;
+}): Promise<{ success: boolean; userId?: string; error?: string }> {
+  try {
+    const res = await fetch(getApiUrl('/api/db/auth/confirm-reset-password'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params),
     });
     return await res.json();
   } catch (err: any) {
-    return { success: false, error: err?.message || 'Network error sending email' };
+    return { success: false, error: err?.message || 'Network error updating password on server' };
   }
 }
 

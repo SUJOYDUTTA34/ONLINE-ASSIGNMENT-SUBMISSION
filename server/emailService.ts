@@ -4,26 +4,39 @@ import nodemailer from "nodemailer";
 const SITE_NAME = process.env.SITE_NAME || "Scholaris — Online Assignment Portal";
 const SITE_URL =
   process.env.SITE_URL || "https://online-assignment-submission.sujoydutta830.workers.dev";
+const CLOUD_RENDER_API_BASE = (
+  process.env.CLOUD_EMAIL_RELAY_URL ||
+  process.env.VITE_API_BASE_URL ||
+  "https://online-assignment-submission-n17w.onrender.com"
+).replace(/\/+$/, "");
 
 export function isEmailConfigured(): boolean {
   return Boolean(
     process.env.BREVO_API_KEY ||
       process.env.EMAIL_WEBHOOK_URL ||
-      (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS)
+      (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) ||
+      ( process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD )
   );
 }
 
 export function getEmailProviderName(): string {
   if (process.env.BREVO_API_KEY) return "brevo_http";
   if (process.env.EMAIL_WEBHOOK_URL) return "webhook_http";
-  if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) return "smtp";
-  return "none";
+  if (
+    (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) ||
+    (process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD)
+  ) {
+    return "smtp";
+  }
+  return "cloud_relay";
 }
 
 function getSenderEmail(): string {
   return (
     process.env.EMAIL_FROM ||
+    process.env.SMTP_FROM ||
     process.env.SMTP_USER ||
+    process.env.GMAIL_USER ||
     "noreply@online-assignment-portal.local"
   ).trim();
 }
@@ -33,22 +46,25 @@ function getReplyToEmail(): string {
     process.env.EMAIL_REPLY_TO ||
     process.env.EMAIL_FROM ||
     process.env.SMTP_USER ||
+    process.env.GMAIL_USER ||
     ""
   ).trim();
 }
 
 function createTransporter() {
+  const host = process.env.SMTP_HOST || (process.env.GMAIL_USER ? "smtp.gmail.com" : "");
+  const user = (process.env.SMTP_USER || process.env.GMAIL_USER || "").trim();
+  const pass = (process.env.SMTP_PASS || process.env.GMAIL_APP_PASSWORD || "").replace(/\s+/g, "");
   const port = Number(process.env.SMTP_PORT) || 587;
-  const pass = (process.env.SMTP_PASS || "").replace(/\s+/g, "");
   return nodemailer.createTransport({
-    host: process.env.SMTP_HOST,
+    host,
     port,
     secure: port === 465,
     connectionTimeout: 8000,
     greetingTimeout: 8000,
     socketTimeout: 10000,
     auth: {
-      user: process.env.SMTP_USER,
+      user,
       pass,
     },
   });
@@ -59,8 +75,16 @@ export async function sendHtmlEmail(options: {
   subject: string;
   text: string;
   html: string;
+  skipCloudRelay?: boolean;
 }): Promise<{ sent: boolean; provider?: string; error?: string }> {
-  // 1. Brevo HTTP API (Port 443 — works on Render Free Tier without domain verification)
+  const recipient = (options.to || "").trim();
+  if (!recipient) {
+    return { sent: false, provider: "none", error: "Recipient email address is empty." };
+  }
+
+  const errors: string[] = [];
+
+  // 1. Brevo HTTP API (Port 443 — works on Render Free Tier & Cloud Run)
   if (process.env.BREVO_API_KEY) {
     try {
       const senderEmail = getSenderEmail();
@@ -74,7 +98,7 @@ export async function sendHtmlEmail(options: {
         body: JSON.stringify({
           sender: { name: SITE_NAME, email: senderEmail },
           ...(getReplyToEmail() ? { replyTo: { email: getReplyToEmail() } } : {}),
-          to: [{ email: options.to }],
+          to: [{ email: recipient }],
           subject: options.subject,
           htmlContent: options.html,
           textContent: options.text,
@@ -84,22 +108,20 @@ export async function sendHtmlEmail(options: {
         return { sent: true, provider: "brevo_http" };
       }
       const errBody = await res.text().catch(() => "");
-      console.error("[EmailService:Brevo] Error:", res.status, errBody);
-      return { sent: false, provider: "brevo_http", error: `Brevo HTTP ${res.status}: ${errBody}` };
+      errors.push(`Brevo HTTP ${res.status}: ${errBody}`);
     } catch (err: any) {
-      console.error("[EmailService:Brevo] Network error:", err?.message || err);
-      return { sent: false, provider: "brevo_http", error: err?.message || "Brevo request failed." };
+      errors.push(err?.message || "Brevo request failed.");
     }
   }
 
-  // 2. Google Apps Script / Generic HTTP Email Webhook (Port 443 — works on Render Free Tier)
+  // 2. Google Apps Script / Generic HTTP Email Webhook (Port 443)
   if (process.env.EMAIL_WEBHOOK_URL) {
     try {
       const res = await fetch(process.env.EMAIL_WEBHOOK_URL.trim(), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          to: options.to,
+          to: recipient,
           subject: options.subject,
           text: options.text,
           html: options.html,
@@ -113,37 +135,75 @@ export async function sendHtmlEmail(options: {
         return { sent: true, provider: "webhook_http" };
       }
       const msg = json?.error || `Webhook HTTP ${res.status}`;
-      console.error("[EmailService:Webhook] Error:", msg);
-      return { sent: false, provider: "webhook_http", error: msg };
+      errors.push(msg);
     } catch (err: any) {
-      console.error("[EmailService:Webhook] Network error:", err?.message || err);
-      return { sent: false, provider: "webhook_http", error: err?.message || "Webhook request failed." };
+      errors.push(err?.message || "Webhook request failed.");
     }
   }
 
-  // 3. Standard SMTP fallback (works locally or on paid Render plans)
-  if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
+  // 3. Standard SMTP / Gmail App Password
+  if (
+    (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) ||
+    (process.env.GMAIL_USER && process.env.GMAIL_APP_PASSWORD)
+  ) {
     try {
       const transporter = createTransporter();
+      const smtpUser = (process.env.SMTP_USER || process.env.GMAIL_USER || "").trim();
       await transporter.sendMail({
-        from: process.env.SMTP_FROM || `"${SITE_NAME}" <${process.env.SMTP_USER}>`,
+        from: process.env.SMTP_FROM || `"${SITE_NAME}" <${smtpUser}>`,
         ...(getReplyToEmail() ? { replyTo: getReplyToEmail() } : {}),
-        to: options.to,
+        to: recipient,
         subject: options.subject,
         text: options.text,
         html: options.html,
       });
       return { sent: true, provider: "smtp" };
     } catch (err: any) {
-      console.error("[EmailService:SMTP] Send error:", err?.message || err);
-      return { sent: false, provider: "smtp", error: err?.message || "Failed to send email via SMTP." };
+      errors.push(err?.message || "Failed to send email via SMTP.");
+    }
+  }
+
+  // 4. Automatic Cloud Relay Fallback (forwards to deployed Render backend if local env has no email provider configured)
+  if (!options.skipCloudRelay && CLOUD_RENDER_API_BASE && !CLOUD_RENDER_API_BASE.includes("localhost")) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 7000);
+      const relayRes = await fetch(`${CLOUD_RENDER_API_BASE}/api/send-email`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          to: recipient,
+          subject: options.subject,
+          text: options.text,
+          html: options.html,
+        }),
+        signal: controller.signal,
+      });
+      clearTimeout(timer);
+
+      if (relayRes.ok) {
+        const relayJson: any = await relayRes.json().catch(() => ({}));
+        return {
+          sent: true,
+          provider: relayJson?.provider ? `cloud_relay:${relayJson.provider}` : "cloud_relay",
+        };
+      }
+      const relayErr: any = await relayRes.json().catch(() => ({}));
+      if (relayErr?.error) {
+        errors.push(`Cloud Relay: ${relayErr.error}`);
+      }
+    } catch {
+      // Cloud relay unreachable or timed out
     }
   }
 
   return {
     sent: false,
     provider: "none",
-    error: "No email provider configured (set BREVO_API_KEY, EMAIL_WEBHOOK_URL, or SMTP_*).",
+    error:
+      errors.length > 0
+        ? errors.join(" | ")
+        : "No email provider configured (set BREVO_API_KEY, EMAIL_WEBHOOK_URL, or SMTP_HOST/SMTP_USER/SMTP_PASS).",
   };
 }
 

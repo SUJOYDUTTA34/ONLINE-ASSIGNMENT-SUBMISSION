@@ -1,10 +1,20 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { PasswordStrength } from '@/components/ui/password-strength';
 import { ShinyButton } from '@/components/ui/shiny-button';
 import { useAuth } from '../../context/AuthContext';
 import { ThemeToggle } from '../common/ThemeToggle';
-import { X, Mail, KeyRound, CheckCircle2, AlertCircle, ArrowRight } from 'lucide-react';
+import {
+  X,
+  Mail,
+  KeyRound,
+  CheckCircle2,
+  AlertCircle,
+  ArrowRight,
+  RefreshCw,
+  ArrowLeft,
+  ShieldCheck,
+} from 'lucide-react';
 
 interface ForgotPasswordModalProps {
   isOpen: boolean;
@@ -20,7 +30,7 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
   onBackToLogin,
 }) => {
   const returnToLogin = onBackToLogin || onSuccessReturnLogin || onClose;
-  const { resetPasswordRequest, confirmResetPassword } = useAuth();
+  const { resetPasswordRequest, verifyResetCode, confirmResetPassword } = useAuth();
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [email, setEmail] = useState('');
@@ -28,30 +38,83 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
   const [newPassword, setNewPassword] = useState('');
   const [confirmPass, setConfirmPass] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
+
+  const [emailSentStatus, setEmailSentStatus] = useState<boolean>(true);
+  const [recipientAddress, setRecipientAddress] = useState<string>('');
+  const [fallbackCode, setFallbackCode] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setStep(1);
+      setCode('');
+      setNewPassword('');
+      setConfirmPass('');
+      setError(null);
+      setInfoMessage(null);
+      setFallbackCode(null);
+    }
+  }, [isOpen]);
 
   const handleStep1 = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!email.trim()) {
-      setError('Please enter your institutional email.');
+    setInfoMessage(null);
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail) {
+      setError('Please enter your registered email address.');
       return;
     }
     setLoading(true);
-    const res = await resetPasswordRequest(email);
+    const res = await resetPasswordRequest(trimmedEmail);
     setLoading(false);
     if (res.success) {
+      setEmailSentStatus(Boolean(res.emailSent));
+      setRecipientAddress(res.recipientEmail || trimmedEmail);
+      setFallbackCode(res.debugCode || null);
       setStep(2);
     } else {
       setError(res.message || 'Unable to process reset request.');
     }
   };
 
-  const handleStep2 = (e: React.FormEvent) => {
+  const handleResendCode = async () => {
+    setError(null);
+    setInfoMessage(null);
+    setResending(true);
+    const res = await resetPasswordRequest(email.trim());
+    setResending(false);
+    if (res.success) {
+      setCode('');
+      setEmailSentStatus(Boolean(res.emailSent));
+      setRecipientAddress(res.recipientEmail || email.trim());
+      setFallbackCode(res.debugCode || null);
+      setInfoMessage(
+        res.emailSent
+          ? `A new 6-digit verification code has been sent to ${res.recipientEmail || email.trim()}.`
+          : 'A new 6-digit verification code has been generated.'
+      );
+    } else {
+      setError(res.message || 'Could not resend verification code.');
+    }
+  };
+
+  const handleStep2 = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!code || code.trim().length !== 6) {
-      setError('Please enter the 6-digit cryptographic verification code.');
+    setInfoMessage(null);
+    const cleanCode = code.trim();
+    if (!cleanCode || cleanCode.length !== 6) {
+      setError('Please enter the 6-digit verification code.');
+      return;
+    }
+    setLoading(true);
+    const verifyRes = await verifyResetCode(email.trim(), cleanCode);
+    setLoading(false);
+    if (!verifyRes.valid) {
+      setError(verifyRes.message || 'Invalid or expired verification code.');
       return;
     }
     setStep(3);
@@ -70,7 +133,7 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
     }
 
     setLoading(true);
-    const res = await confirmResetPassword(email, code, newPassword);
+    const res = await confirmResetPassword(email.trim(), code.trim(), newPassword);
     setLoading(false);
     if (res.success) {
       onClose();
@@ -110,7 +173,11 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
               </div>
               <div className="flex items-center gap-1.5">
                 <ThemeToggle id="forgot-password-theme-toggle" variant="button" className="h-7 w-7 !p-1 rounded-lg" />
-                <button onClick={onClose} className="text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer p-1">
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="text-slate-400 hover:text-slate-600 dark:hover:text-white cursor-pointer p-1"
+                >
                   <X className="w-4 h-4" />
                 </button>
               </div>
@@ -127,6 +194,17 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
               </motion.div>
             )}
 
+            {infoMessage && !error && (
+              <motion.div
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="mb-4 p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-900 text-xs text-emerald-700 dark:text-emerald-300 flex items-start gap-2"
+              >
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                <span>{infoMessage}</span>
+              </motion.div>
+            )}
+
             <AnimatePresence mode="wait">
               {step === 1 && (
                 <motion.form
@@ -139,14 +217,14 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
                   className="space-y-4"
                 >
                   <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                    Enter your registered student or faculty email address. A one-time verification token will be dispatched.
+                    Enter your registered student, faculty, or administrator email address. A 6-digit verification code will be sent directly to your inbox.
                   </p>
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                       Registered Email Address (Gmail or College Email)
                     </label>
                     <div className="relative">
-                      <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+                      <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
                       <input
                         type="email"
                         value={email}
@@ -182,12 +260,47 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
                 >
                   <div className="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/50 space-y-1">
                     <p className="text-xs text-blue-900 dark:text-blue-200">
-                      A single-use verification token was dispatched for <span className="font-semibold">{email}</span>.
+                      {emailSentStatus ? (
+                        <>
+                          A 6-digit verification code was sent to{' '}
+                          <span className="font-semibold">{recipientAddress || email}</span>.
+                        </>
+                      ) : (
+                        <>
+                          Verification code generated for{' '}
+                          <span className="font-semibold">{recipientAddress || email}</span>.
+                        </>
+                      )}
                     </p>
                     <p className="text-[11px] text-blue-700 dark:text-blue-300">
-                      Token valid for <span className="font-semibold">15 minutes</span>. Max 3 verification attempts. Check your institutional inbox.
+                      Valid for <span className="font-semibold">15 minutes</span> (up to 3 verification attempts). Please check your inbox and spam folder.
                     </p>
                   </div>
+
+                  {!emailSentStatus && fallbackCode && (
+                    <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/60 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-900 dark:text-amber-200">
+                          <ShieldCheck className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+                          <span>Direct Verification Token</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setCode(fallbackCode)}
+                          className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer whitespace-nowrap shrink-0"
+                        >
+                          Auto-Fill Code
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-amber-800 dark:text-amber-300 leading-relaxed">
+                        Email delivery relay is offline in this environment. Use your verified recovery code:{' '}
+                        <span className="font-mono tabular-nums font-bold text-slate-900 dark:text-white px-1.5 py-0.5 rounded bg-white/80 dark:bg-slate-800 border border-amber-300 dark:border-amber-700">
+                          {fallbackCode}
+                        </span>
+                      </p>
+                    </div>
+                  )}
+
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                       6-Digit Security Code
@@ -198,16 +311,43 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
                       onChange={(e) => setCode(e.target.value.replace(/\D/g, ''))}
                       placeholder="000000"
                       maxLength={6}
-                      className="w-full px-3 py-2 text-center tracking-widest text-base font-mono font-bold rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                      className="w-full px-3 py-2 text-center tracking-widest text-base font-mono tabular-nums font-bold rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
                       required
                     />
                   </div>
+
+                  <div className="flex items-center justify-between text-xs pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setError(null);
+                        setInfoMessage(null);
+                        setStep(1);
+                      }}
+                      className="inline-flex items-center gap-1 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200 font-medium cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Change Email</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={resending}
+                      onClick={handleResendCode}
+                      className="inline-flex items-center gap-1 text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap shrink-0"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${resending ? 'animate-spin' : ''}`} />
+                      <span>{resending ? 'Resending...' : 'Resend Code'}</span>
+                    </button>
+                  </div>
+
                   <ShinyButton
                     type="submit"
                     variant="primary"
+                    disabled={loading}
                     className="w-full mt-2"
                   >
-                    Verify Code & Continue
+                    {loading ? 'Verifying...' : 'Verify Code & Continue'}
                   </ShinyButton>
                 </motion.form>
               )}

@@ -5,6 +5,8 @@ import {
   recordLoginAndNotify,
   recordLogoutSession,
   sendForgotPasswordEmail,
+  verifyResetCodeOnServer,
+  confirmResetPasswordOnServer,
   sendAccountCreatedEmail,
   sendPasswordChangedEmail,
   completeAccountDeletionOnServer,
@@ -16,12 +18,24 @@ import {
   verifySessionToken,
   revokeSessionToken,
   generatePasswordResetToken,
+  verifyResetTokenOnly,
   verifyAndConsumeResetToken,
   hashPassword,
   storeSessionToken,
   retrieveSessionToken,
   removeSessionToken,
 } from '../lib/security';
+
+export interface ResetPasswordRequestResult {
+  success: boolean;
+  message?: string;
+  emailSent?: boolean;
+  provider?: string;
+  deliveredTo?: string[];
+  recipientEmail?: string;
+  debugCode?: string;
+  emailError?: string;
+}
 
 interface AuthContextType {
   user: User | null;
@@ -33,7 +47,8 @@ interface AuthContextType {
   logout: () => void;
   switchDemoUser: (role: UserRole) => void;
   updateProfile: (updatedData: Partial<User>) => Promise<boolean>;
-  resetPasswordRequest: (email: string) => Promise<{ success: boolean; message?: string; debugCode?: string }>;
+  resetPasswordRequest: (email: string) => Promise<ResetPasswordRequestResult>;
+  verifyResetCode: (email: string, code: string) => Promise<{ valid: boolean; message?: string }>;
   confirmResetPassword: (email: string, code: string, newPassword: string) => Promise<{ success: boolean; message?: string }>;
   deleteAccount: () => Promise<{ success: boolean; message?: string }>;
 }
@@ -375,22 +390,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   /**
    * SECURITY FIX: Password reset flow
+   * - Syncs with server database first so accounts on server are always found
+   * - Dispatches 6-digit OTP to the exact email address entered by the user
    * - Random, single-use, 15-minute time-limited cryptographic token
-   * - Tied strictly to specific user record
    */
-  const resetPasswordRequest = async (email: string) => {
-    await new Promise((r) => setTimeout(r, 400));
-    const target = storage.getUserByEmail(email);
-
-    // Defense against user enumeration: Always return consistent timing and success status
-    if (!target) {
-      return {
-        success: true,
-        message: 'If an account with that institutional email exists, a 6-digit verification code has been dispatched. Please check your inbox.',
-      };
+  const resetPasswordRequest = async (email: string): Promise<ResetPasswordRequestResult> => {
+    const cleanEmail = email.trim();
+    if (!cleanEmail) {
+      return { success: false, message: 'Please enter your registered email address.' };
     }
 
-    const tokenResult = generatePasswordResetToken(email, target.id);
+    await storage.syncFromDatabase();
+    let target = storage.getUserByEmail(cleanEmail);
+
+    const tokenResult = generatePasswordResetToken(cleanEmail, target?.id || cleanEmail);
     if (!tokenResult.success || !tokenResult.code) {
       return {
         success: false,
@@ -398,13 +411,36 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
     }
 
-    // Dispatch sleek HTML verification email to Student / Faculty / Admin
-    await sendForgotPasswordEmail({
-      email: target.email,
-      name: target.name,
-      role: target.role,
+    // Dispatch sleek HTML verification email to the exact email entered by the user
+    const mailRes = await sendForgotPasswordEmail({
+      email: cleanEmail,
+      name: target?.name || 'Portal User',
+      role: target?.role || 'student',
       code: tokenResult.code,
+      userId: target?.id,
     });
+
+    if (!target && mailRes?.user) {
+      target = {
+        id: mailRes.user.id,
+        name: mailRes.user.name,
+        email: mailRes.user.email,
+        alternateEmail: mailRes.user.alternateEmail,
+        role: (mailRes.user.role as UserRole) || 'student',
+        avatarUrl: '',
+        status: 'active',
+        departmentId: 'dept-1',
+        joinedDate: new Date().toISOString(),
+      };
+      storage.saveUser(target);
+    }
+
+    if (!target) {
+      return {
+        success: false,
+        message: 'No registered account found for this email address. Please check the email or Sign Up first.',
+      };
+    }
 
     storage.addAuditLog({
       userId: target.id,
@@ -413,53 +449,102 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       action: 'PASSWORD_RESET_REQUESTED',
       entityType: 'Auth',
       entityId: target.id,
-      details: `Single-use recovery token issued (Expires in 15 minutes at ${new Date(tokenResult.expiresAt || Date.now()).toLocaleTimeString()})`,
+      details: `Single-use recovery token issued for ${cleanEmail} (Expires in 15 minutes at ${new Date(
+        tokenResult.expiresAt || Date.now()
+      ).toLocaleTimeString()})`,
       ipAddress: '127.0.0.1',
     });
 
     return {
       success: true,
-      message: 'If an account with that institutional email exists, a 6-digit verification code has been dispatched. Please check your inbox.',
+      emailSent: Boolean(mailRes?.emailSent),
+      provider: mailRes?.provider,
+      deliveredTo: mailRes?.deliveredTo,
+      recipientEmail: mailRes?.recipientEmail || cleanEmail,
+      debugCode: tokenResult.code,
+      emailError: mailRes?.error,
+      message: mailRes?.emailSent
+        ? `A 6-digit verification code has been dispatched to ${mailRes.recipientEmail || cleanEmail}.`
+        : 'Verification code generated. Check your inbox or use the recovery token below.',
     };
+  };
+
+  const verifyResetCode = async (email: string, code: string) => {
+    const cleanEmail = email.trim();
+    const cleanCode = code.trim();
+    if (!cleanCode || cleanCode.length !== 6) {
+      return { valid: false, message: 'Please enter the 6-digit verification code.' };
+    }
+
+    const serverCheck = await verifyResetCodeOnServer(cleanEmail, cleanCode);
+    if (serverCheck && !serverCheck.notFoundOnServer) {
+      if (!serverCheck.valid) {
+        verifyResetTokenOnly(cleanEmail, cleanCode);
+        return { valid: false, message: serverCheck.error || 'Invalid verification code.' };
+      }
+      return { valid: true };
+    }
+
+    const localCheck = verifyResetTokenOnly(cleanEmail, cleanCode);
+    return { valid: localCheck.valid, message: localCheck.error };
   };
 
   /**
    * SECURITY FIX: Password reset confirmation
    * - Validates token existence, expiration (<= 15 min), single-use flag, and max 3 attempts
    * - Salts and hashes new password with PBKDF2 (100,000 rounds)
+   * - Synchronizes updated hash to both server database and client storage
    */
   const confirmResetPassword = async (email: string, code: string, newPassword: string) => {
-    await new Promise((r) => setTimeout(r, 400));
-    const verifyResult = verifyAndConsumeResetToken(email, code);
+    const cleanEmail = email.trim();
+    const cleanCode = code.trim();
 
-    if (!verifyResult.valid || !verifyResult.userId) {
-      return { success: false, message: verifyResult.error || 'Invalid or expired verification token.' };
+    await storage.syncFromDatabase();
+    const localVerify = verifyAndConsumeResetToken(cleanEmail, cleanCode);
+    const target =
+      (localVerify.userId ? storage.getUserById(localVerify.userId) : undefined) ||
+      storage.getUserByEmail(cleanEmail);
+
+    const hashedPassword = await hashPassword(newPassword);
+    const serverConfirm = await confirmResetPasswordOnServer({
+      email: cleanEmail,
+      code: cleanCode,
+      passwordHash: hashedPassword,
+      userId: target?.id,
+    });
+
+    if (!localVerify.valid && !serverConfirm.success) {
+      return {
+        success: false,
+        message: localVerify.error || serverConfirm.error || 'Invalid or expired verification token.',
+      };
     }
 
-    const target = storage.getUserById(verifyResult.userId);
-    if (!target) {
+    const resolvedUserId = target?.id || serverConfirm.userId;
+    if (!resolvedUserId) {
       return { success: false, message: 'User record not found.' };
     }
 
-    // Salt and hash the new password using PBKDF2-SHA256
-    const hashedPassword = await hashPassword(newPassword);
-    storage.updateUserPassword(target.id, hashedPassword);
-    sendPasswordChangedEmail({
-      userEmail: target.email,
-      userName: target.name,
-      userRole: target.role,
-    });
+    storage.updateUserPassword(resolvedUserId, hashedPassword);
 
-    storage.addAuditLog({
-      userId: target.id,
-      userName: target.name,
-      userRole: target.role,
-      action: 'PASSWORD_RESET',
-      entityType: 'Auth',
-      entityId: target.id,
-      details: `Password successfully updated with PBKDF2 hash via verified recovery token`,
-      ipAddress: '127.0.0.1',
-    });
+    if (target) {
+      sendPasswordChangedEmail({
+        userEmail: cleanEmail.includes('@') ? cleanEmail : target.email,
+        userName: target.name,
+        userRole: target.role,
+      });
+
+      storage.addAuditLog({
+        userId: target.id,
+        userName: target.name,
+        userRole: target.role,
+        action: 'PASSWORD_RESET',
+        entityType: 'Auth',
+        entityId: target.id,
+        details: `Password successfully updated with PBKDF2 hash via verified recovery token`,
+        ipAddress: '127.0.0.1',
+      });
+    }
 
     return { success: true, message: 'Password updated successfully! You can now log in.' };
   };
@@ -514,6 +599,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         switchDemoUser,
         updateProfile,
         resetPasswordRequest,
+        verifyResetCode,
         confirmResetPassword,
         deleteAccount,
       }}
