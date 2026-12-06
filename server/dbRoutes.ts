@@ -1708,7 +1708,22 @@ export function createDbRouter(): express.Router {
         [now, userId, effectiveEmail]
       );
 
-      // 4. Delete user from users table (cascades enrollments, notifications, submissions)
+      // 4. Reassign or remove RESTRICT foreign keys (e.g. when Admin deletes a Faculty member)
+      const [otherAdminRows]: any = await db.query(
+        "SELECT id FROM users WHERE role = 'admin' AND id != ? LIMIT 1",
+        [userId]
+      );
+      const fallbackOwnerId = otherAdminRows[0]?.id || null;
+
+      if (fallbackOwnerId) {
+        await db.query("UPDATE grades SET faculty_id = ? WHERE faculty_id = ?", [fallbackOwnerId, userId]);
+        await db.query("UPDATE assignments SET faculty_id = ? WHERE faculty_id = ?", [fallbackOwnerId, userId]);
+      } else {
+        await db.query("DELETE FROM grades WHERE faculty_id = ?", [userId]);
+        await db.query("DELETE FROM assignments WHERE faculty_id = ?", [userId]);
+      }
+
+      // 5. Delete user from users table (cascades enrollments, notifications, submissions)
       await db.query("DELETE FROM users WHERE id = ?", [userId]);
 
       // 5. Send Account Deleted confirmation HTML email
@@ -1747,6 +1762,88 @@ export function createDbRouter(): express.Router {
     } catch (err: any) {
       console.error("[MySQL DB Route] Error:", err?.message || err);
       return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  // Verify credentials directly against MySQL/TiDB users.password_hash (PBKDF2 or SHA-256)
+  router.post("/auth/verify-credentials", async (req, res) => {
+    try {
+      const { identifier, password } = req.body || {};
+      if (!identifier || !password) {
+        return res.status(400).json({ valid: false, error: "Identifier and password are required." });
+      }
+
+      const db = getDbPool();
+      const term = String(identifier).trim();
+      const [rows]: any = await db.query(
+        `SELECT u.*, d.name AS dept_name
+         FROM users u
+         LEFT JOIN departments d ON u.department_id = d.id
+         WHERE LOWER(u.email) = LOWER(?)
+            OR LOWER(COALESCE(u.alternate_email, '')) = LOWER(?)
+            OR LOWER(COALESCE(u.student_id_number, '')) = LOWER(?)
+            OR LOWER(COALESCE(u.employee_id_number, '')) = LOWER(?)
+         LIMIT 1`,
+        [term, term, term, term]
+      );
+
+      if (rows.length === 0) {
+        return res.json({ valid: false, notFound: true });
+      }
+
+      const u = rows[0];
+      const storedHash = String(u.password_hash || "");
+      const cleanPass = String(password).trim();
+      let valid = false;
+
+      if (storedHash.startsWith("pbkdf2:")) {
+        const parts = storedHash.split(":");
+        if (parts.length === 4) {
+          const iterations = parseInt(parts[1], 10);
+          const saltBuf = Buffer.from(parts[2], "hex");
+          const expectedHex = parts[3];
+          const derived = crypto.pbkdf2Sync(cleanPass, saltBuf, iterations, 32, "sha256").toString("hex");
+          valid = derived === expectedHex;
+        }
+      } else if (/^[a-f0-9]{64}$/i.test(storedHash)) {
+        const sha256Hex = crypto.createHash("sha256").update(cleanPass).digest("hex");
+        valid = sha256Hex.toLowerCase() === storedHash.toLowerCase();
+      } else if (storedHash) {
+        valid = cleanPass === storedHash;
+      }
+
+      if (!valid) {
+        return res.json({ valid: false });
+      }
+
+      return res.json({
+        valid: true,
+        user: {
+          id: u.id,
+          name: u.name,
+          email: u.email,
+          role: u.role,
+          avatarUrl: u.avatar_url || "",
+          coverUrl: u.cover_url || undefined,
+          status: u.status,
+          phone: u.phone || undefined,
+          address: u.address || undefined,
+          bio: u.bio || undefined,
+          departmentId: u.department_id,
+          departmentName: u.dept_name || undefined,
+          studentIdNumber: u.student_id_number || undefined,
+          employeeIdNumber: u.employee_id_number || undefined,
+          semester: u.semester ?? undefined,
+          program: u.program || undefined,
+          designation: u.designation || undefined,
+          qualification: u.qualification || undefined,
+          joinedDate: toIsoString(u.joined_date),
+          createdAt: toIsoString(u.created_at),
+        },
+      });
+    } catch (err: any) {
+      console.error("[MySQL DB Route] Error:", err?.message || err);
+      return res.status(500).json({ valid: false, error: err?.message });
     }
   });
 

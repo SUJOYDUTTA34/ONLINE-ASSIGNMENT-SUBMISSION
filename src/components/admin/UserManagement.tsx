@@ -74,6 +74,8 @@ export const UserManagement: React.FC<UserManagementProps> = ({
   const [showDeletedLedger, setShowDeletedLedger] = useState(false);
 
   const loadDeletionAdminData = async () => {
+    await storage.syncFromDatabase();
+    setUsers(storage.getUsers(currentUser));
     const [reqs, dels] = await Promise.all([
       fetchAccountDeletionRequests(),
       fetchDeletedAccounts(),
@@ -219,6 +221,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
     try {
       storage.deleteUser(id, currentUser || undefined);
       setUsers((prev) => prev.filter((u) => u.id !== id));
+      setTimeout(loadDeletionAdminData, 500);
       showToast({
         type: 'success',
         title: 'User Removed',
@@ -295,6 +298,13 @@ export const UserManagement: React.FC<UserManagementProps> = ({
         </div>
 
         <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={loadDeletionAdminData}
+            className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 shadow-xs cursor-pointer"
+          >
+            Sync DB
+          </button>
           <button
             onClick={handleExportCsv}
             className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 shadow-xs"

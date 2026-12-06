@@ -7,7 +7,9 @@ import {
   sendForgotPasswordEmail,
   sendAccountCreatedEmail,
   completeAccountDeletionOnServer,
+  verifyCredentialsWithServer,
 } from '../services/dbSync';
+import { verifyPassword, getStoredCredentialHash } from '../lib/security';
 import {
   createSessionToken,
   verifySessionToken,
@@ -83,42 +85,56 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const login = async (email: string, password?: string, _rememberMe?: boolean) => {
     setIsLoading(true);
-    await new Promise((r) => setTimeout(r, 400));
-    const users = storage.getUsers();
-    let foundUser = users.find(
-      (u) =>
-        u.email.toLowerCase() === email.toLowerCase() ||
-        (u.studentIdNumber && u.studentIdNumber.toLowerCase() === email.toLowerCase()) ||
-        (u.employeeIdNumber && u.employeeIdNumber.toLowerCase() === email.toLowerCase())
-    );
+    const identifier = email.trim();
+    const cleanPass = (password || '').trim();
 
-    if (!foundUser) {
-      // SECURITY FIX: Prevent privilege escalation.
-      // Any newly auto-provisioned user is strictly assigned 'student' role.
-      // Administrator accounts can NEVER be auto-created via email strings.
-      const term = email.trim();
-      const derivedName = term.includes('@')
-        ? term.split('@')[0].replace(/[._]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
-        : term.charAt(0).toUpperCase() + term.slice(1);
+    if (!identifier || !cleanPass) {
+      setIsLoading(false);
+      return { success: false, message: 'Please enter both your ID/Email and Password.' };
+    }
 
-      const hashedPassword = password ? await hashPassword(password) : await hashPassword('password123');
+    // 1. Verify against live MySQL/TiDB backend first
+    let foundUser: User | undefined;
+    const serverAuth = await verifyCredentialsWithServer(identifier, cleanPass);
 
-      foundUser = storage.createUser({
-        name: derivedName || 'Student User',
-        email: term.includes('@') ? term : `${term}@gmail.com`,
-        role: 'student', // Strictly lowest privilege
-        phone: '+91 98765 43210',
-        departmentName: 'Computer Science',
-        status: 'active',
-        password: hashedPassword,
-      });
+    if (serverAuth) {
+      if (!serverAuth.valid || !serverAuth.user) {
+        setIsLoading(false);
+        return {
+          success: false,
+          message: serverAuth.notFound
+            ? 'Account not found. Please check your ID/Email or Sign Up first.'
+            : 'Invalid password. Please try again or use Forgot DOB / Password.',
+        };
+      }
+      foundUser = serverAuth.user as User;
+      storage.saveUser(foundUser);
+      await storage.syncFromDatabase();
     } else {
-      // Verify password credential using PBKDF2 with isolated credential vault
-      if (password) {
-        const isAuthValid = await storage.verifyUserCredentials(foundUser.id, password);
-        if (!isAuthValid) {
+      // Offline / local fallback
+      await storage.syncFromDatabase();
+      const users = storage.getUsers();
+      foundUser = users.find(
+        (u) =>
+          u.email.toLowerCase() === identifier.toLowerCase() ||
+          (u.studentIdNumber && u.studentIdNumber.toLowerCase() === identifier.toLowerCase()) ||
+          (u.employeeIdNumber && u.employeeIdNumber.toLowerCase() === identifier.toLowerCase())
+      );
+
+      if (!foundUser) {
+        setIsLoading(false);
+        return {
+          success: false,
+          message: 'Account not found. Please check your ID/Email or Sign Up first.',
+        };
+      }
+
+      const localHash = getStoredCredentialHash(foundUser.id);
+      if (localHash) {
+        const ok = await verifyPassword(cleanPass, localHash);
+        if (!ok) {
           setIsLoading(false);
-          return { success: false, message: 'Invalid institutional email or password.' };
+          return { success: false, message: 'Invalid ID/Email or password.' };
         }
       }
     }

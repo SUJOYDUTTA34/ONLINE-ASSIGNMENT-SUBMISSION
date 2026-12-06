@@ -373,7 +373,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
-                  Birth Date (Password) *
+                  Password / Birth Date *
                 </label>
                 {loginAge !== null && (
                   <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300">
@@ -387,7 +387,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                   type={showLoginDob ? 'text' : 'password'}
                   value={loginDob}
                   onChange={(e) => setLoginDob(e.target.value)}
-                  placeholder="YYYY-MM-DD"
+                  placeholder="Password or YYYY-MM-DD"
                   className="bg-transparent text-xs text-neutral-900 dark:text-white w-full outline-none font-mono pr-7"
                   required
                 />
@@ -418,7 +418,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                 onClick={onOpenForgotPassword}
                 className="font-medium text-neutral-900 dark:text-neutral-200 hover:underline cursor-pointer"
               >
-                Forgot DOB?
+                Forgot Password / DOB?
               </button>
             )}
           </div>

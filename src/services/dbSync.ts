@@ -301,3 +301,20 @@ export async function completeAccountDeletionOnServer(
     return { success: false, error: err?.message || 'Failed to delete account on server' };
   }
 }
+
+export async function verifyCredentialsWithServer(
+  identifier: string,
+  password: string
+): Promise<{ valid: boolean; notFound?: boolean; user?: any } | null> {
+  try {
+    const res = await fetch(getApiUrl('/api/db/auth/verify-credentials'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ identifier, password }),
+    });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch {
+    return null;
+  }
+}

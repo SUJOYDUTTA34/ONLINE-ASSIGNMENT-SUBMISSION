@@ -20,8 +20,6 @@ import {
   INITIAL_NOTIFICATIONS,
   INITIAL_AUDIT_LOGS,
   INITIAL_EMAIL_TEMPLATES,
-  shovanRoyAvatar,
-  sujoyDuttaAvatar,
 } from '../data/seedData';
 import {
   hashPassword,
@@ -127,13 +125,29 @@ export const storage = {
     );
     setItem(KEYS.SUBMISSIONS, cleanSubs);
 
-    // Clean up old dummy student profiles and fix cached avatar paths
-    let cleanUsers = getItem<User[]>(KEYS.USERS, INITIAL_USERS).filter(
-      (u) => !['user-stu-2', 'user-stu-3', 'user-stu-4'].includes(u.id)
-    );
+    // Clean up legacy demo admins, demo students, and dummy profiles
+    const removedLegacyIds = new Set([
+      'user-stu-1',
+      'user-stu-2',
+      'user-stu-3',
+      'user-stu-4',
+      'user-stu-sumi',
+      'user-admin-1',
+      'user-admin-sudipto',
+      'user-admin-sujoy',
+    ]);
+    const removedLegacyEmails = new Set([
+      'sarah.jenkins@campus.edu',
+      'marcus.brody@campus.edu',
+      'admin@campus.edu',
+      'sudiptodutta38@gmail.com',
+      'sujoydutta346@gmail.com',
+      'sumi.das@campus.edu',
+    ]);
 
-    // Remove old Sarah Jenkins or Marcus Brody if they exist
-    cleanUsers = cleanUsers.filter(u => u.email !== 'sarah.jenkins@campus.edu' && u.email !== 'marcus.brody@campus.edu');
+    let cleanUsers = getItem<User[]>(KEYS.USERS, INITIAL_USERS).filter(
+      (u) => !removedLegacyIds.has(u.id) && !removedLegacyEmails.has((u.email || '').toLowerCase())
+    );
 
     // Retain custom photos or fallback only if user has nothing
     cleanUsers = cleanUsers.map((u) => {
@@ -144,20 +158,12 @@ export const storage = {
       return u;
     });
 
-    // Ensure new faculty members and admin users are present from INITIAL_USERS
-    INITIAL_USERS.forEach(initU => {
-      if (initU.role === 'faculty' && initU.id !== 'user-fac-1') {
-        const idx = cleanUsers.findIndex(u => u.email === initU.email || u.id === initU.id);
+    // Ensure faculty members from INITIAL_USERS are present
+    INITIAL_USERS.forEach((initU) => {
+      if (initU.role === 'faculty') {
+        const idx = cleanUsers.findIndex((u) => u.email === initU.email || u.id === initU.id);
         if (idx >= 0) {
           cleanUsers[idx] = { ...initU, ...cleanUsers[idx] };
-        } else {
-          cleanUsers.push(initU);
-        }
-      }
-      if (initU.role === 'admin') {
-        const idx = cleanUsers.findIndex(u => u.email.toLowerCase() === initU.email.toLowerCase() || u.id === initU.id);
-        if (idx >= 0) {
-          cleanUsers[idx] = { ...initU, ...cleanUsers[idx], role: 'admin' };
         } else {
           cleanUsers.push(initU);
         }
@@ -166,73 +172,7 @@ export const storage = {
 
     setItem(KEYS.USERS, cleanUsers);
 
-    // Sync faculty user-fac-1 to Prof. Shovan Roy (preserving custom avatar & cover)
-    const users = getItem<User[]>(KEYS.USERS, INITIAL_USERS);
-    const facIdx = users.findIndex((u) => u.id === 'user-fac-1');
-    if (facIdx >= 0 && (users[facIdx].name === 'Prof. Robert Chen' || !users[facIdx].designation)) {
-      const customAvatar = localStorage.getItem('oass_custom_avatar_user-fac-1');
-      const existingAvatar = customAvatar !== null ? customAvatar : users[facIdx].avatarUrl;
-      const existingCover = users[facIdx].coverUrl;
-      users[facIdx] = {
-        ...users[facIdx],
-        name: 'Shovan Roy',
-        email: 'shovan.roy@midnaporecollege.ac.in',
-        alternateEmail: 'sho.cmsa.08@gmail.com',
-        designation: 'Assistant Professor & HOD',
-        qualification: 'MTech',
-        departmentName: 'Computer Science',
-        dateOfJoining: '2015-07-15',
-        researchInterests: 'Distributed Systems, Cloud Computing, Wireless Sensor Networks & Data Mining',
-        phdMphilTitle: 'Pursuing / High Performance Scalable Distributed Computing Architectures',
-        avatarUrl: existingAvatar || shovanRoyAvatar,
-        coverUrl: existingCover,
-        phone: '+91 94340 12345',
-        address: 'Dept. of Computer Science, Midnapore College (Autonomous), Midnapore, West Bengal - 721101',
-        bio: 'Assistant Professor & HOD in the Department of Computer Science at Midnapore College (Autonomous). Areas of academic inquiry and research include Distributed Computing, Cloud Infrastructures, and Data Mining.',
-      };
-      setItem(KEYS.USERS, users);
-    }
-
-    // Sync student user-stu-1 to Sujoy Dutta (preserving custom avatar & cover)
-    const updatedUsers = getItem<User[]>(KEYS.USERS, INITIAL_USERS);
-    const stuIdx = updatedUsers.findIndex((u) => u.id === 'user-stu-1');
-    if (stuIdx >= 0) {
-      const customAvatar = localStorage.getItem('oass_custom_avatar_user-stu-1');
-      const existingAvatar = customAvatar !== null ? customAvatar : (updatedUsers[stuIdx].avatarUrl !== undefined ? updatedUsers[stuIdx].avatarUrl : '');
-      const existingCover = updatedUsers[stuIdx].coverUrl;
-      updatedUsers[stuIdx] = {
-        ...updatedUsers[stuIdx],
-        name: updatedUsers[stuIdx].name || 'Sujoy Dutta',
-        email: 'sujoydutta830@gmail.com',
-        avatarUrl: existingAvatar,
-        coverUrl: existingCover,
-        phone: updatedUsers[stuIdx].phone || '+91 8967099896',
-        departmentName: 'Computer Science',
-        studentIdNumber: '2024-1388',
-        semester: 5,
-        program: 'Computer Science (B.Sc.) - 3rd Year',
-        institution: 'Midnapore College Autonomous',
-        address: updatedUsers[stuIdx].address || 'Midnapore College Autonomous, Midnapore, West Bengal - 721101',
-        bio: updatedUsers[stuIdx].bio || 'I am Sujoy Dutta, a motivated student interested in technology, software development, and learning new skills. I enjoy working on academic projects, exploring modern technologies, and improving my technical and problem-solving abilities.',
-      };
-      setItem(KEYS.USERS, updatedUsers);
-    }
-
-    // Sync admin user-admin-1 to Prof. Somen Roy
-    const finalUsers = getItem<User[]>(KEYS.USERS, INITIAL_USERS);
-    const admIdx = finalUsers.findIndex((u) => u.id === 'user-admin-1' || u.email === 'admin@campus.edu');
-    if (admIdx >= 0) {
-      finalUsers[admIdx] = {
-        ...finalUsers[admIdx],
-        name: 'Prof. Somen Roy',
-        role: 'admin',
-        departmentName: 'Computer Science & Engineering',
-        employeeIdNumber: 'ADM-901',
-      };
-      setItem(KEYS.USERS, finalUsers);
-    }
-
-    // Clean up any legacy dummy demo courses and assignments if present
+    // Clean up any legacy dummy demo courses and auto-created assignments if present
     const legacyCourseIds = ['course-1', 'course-2', 'course-3', 'course-4', 'course-5'];
     const storedCourses = getItem<Course[]>(KEYS.COURSES, INITIAL_COURSES);
     const cleanedCourses = storedCourses.filter((c) => !legacyCourseIds.includes(c.id));
@@ -240,22 +180,20 @@ export const storage = {
       setItem(KEYS.COURSES, cleanedCourses);
     }
 
-    const legacyAsgIds = ['asg-1', 'asg-2', 'asg-3', 'asg-4', 'asg-5', 'asg-6'];
+    const legacyAsgIds = ['asg-1', 'asg-2', 'asg-3', 'asg-4', 'asg-5', 'asg-6', 'asg-dbms-1', 'asg-python-1'];
     const storedAsgs = getItem<Assignment[]>(KEYS.ASSIGNMENTS, INITIAL_ASSIGNMENTS);
-    const cleanedAsgs = storedAsgs.filter((a) => !legacyAsgIds.includes(a.id) && !legacyCourseIds.includes(a.courseId));
+    const cleanedAsgs = storedAsgs.filter(
+      (a) =>
+        !legacyAsgIds.includes(a.id) &&
+        !legacyCourseIds.includes(a.courseId) &&
+        !a.id.startsWith('asg-auto-')
+    );
     if (cleanedAsgs.length !== storedAsgs.length) {
       setItem(KEYS.ASSIGNMENTS, cleanedAsgs);
     }
 
-    // Strip any legacy plaintext passwords from storage and seed isolated PBKDF2 credentials
+    // Strip any legacy plaintext passwords from storage
     const allUsers = getItem<User[]>(KEYS.USERS, INITIAL_USERS);
-    allUsers.forEach(async (u) => {
-      const isSujoy = u.email.toLowerCase() === 'sujoydutta346@gmail.com' || u.email.toLowerCase() === 'sujoydutta830@gmail.com';
-      const passToHash = isSujoy ? 'Sujoydutta345&' : 'password123';
-      const initialHash = await hashPassword(passToHash);
-      setStoredCredentialHash(u.id, initialHash);
-    });
-
     const strippedUsers = allUsers.map((u) => {
       const { password, ...rest } = u;
       return rest as User;
@@ -271,12 +209,12 @@ export const storage = {
     if (!data) return false;
 
     if (data.departments.length > 0) setItem(KEYS.DEPARTMENTS, data.departments);
-    if (data.users.length > 0) setItem(KEYS.USERS, data.users);
+    setItem(KEYS.USERS, data.users.length > 0 ? data.users : INITIAL_USERS);
     if (data.courses.length > 0) setItem(KEYS.COURSES, data.courses);
-    if (data.assignments.length > 0) setItem(KEYS.ASSIGNMENTS, data.assignments);
+    setItem(KEYS.ASSIGNMENTS, data.assignments);
     setItem(KEYS.SUBMISSIONS, data.submissions);
     setItem(KEYS.NOTIFICATIONS, data.notifications);
-    if (data.auditLogs.length > 0) setItem(KEYS.AUDIT_LOGS, data.auditLogs);
+    setItem(KEYS.AUDIT_LOGS, data.auditLogs);
     if (data.emailTemplates.length > 0) setItem(KEYS.EMAIL_TEMPLATES, data.emailTemplates);
     return true;
   },
@@ -914,40 +852,6 @@ export const storage = {
       }
     }
 
-    // Auto-create initial coursework/assignment slot for this new course so it immediately shows up in assignments and submission modals
-    const existingAssignments = getItem<Assignment[]>(KEYS.ASSIGNMENTS, INITIAL_ASSIGNMENTS);
-    const hasAssignment = existingAssignments.some((a) => a.courseId === id);
-    if (!hasAssignment) {
-      const defaultDueDate = new Date();
-      defaultDueDate.setDate(defaultDueDate.getDate() + 30);
-      const defaultAssignment: Assignment = {
-        id: `asg-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-        courseId: id,
-        courseCode: code,
-        courseName: title,
-        facultyId: facultyId || (resolvedCreator ? resolvedCreator.id : 'fac-1'),
-        facultyName: facultyName || (resolvedCreator ? resolvedCreator.name : 'Faculty Instructor'),
-        title: `${code} — Coursework & Assignment Submission`,
-        description: `Submit your assignments, term papers, project files, or practical exercises for ${title}.`,
-        instructions: 'Upload your completed coursework document (PDF, DOCX, ZIP, PPTX, XLSX, Code, etc.) up to 100 MB.',
-        publishedAt: new Date().toISOString(),
-        createdAt: new Date().toISOString(),
-        dueAt: defaultDueDate.toISOString(),
-        maxMarks: 100,
-        allowedFileTypes: ['all', 'pdf', 'docx', 'zip', 'xlsx', 'pptx'],
-        maxFileSizeMb: 100,
-        allowLateSubmission: true,
-        latePenaltyPercentPerDay: 5,
-        allowResubmission: true,
-        maxResubmissions: 5,
-        status: 'published',
-        resources: [],
-      };
-      existingAssignments.unshift(defaultAssignment);
-      setItem(KEYS.ASSIGNMENTS, existingAssignments);
-      syncToApi('/assignments', 'POST', defaultAssignment);
-    }
-
     this.addAuditLog({
       userId: resolvedCreator.id,
       userName: resolvedCreator.name,
@@ -1105,51 +1009,12 @@ export const storage = {
   getAssignments(requester?: User): Assignment[] {
     const active = requester || this.getCurrentUser();
     const deletedAsgIds = new Set(this.getDeletedAssignmentIds());
-    let all = getItem<Assignment[]>(KEYS.ASSIGNMENTS, INITIAL_ASSIGNMENTS).filter((a) => !deletedAsgIds.has(a.id));
+    const all = getItem<Assignment[]>(KEYS.ASSIGNMENTS, INITIAL_ASSIGNMENTS).filter(
+      (a) => !deletedAsgIds.has(a.id) && !a.id.startsWith('asg-auto-')
+    );
     if (!active) return [];
 
-    // Auto-heal/ensure all catalog courses have at least 1 assignment slot
     const courses = this.getCourses();
-    const existingCourseIds = new Set(all.map((a) => a.courseId));
-    let modified = false;
-
-    courses.forEach((c) => {
-      const autoId = `asg-auto-${c.id}`;
-      if (!existingCourseIds.has(c.id) && !deletedAsgIds.has(autoId)) {
-        const defaultDueDate = new Date();
-        defaultDueDate.setDate(defaultDueDate.getDate() + 30);
-        const autoAsg: Assignment = {
-          id: autoId,
-          courseId: c.id,
-          courseCode: c.code || c.courseCode || 'COURSE',
-          courseName: c.title || c.courseName || 'Coursework',
-          facultyId: c.facultyId || (c.facultyIds && c.facultyIds[0]) || 'fac-1',
-          facultyName: c.facultyName || 'Course Instructor',
-          title: `${c.code || c.courseCode} — Coursework & Assignment Submission`,
-          description: `Submit assignments, project files, exercises or reports for ${c.title || c.courseName}.`,
-          instructions: 'Upload your coursework document or zip file up to 100 MB.',
-          publishedAt: new Date().toISOString(),
-          createdAt: new Date().toISOString(),
-          dueAt: defaultDueDate.toISOString(),
-          maxMarks: 100,
-          allowedFileTypes: ['all', 'pdf', 'docx', 'zip', 'xlsx', 'pptx'],
-          maxFileSizeMb: 100,
-          allowLateSubmission: true,
-          latePenaltyPercentPerDay: 5,
-          allowResubmission: true,
-          maxResubmissions: 5,
-          status: 'published',
-          resources: [],
-        };
-        all.unshift(autoAsg);
-        existingCourseIds.add(c.id);
-        modified = true;
-      }
-    });
-
-    if (modified) {
-      setItem(KEYS.ASSIGNMENTS, all);
-    }
 
     // System administrators see all assignments
     if (active.role === 'admin') return all;
