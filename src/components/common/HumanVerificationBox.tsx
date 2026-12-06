@@ -1,5 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { fetchHumanChallenge, HumanChallengePayload } from '../../services/dbSync';
+import {
+  consumePreloadedHumanChallenge,
+  fetchHumanChallenge,
+  HumanChallengePayload,
+} from '../../services/dbSync';
 import { ShieldCheck, RefreshCw, CheckCircle2, Loader2 } from 'lucide-react';
 
 export interface HumanProofValue {
@@ -19,7 +23,9 @@ export const HumanVerificationBox: React.FC<HumanVerificationBoxProps> = ({
   onProofChange,
   compact = false,
 }) => {
-  const [challenge, setChallenge] = useState<HumanChallengePayload | null>(null);
+  const [challenge, setChallenge] = useState<HumanChallengePayload | null>(() =>
+    consumePreloadedHumanChallenge()
+  );
   const [loadingChallenge, setLoadingChallenge] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [answer, setAnswer] = useState('');
@@ -28,31 +34,63 @@ export const HumanVerificationBox: React.FC<HumanVerificationBoxProps> = ({
   const [challengeError, setChallengeError] = useState(false);
   const onProofChangeRef = useRef(onProofChange);
   onProofChangeRef.current = onProofChange;
+  const retryCountRef = useRef(0);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isInitialMountRef = useRef(true);
 
-  const loadChallenge = useCallback(async (isAutoRetry = false) => {
-    setLoadingChallenge(true);
-    setChallengeError(false);
+  const clearRetryTimer = () => {
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+  };
+
+  const loadChallenge = useCallback(async (forceFresh = false, isAutoRetry = false) => {
+    clearRetryTimer();
     if (!isAutoRetry) {
+      retryCountRef.current = 0;
       setExpanded(false);
     }
+    setChallengeError(false);
     setVerified(false);
     setAnswer('');
     onProofChangeRef.current(null);
-    const data = await fetchHumanChallenge();
+
+    if (!forceFresh) {
+      const preloaded = consumePreloadedHumanChallenge();
+      if (preloaded) {
+        setChallenge(preloaded);
+        setLoadingChallenge(false);
+        return;
+      }
+    }
+
+    setLoadingChallenge(true);
+    const data = await fetchHumanChallenge(forceFresh);
     setChallenge(data);
     setLoadingChallenge(false);
+
     if (!data) {
       setChallengeError(true);
-      if (!isAutoRetry) {
-        setTimeout(() => {
-          loadChallenge(true);
-        }, 2000);
+      if (retryCountRef.current < 3) {
+        retryCountRef.current += 1;
+        retryTimerRef.current = setTimeout(() => {
+          void loadChallenge(true, true);
+        }, 1200);
       }
     }
   }, []);
 
   useEffect(() => {
-    loadChallenge(false);
+    if (isInitialMountRef.current) {
+      isInitialMountRef.current = false;
+      if (challenge) {
+        onProofChangeRef.current(null);
+        return clearRetryTimer;
+      }
+    }
+    void loadChallenge(false, false);
+    return clearRetryTimer;
   }, [resetTrigger, loadChallenge]);
 
   const handleAnswerChange = (val: string) => {
@@ -83,10 +121,10 @@ export const HumanVerificationBox: React.FC<HumanVerificationBoxProps> = ({
 
   const handleCheckboxClick = () => {
     if (verified) return;
-    if (!challenge && !loadingChallenge) {
-      loadChallenge();
-    }
     setExpanded(true);
+    if (!challenge && !loadingChallenge) {
+      void loadChallenge(false, true);
+    }
   };
 
   return (
@@ -124,7 +162,7 @@ export const HumanVerificationBox: React.FC<HumanVerificationBoxProps> = ({
                 : 'border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900'
             }`}
           >
-            {loadingChallenge ? (
+            {expanded && !verified && loadingChallenge ? (
               <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-500" />
             ) : verified ? (
               <CheckCircle2 className="w-3.5 h-3.5" />
@@ -140,7 +178,7 @@ export const HumanVerificationBox: React.FC<HumanVerificationBoxProps> = ({
           <span>Firewall</span>
           <button
             type="button"
-            onClick={() => loadChallenge(false)}
+            onClick={() => void loadChallenge(true, false)}
             title="Refresh verification check"
             className="p-0.5 hover:text-slate-600 dark:hover:text-slate-300 cursor-pointer"
           >

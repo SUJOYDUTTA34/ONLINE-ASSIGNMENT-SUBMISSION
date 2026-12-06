@@ -30,10 +30,12 @@ import {
   Trash2,
   Clock,
   Award,
+  Smartphone,
+  Loader2,
 } from 'lucide-react';
 
 export const SettingsView: React.FC = () => {
-  const { user, deleteAccount } = useAuth();
+  const { user, deleteAccount, updateTwoFactorPreferences } = useAuth();
   const { showToast } = useNotifications();
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -73,6 +75,15 @@ export const SettingsView: React.FC = () => {
   const [passwordSuccess, setPasswordSuccess] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
 
+  // Two-Step Verification (2FA) State (default OFF unless enabled by user/admin)
+  const [twoFactorEnabled, setTwoFactorEnabled] = useState<boolean>(() => user?.twoFactorEnabled === true);
+  const [twoFactorMethod, setTwoFactorMethod] = useState<'email' | 'phone'>(() =>
+    user?.twoFactorMethod === 'phone' ? 'phone' : 'email'
+  );
+  const [twoFactorPhone, setTwoFactorPhone] = useState<string>(() => user?.phone || '');
+  const [isSavingTwoFactor, setIsSavingTwoFactor] = useState(false);
+  const [twoFactorFeedback, setTwoFactorFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
   const loadDeletionRequestStatus = async () => {
     if (!user || user.role === 'admin') return;
     setIsLoadingReq(true);
@@ -88,7 +99,44 @@ export const SettingsView: React.FC = () => {
     loadDeletionRequestStatus();
   }, [user?.id]);
 
+  useEffect(() => {
+    if (!user) return;
+    setTwoFactorEnabled(user.twoFactorEnabled === true);
+    setTwoFactorMethod(user.twoFactorMethod === 'phone' ? 'phone' : 'email');
+    setTwoFactorPhone(user.phone || '');
+  }, [user?.id, user?.twoFactorEnabled, user?.twoFactorMethod, user?.phone]);
+
   if (!user) return null;
+
+  const saveTwoFactorSettings = async (nextEnabled: boolean, nextMethod: 'email' | 'phone', phoneValue: string) => {
+    if (nextEnabled && nextMethod === 'phone' && phoneValue.replace(/\D/g, '').length < 10) {
+      setTwoFactorFeedback({
+        type: 'error',
+        message: 'Please enter a valid 10-digit mobile number and click Save Number.',
+      });
+      return;
+    }
+    setIsSavingTwoFactor(true);
+    setTwoFactorFeedback(null);
+    const res = await updateTwoFactorPreferences({
+      enabled: nextEnabled,
+      method: nextMethod,
+      phone: nextMethod === 'phone' ? phoneValue.trim() : undefined,
+    });
+    setIsSavingTwoFactor(false);
+    if (res.success) {
+      playAudioEffect('notification');
+      const successMsg =
+        res.message ||
+        (nextEnabled
+          ? `Two-Step Verification enabled via ${nextMethod === 'phone' ? 'Phone Number' : 'Email'}.`
+          : 'Two-Step Verification turned off.');
+      setTwoFactorFeedback({ type: 'success', message: successMsg });
+      showToast('Two-Step Verification Updated', successMsg, 'success');
+    } else {
+      setTwoFactorFeedback({ type: 'error', message: res.message || 'Could not update Two-Step Verification settings.' });
+    }
+  };
 
   // Toggle Handlers with Instant Persistence and Audio Feedback
   const handleToggleDark = (nextDark: boolean) => {
@@ -490,6 +538,170 @@ export const SettingsView: React.FC = () => {
                   />
                 </button>
               </div>
+            </div>
+          </div>
+
+          {/* Unified Two-Step Verification (2FA) Card */}
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2 mb-1">
+                  <ShieldCheck className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  Two-Step Verification (2FA)
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Require a 6-digit security code at sign-in to keep your {user.role === 'admin' ? 'Admin' : user.role === 'faculty' ? 'Faculty' : 'Student'} account safe.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={twoFactorEnabled}
+                disabled={isSavingTwoFactor}
+                onClick={() => {
+                  const next = !twoFactorEnabled;
+                  setTwoFactorEnabled(next);
+                  void saveTwoFactorSettings(next, twoFactorMethod, twoFactorPhone);
+                }}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none disabled:opacity-60 ${
+                  twoFactorEnabled ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-700'
+                }`}
+                title={twoFactorEnabled ? 'Turn OFF Two-Step Verification' : 'Turn ON Two-Step Verification'}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-xs transition duration-200 ${
+                    twoFactorEnabled ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <div className="mt-4 pt-4 border-t border-slate-100 dark:border-slate-800/80 space-y-3">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-slate-700 dark:text-slate-300">
+                  Status:{' '}
+                  <span className={twoFactorEnabled ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-500 dark:text-slate-400'}>
+                    {twoFactorEnabled ? 'ON (Protected)' : 'OFF (Direct Login)'}
+                  </span>
+                </span>
+                {isSavingTwoFactor && (
+                  <span className="inline-flex items-center gap-1 text-blue-600 dark:text-blue-400 font-medium">
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    Saving...
+                  </span>
+                )}
+              </div>
+
+              {twoFactorEnabled && (
+                <>
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                    Choose Verification Method
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      disabled={isSavingTwoFactor}
+                      onClick={() => {
+                        setTwoFactorMethod('email');
+                        void saveTwoFactorSettings(true, 'email', twoFactorPhone);
+                      }}
+                      className={`text-left p-3 rounded-xl border transition-all cursor-pointer ${
+                        twoFactorMethod === 'email'
+                          ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/30 ring-1 ring-blue-500/30'
+                          : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 hover:border-slate-300 dark:hover:border-slate-700'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
+                          <Mail className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                          Email Verification
+                        </span>
+                        {twoFactorMethod === 'email' && (
+                          <CheckCircle2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        Send code to {user.email}
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={isSavingTwoFactor}
+                      onClick={() => {
+                        setTwoFactorMethod('phone');
+                        setTwoFactorFeedback(null);
+                        if (twoFactorPhone.replace(/\D/g, '').length >= 10) {
+                          void saveTwoFactorSettings(true, 'phone', twoFactorPhone);
+                        }
+                      }}
+                      className={`text-left p-3 rounded-xl border transition-all cursor-pointer ${
+                        twoFactorMethod === 'phone'
+                          ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/30 ring-1 ring-blue-500/30'
+                          : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 hover:border-slate-300 dark:hover:border-slate-700'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
+                          <Smartphone className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                          Phone Number Verification
+                        </span>
+                        {twoFactorMethod === 'phone' && (
+                          <CheckCircle2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        {twoFactorPhone ? `Mobile: ${twoFactorPhone}` : 'Add your mobile number below'}
+                      </p>
+                    </button>
+                  </div>
+
+                  {twoFactorMethod === 'phone' && (
+                    <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/80 space-y-2">
+                      <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                        Registered Mobile Number
+                      </label>
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <input
+                          type="tel"
+                          value={twoFactorPhone}
+                          onChange={(e) => setTwoFactorPhone(e.target.value)}
+                          placeholder="+91 9876543210"
+                          className="flex-1 px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-mono outline-none focus:border-blue-500"
+                        />
+                        <button
+                          type="button"
+                          disabled={isSavingTwoFactor}
+                          onClick={() => void saveTwoFactorSettings(true, 'phone', twoFactorPhone)}
+                          className="px-4 py-2 text-xs font-semibold rounded-xl bg-blue-600 hover:bg-blue-700 text-white disabled:opacity-60 cursor-pointer shrink-0"
+                        >
+                          Save Number
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Note: Sends OTP via SMS when an SMS gateway is configured on the server; otherwise automatically delivers your 6-digit backup OTP to your registered email ({user.email}).
+                      </p>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {twoFactorFeedback && (
+                <div
+                  className={`p-2.5 rounded-xl text-xs flex items-center gap-2 ${
+                    twoFactorFeedback.type === 'success'
+                      ? 'bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300'
+                      : 'bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-800/60 text-rose-700 dark:text-rose-300'
+                  }`}
+                >
+                  {twoFactorFeedback.type === 'success' ? (
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  ) : (
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>{twoFactorFeedback.message}</span>
+                </div>
+              )}
             </div>
           </div>
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion } from 'motion/react';
 import { useAuth } from '../../context/AuthContext';
 import { storage } from '../../services/storage';
@@ -21,6 +21,9 @@ import {
   X,
   Shield,
   Calendar,
+  Smartphone,
+  ArrowLeft,
+  RotateCcw,
 } from 'lucide-react';
 
 export interface AuthFormProps {
@@ -51,7 +54,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
   onClose,
   showCloseButton = false,
 }) => {
-  const { login, register } = useAuth();
+  const { login, register, completeTwoFactorLogin, resendTwoFactorCode } = useAuth();
   const [mode, setMode] = useState<'login' | 'register'>(defaultMode);
 
   // Login state
@@ -62,6 +65,20 @@ export const AuthForm: React.FC<AuthFormProps> = ({
   const [rememberMe, setRememberMe] = useState(true);
   const [loginHumanProof, setLoginHumanProof] = useState<HumanProofValue | null>(null);
   const [loginHumanResetKey, setLoginHumanResetKey] = useState(0);
+
+  // Two-Step Verification (2FA) challenge state
+  const [twoFactorState, setTwoFactorState] = useState<{
+    challengeId: string;
+    method: 'email' | 'phone';
+    maskedTarget: string;
+    deliveryNote?: string;
+    smsFallbackUsed?: boolean;
+    remainingResends: number;
+  } | null>(null);
+  const [twoFactorCode, setTwoFactorCode] = useState('');
+  const [twoFactorStatus, setTwoFactorStatus] = useState<'idle' | 'checking' | 'valid' | 'invalid'>('idle');
+  const [twoFactorCooldown, setTwoFactorCooldown] = useState(0);
+  const lastCheckedTwoFactorRef = useRef('');
 
   // Register state
   const [registerRoleTab, setRegisterRoleTab] = useState<'student' | 'faculty_admin'>('student');
@@ -90,6 +107,87 @@ export const AuthForm: React.FC<AuthFormProps> = ({
 
   const departments = storage.getDepartments();
 
+  useEffect(() => {
+    if (twoFactorCooldown <= 0) return;
+    const timer = setInterval(() => {
+      setTwoFactorCooldown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [twoFactorCooldown]);
+
+  const verifyTwoFactorCode = async (rawCode: string) => {
+    if (!twoFactorState || loading) return;
+    const clean = rawCode.replace(/\D/g, '').slice(0, 6);
+    if (clean.length !== 6) {
+      setError('Please enter the 6-digit verification code.');
+      return;
+    }
+
+    setTwoFactorStatus('checking');
+    setLoading(true);
+    setError(null);
+    const res = await completeTwoFactorLogin(twoFactorState.challengeId, clean);
+    setLoading(false);
+
+    if (res.success) {
+      setTwoFactorStatus('valid');
+      setTwoFactorState(null);
+      setTwoFactorCode('');
+      lastCheckedTwoFactorRef.current = '';
+      if (onSuccess) onSuccess();
+      if (onClose) onClose();
+    } else {
+      setTwoFactorStatus('invalid');
+      setError(res.message || 'Invalid verification code. Please check and try again.');
+    }
+  };
+
+  const handleTwoFactorCodeChange = (rawVal: string) => {
+    const digits = rawVal.replace(/\D/g, '').slice(0, 6);
+    setTwoFactorCode(digits);
+    setError(null);
+    if (digits.length < 6) {
+      setTwoFactorStatus('idle');
+      lastCheckedTwoFactorRef.current = '';
+      return;
+    }
+    if (digits.length === 6 && lastCheckedTwoFactorRef.current !== digits) {
+      lastCheckedTwoFactorRef.current = digits;
+      void verifyTwoFactorCode(digits);
+    }
+  };
+
+  const handleResendTwoFactor = async (overrideMethod?: 'email' | 'phone') => {
+    if (!twoFactorState || twoFactorCooldown > 0 || loading) return;
+    setLoading(true);
+    setError(null);
+    const res = await resendTwoFactorCode(twoFactorState.challengeId, overrideMethod);
+    setLoading(false);
+
+    if (res.success) {
+      setTwoFactorState((prev) =>
+        prev
+          ? {
+              ...prev,
+              method: res.twoFactorMethod === 'phone' ? 'phone' : res.twoFactorMethod === 'email' ? 'email' : prev.method,
+              maskedTarget: res.maskedTarget ?? prev.maskedTarget,
+              deliveryNote: res.deliveryNote,
+              remainingResends: typeof res.remainingResends === 'number' ? res.remainingResends : prev.remainingResends,
+            }
+          : null
+      );
+      setTwoFactorCode('');
+      setTwoFactorStatus('idle');
+      lastCheckedTwoFactorRef.current = '';
+      setTwoFactorCooldown(typeof res.cooldownSeconds === 'number' ? res.cooldownSeconds : 60);
+    } else {
+      if (typeof res.retryAfterSeconds === 'number' && res.retryAfterSeconds > 0) {
+        setTwoFactorCooldown(res.retryAfterSeconds);
+      }
+      setError(res.message || 'Could not resend verification code.');
+    }
+  };
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -110,7 +208,22 @@ export const AuthForm: React.FC<AuthFormProps> = ({
     const res = await login(loginIdentifier.trim(), loginDob.trim(), rememberMe, loginHumanProof);
     setLoading(false);
 
-    if (res.success) {
+    if (res.requiresTwoFactor && res.challengeId) {
+      setLoginHumanProof(null);
+      setLoginHumanResetKey((k) => k + 1);
+      setTwoFactorState({
+        challengeId: res.challengeId,
+        method: res.twoFactorMethod === 'phone' ? 'phone' : 'email',
+        maskedTarget: res.maskedTarget || '',
+        deliveryNote: res.deliveryNote,
+        smsFallbackUsed: res.smsFallbackUsed,
+        remainingResends: typeof res.remainingResends === 'number' ? res.remainingResends : 2,
+      });
+      setTwoFactorCode('');
+      setTwoFactorStatus('idle');
+      lastCheckedTwoFactorRef.current = '';
+      setTwoFactorCooldown(typeof res.cooldownSeconds === 'number' ? res.cooldownSeconds : 60);
+    } else if (res.success) {
       setLoginHumanProof(null);
       setLoginHumanResetKey((k) => k + 1);
       if (onSuccess) onSuccess();
@@ -215,11 +328,21 @@ export const AuthForm: React.FC<AuthFormProps> = ({
         </div>
 
         <h2 className="text-xl sm:text-2xl font-extrabold text-neutral-900 dark:text-white tracking-tight">
-          {registeredInfo ? 'Welcome to Scholaris' : mode === 'login' ? 'Institutional Login' : 'Account Registration'}
+          {registeredInfo
+            ? 'Welcome to Scholaris'
+            : twoFactorState
+            ? 'Two-Step Verification'
+            : mode === 'login'
+            ? 'Institutional Login'
+            : 'Account Registration'}
         </h2>
         <p className="text-[11px] sm:text-xs text-neutral-500 dark:text-neutral-400 mt-1">
           {registeredInfo
             ? 'Your credentials are successfully registered'
+            : twoFactorState
+            ? twoFactorState.method === 'phone'
+              ? 'Enter the 6-digit security code for your Phone Two-Step Verification'
+              : 'Enter the 6-digit security code sent to your email'
             : mode === 'login'
             ? 'Sign in using your ID and Birth Date'
             : 'Fill in your details in the compact form below'}
@@ -227,7 +350,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
       </div>
 
       {/* Mode Switcher */}
-      {!registeredInfo && (
+      {!registeredInfo && !twoFactorState && (
         <div className="p-1 rounded-xl bg-neutral-100 dark:bg-neutral-800/90 flex items-center mb-3">
           <button
             type="button"
@@ -268,7 +391,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
           className="mb-3 p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2"
         >
           <AlertCircle className="w-4 h-4 shrink-0" />
-          <span className="truncate">{error}</span>
+          <span className="leading-snug">{error}</span>
         </motion.div>
       )}
 
@@ -314,6 +437,153 @@ export const AuthForm: React.FC<AuthFormProps> = ({
             Proceed to Workspace
           </ShinyButton>
         </motion.div>
+      ) : twoFactorState ? (
+        /* Two-Step Verification Form */
+        <motion.form
+          key="two-factor-form"
+          initial={{ opacity: 0, x: 8 }}
+          animate={{ opacity: 1, x: 0 }}
+          exit={{ opacity: 0, x: -8 }}
+          transition={{ duration: 0.15 }}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void verifyTwoFactorCode(twoFactorCode);
+          }}
+          className="space-y-3"
+        >
+          <div className="p-3 rounded-xl bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-800/60 space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-blue-700 dark:text-blue-300 uppercase tracking-wider">
+                {twoFactorState.method === 'phone' ? (
+                  <>
+                    <Smartphone className="w-3.5 h-3.5" />
+                    Phone Number 2FA
+                  </>
+                ) : (
+                  <>
+                    <Mail className="w-3.5 h-3.5" />
+                    Email 2FA
+                  </>
+                )}
+              </span>
+              {twoFactorState.maskedTarget && (
+                <span className="text-[11px] font-mono font-semibold text-neutral-700 dark:text-neutral-200">
+                  {twoFactorState.maskedTarget}
+                </span>
+              )}
+            </div>
+            {twoFactorState.deliveryNote && (
+              <p className="text-[11px] text-blue-700/90 dark:text-blue-300/90 leading-snug">
+                {twoFactorState.deliveryNote}
+              </p>
+            )}
+          </div>
+
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <label className="text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400">
+                6-Digit Security Code *
+              </label>
+              {twoFactorStatus === 'checking' && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-blue-600 dark:text-blue-400">
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                  Verifying...
+                </span>
+              )}
+              {twoFactorStatus === 'valid' && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                  <CheckCircle2 className="w-3 h-3" />
+                  Verified
+                </span>
+              )}
+              {twoFactorStatus === 'invalid' && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-rose-600 dark:text-rose-400">
+                  <AlertCircle className="w-3 h-3" />
+                  Invalid Code
+                </span>
+              )}
+            </div>
+            <div
+              className={`relative flex items-center rounded-xl border px-3 py-2.5 transition-colors ${
+                twoFactorStatus === 'invalid'
+                  ? 'bg-rose-50/70 dark:bg-rose-950/30 border-rose-400 dark:border-rose-700'
+                  : twoFactorStatus === 'valid'
+                  ? 'bg-emerald-50/70 dark:bg-emerald-950/30 border-emerald-400 dark:border-emerald-700'
+                  : 'bg-neutral-50/70 dark:bg-neutral-800/60 border-neutral-200 dark:border-neutral-700/80'
+              }`}
+            >
+              <Lock className="w-4 h-4 text-neutral-400 mr-2 shrink-0" />
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                value={twoFactorCode}
+                onChange={(e) => handleTwoFactorCodeChange(e.target.value)}
+                placeholder="000000"
+                className="bg-transparent text-base tracking-[0.4em] text-center font-mono font-bold text-neutral-900 dark:text-white w-full outline-none"
+                autoFocus
+                required
+              />
+            </div>
+            <p className="text-[10px] text-neutral-400 dark:text-neutral-500 mt-1 text-center">
+              Code auto-verifies as soon as you enter all 6 digits.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-0.5">
+            <button
+              type="button"
+              disabled={twoFactorCooldown > 0 || twoFactorState.remainingResends <= 0 || loading}
+              onClick={() => void handleResendTwoFactor()}
+              className="inline-flex items-center gap-1.5 font-semibold text-blue-600 dark:text-blue-400 hover:underline disabled:opacity-50 disabled:no-underline cursor-pointer disabled:cursor-not-allowed"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              {twoFactorState.remainingResends <= 0
+                ? 'Max resends reached'
+                : twoFactorCooldown > 0
+                ? `Resend in ${twoFactorCooldown}s (${twoFactorState.remainingResends} left)`
+                : `Resend Code (${twoFactorState.remainingResends} left)`}
+            </button>
+
+            {twoFactorState.method === 'phone' && twoFactorState.remainingResends > 0 && (
+              <button
+                type="button"
+                disabled={twoFactorCooldown > 0 || loading}
+                onClick={() => void handleResendTwoFactor('email')}
+                className="text-xs font-semibold text-neutral-700 dark:text-neutral-300 hover:underline disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed"
+              >
+                Send to Email instead
+              </button>
+            )}
+          </div>
+
+          <ShinyButton
+            id="premium-2fa-submit-btn"
+            type="submit"
+            variant="dark"
+            disabled={loading || twoFactorCode.replace(/\D/g, '').length !== 6}
+            className="w-full"
+            icon={loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Shield className="w-4 h-4" />}
+          >
+            {loading ? 'Verifying Code...' : 'Verify & Sign In'}
+          </ShinyButton>
+
+          <button
+            type="button"
+            onClick={() => {
+              setTwoFactorState(null);
+              setTwoFactorCode('');
+              setTwoFactorStatus('idle');
+              lastCheckedTwoFactorRef.current = '';
+              setError(null);
+            }}
+            className="w-full py-1.5 text-xs font-semibold text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            Back to Sign In
+          </button>
+        </motion.form>
       ) : mode === 'login' ? (
         /* Login Form */
         <motion.form

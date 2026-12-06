@@ -1143,3 +1143,77 @@ export function buildAccountDeletedEmail(params: {
 
   return { subject, html, text, category: "Account Erasure", tone: "rose" };
 }
+
+/* ============================================================================
+ * 14. TWO-STEP LOGIN VERIFICATION (2FA OTP) — Student / Faculty / Admin
+ * ============================================================================ */
+export function buildLoginTwoFactorEmail(params: {
+  userName: string;
+  userEmail: string;
+  userRole: EmailRole | string;
+  code: string;
+  methodLabel?: string;
+  expiresInMinutes?: number;
+  ipAddress?: string;
+  location?: string;
+}): RenderedEmail {
+  const roleLabel = formatRoleLabel(params.userRole);
+  const mins = params.expiresInMinutes || 10;
+  const subject = `${SUBJECT_BRAND}: Login verification code — ${params.code}`;
+
+  const bodyHtml = `
+    <p style="margin:0 0 12px 0;font-size:15px;line-height:1.6;">
+      Hello <strong>${escapeHtml(params.userName)}</strong>,
+    </p>
+    <p style="margin:0 0 18px 0;font-size:14px;line-height:1.6;color:#334155;">
+      A sign-in attempt to your <strong>${escapeHtml(roleLabel)}</strong> account (<strong>${escapeHtml(params.userEmail)}</strong>) requires Two-Step Verification${params.methodLabel ? ` (${escapeHtml(params.methodLabel)})` : ""}. Enter the 6-digit code below to continue:
+    </p>
+
+    <div style="background:linear-gradient(180deg,#f8fafc 0%,#eef2ff 100%);border:2px dashed #6366f1;border-radius:16px;padding:24px;text-align:center;margin:0 0 20px 0;">
+      <div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:1.3px;color:#475569;margin-bottom:8px;">
+        2-Step Login Verification Code
+      </div>
+      <div style="font-size:36px;font-weight:900;letter-spacing:9px;font-family:'SFMono-Regular',Consolas,monospace;color:#4338ca;">
+        ${escapeHtml(params.code)}
+      </div>
+      <div style="font-size:12px;color:#64748b;margin-top:10px;">
+        Valid for <strong>${mins} minutes</strong> &bull; Single-use only
+      </div>
+    </div>
+
+    ${
+      params.ipAddress
+        ? renderKeyValueCard(
+            [
+              { label: "Sign-In IP", value: params.ipAddress, mono: true, highlight: true },
+              { label: "Location", value: params.location || "Unknown Location" },
+            ],
+            "indigo"
+          )
+        : ""
+    }
+
+    ${renderCallout(
+      "If you did not attempt to sign in, someone may know your password. Do not share this code and change your password immediately.",
+      "rose"
+    )}
+  `;
+
+  const html = wrapModernEmailLayout({
+    title: "Two-Step Login Verification",
+    subtitle: `Security check for ${roleLabel} sign-in`,
+    categoryLabel: "2FA Security",
+    role: params.userRole,
+    tone: "indigo",
+    bodyHtml,
+  });
+
+  const text =
+    `Hello ${params.userName},\n\n` +
+    `Your Two-Step Verification login code for ${DEFAULT_SITE_NAME} (${roleLabel}) is: ${params.code}\n` +
+    `Valid for ${mins} minutes.\n` +
+    (params.ipAddress ? `IP: ${params.ipAddress} (${params.location || "Unknown"})\n` : "") +
+    `If this wasn't you, change your password immediately.`;
+
+  return { subject, html, text, category: "2FA Security", tone: "indigo" };
+}

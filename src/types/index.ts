@@ -30,6 +30,8 @@ export interface User {
   researchInterests?: string;
   phdMphilTitle?: string;
   institution?: string;
+  twoFactorEnabled?: boolean;
+  twoFactorMethod?: 'email' | 'phone';
 }
 
 export interface Department {

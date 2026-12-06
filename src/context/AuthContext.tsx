@@ -10,6 +10,10 @@ import {
   sendAccountCreatedEmail,
   completeAccountDeletionOnServer,
   verifyCredentialsWithServer,
+  verifyLoginTwoFactor,
+  resendLoginTwoFactor,
+  updateUserTwoFactorSettings,
+  warmupBackendConnection,
 } from '../services/dbSync';
 import { verifyPassword, getStoredCredentialHash, setStoredCredentialHash } from '../lib/security';
 import {
@@ -42,6 +46,19 @@ export interface ResetPasswordRequestResult {
   emailError?: string;
 }
 
+export interface LoginResult {
+  success: boolean;
+  requiresTwoFactor?: boolean;
+  challengeId?: string;
+  twoFactorMethod?: 'email' | 'phone';
+  maskedTarget?: string;
+  deliveryNote?: string;
+  smsFallbackUsed?: boolean;
+  cooldownSeconds?: number;
+  remainingResends?: number;
+  message?: string;
+}
+
 interface AuthContextType {
   user: User | null;
   isAuthenticated: boolean;
@@ -51,7 +68,26 @@ interface AuthContextType {
     password?: string,
     rememberMe?: boolean,
     humanProof?: HumanProofPayload
-  ) => Promise<{ success: boolean; message?: string }>;
+  ) => Promise<LoginResult>;
+  completeTwoFactorLogin: (challengeId: string, code: string) => Promise<LoginResult>;
+  resendTwoFactorCode: (
+    challengeId: string,
+    method?: 'email' | 'phone'
+  ) => Promise<{
+    success: boolean;
+    twoFactorMethod?: 'email' | 'phone';
+    maskedTarget?: string;
+    deliveryNote?: string;
+    cooldownSeconds?: number;
+    remainingResends?: number;
+    retryAfterSeconds?: number;
+    message?: string;
+  }>;
+  updateTwoFactorPreferences: (params: {
+    enabled: boolean;
+    method: 'email' | 'phone';
+    phone?: string;
+  }) => Promise<{ success: boolean; message?: string }>;
   loginWithGoogle: () => Promise<{ success: boolean; message?: string }>;
   register: (data: Partial<User> & { password?: string }) => Promise<{ success: boolean; message?: string }>;
   logout: () => void;
@@ -72,34 +108,38 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [user, setUser] = useState<User | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Initialize and verify cryptographic JWT-like session token with sessionStorage isolation
+  // Restore session immediately from local cache for instant page reload across PC/mobile/tablet,
+  // then pre-warm anti-bot challenges and sync database silently in the background.
   useEffect(() => {
-    async function restoreSession() {
+    let cancelled = false;
+
+    async function restoreSessionFast() {
+      // 1. Pre-warm Render & fetch signed anti-bot challenges first (zero SQL queries, fast)
+      warmupBackendConnection();
+
+      // 2. Instant local initialization & cryptographic session restore (no network wait)
       storage.init();
-      await storage.syncFromDatabase();
+      let activeUser: User | null = null;
       const sessionToken = retrieveSessionToken();
       if (sessionToken) {
         const verifyResult = await verifySessionToken(sessionToken);
         if (verifyResult.valid && verifyResult.payload) {
           const existing = storage.getUserById(verifyResult.payload.userId);
           if (existing && existing.status === 'active') {
-            setUser(existing);
+            activeUser = existing;
             storage.setCurrentUserId(existing.id);
-            setIsLoading(false);
-            return;
           }
         }
-        // Token invalid, expired, or revoked
-        removeSessionToken();
-        storage.setCurrentUserId('');
+        if (!activeUser) {
+          removeSessionToken();
+          storage.setCurrentUserId('');
+        }
       } else {
-        // Fallback check on existing session ID
         const storedUserId = storage.getCurrentUserId();
         if (storedUserId) {
           const existing = storage.getUserById(storedUserId);
           if (existing && existing.status === 'active') {
-            setUser(existing);
-            // Upgrade legacy session to signed token in secure session store
+            activeUser = existing;
             const token = await createSessionToken(existing);
             storeSessionToken(token);
           } else {
@@ -107,17 +147,77 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           }
         }
       }
-      setIsLoading(false);
+
+      if (!cancelled) {
+        if (activeUser) setUser(activeUser);
+        setIsLoading(false);
+      }
+
+      // 3. Background DB sync (slightly deferred so initial render & human-challenge complete first)
+      setTimeout(() => {
+        if (cancelled) return;
+        storage
+          .syncFromDatabase()
+          .then((synced) => {
+            if (!synced || cancelled) return;
+            const currentId = activeUser?.id || storage.getCurrentUserId();
+            if (currentId) {
+              const refreshed = storage.getUserById(currentId);
+              if (refreshed && refreshed.status === 'active') {
+                setUser({ ...refreshed });
+              }
+            }
+            if (typeof window !== 'undefined') {
+              window.dispatchEvent(new CustomEvent('oass:db-synced'));
+            }
+          })
+          .catch(() => {});
+      }, 150);
     }
-    restoreSession();
+
+    void restoreSessionFast();
+    return () => {
+      cancelled = true;
+    };
   }, []);
+
+  const finalizeAuthenticatedSession = async (foundUser: User): Promise<LoginResult> => {
+    if (foundUser.status === 'inactive') {
+      setIsLoading(false);
+      return { success: false, message: 'Your account has been deactivated by the system administrator.' };
+    }
+
+    const sessionToken = await createSessionToken(foundUser, 2);
+    storeSessionToken(sessionToken);
+
+    setUser(foundUser);
+    storage.setCurrentUserId(foundUser.id);
+
+    recordLoginAndNotify(foundUser).then((meta) => {
+      storage.addAuditLog({
+        userId: foundUser.id,
+        userName: foundUser.name,
+        userRole: foundUser.role,
+        action: 'USER_LOGIN',
+        entityType: 'Auth',
+        entityId: foundUser.id,
+        details: meta?.location
+          ? `Successful authentication via web portal from ${meta.location}`
+          : `Successful authentication via web portal (Cryptographic session issued)`,
+        ipAddress: meta?.ipAddress || '127.0.0.1',
+      });
+    });
+
+    setIsLoading(false);
+    return { success: true };
+  };
 
   const login = async (
     email: string,
     password?: string,
     _rememberMe?: boolean,
     humanProof?: HumanProofPayload
-  ) => {
+  ): Promise<LoginResult> => {
     setIsLoading(true);
     const identifier = email.trim();
     const cleanPass = (password || '').trim();
@@ -139,18 +239,46 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           message: serverAuth.error || 'Please complete the "I\'m not a robot" check first.',
         };
       }
-      if (!serverAuth.valid || !serverAuth.user) {
+      if (serverAuth.twoFactorDeliveryError) {
+        setIsLoading(false);
+        return {
+          success: false,
+          message: serverAuth.error || 'Could not send Two-Step Verification code.',
+        };
+      }
+      if (!serverAuth.valid) {
         setIsLoading(false);
         return {
           success: false,
           message: serverAuth.notFound
             ? 'Account not found. Please check your ID/Email or Sign Up first.'
-            : 'Invalid password. Please try again or use Forgot DOB / Password.',
+            : serverAuth.error || 'Invalid password. Please try again or use Forgot DOB / Password.',
         };
       }
+
+      // Two-Step Verification required: pause login and present Step 2 OTP screen
+      if (serverAuth.requiresTwoFactor && serverAuth.challengeId) {
+        setIsLoading(false);
+        return {
+          success: true,
+          requiresTwoFactor: true,
+          challengeId: serverAuth.challengeId,
+          twoFactorMethod: serverAuth.twoFactorMethod || 'email',
+          maskedTarget: serverAuth.maskedTarget,
+          deliveryNote: serverAuth.deliveryNote,
+          smsFallbackUsed: serverAuth.smsFallbackUsed,
+          cooldownSeconds: serverAuth.cooldownSeconds || 60,
+          remainingResends: serverAuth.remainingResends ?? 2,
+        };
+      }
+
+      if (!serverAuth.user) {
+        setIsLoading(false);
+        return { success: false, message: 'Unable to load user profile.' };
+      }
+
       foundUser = serverAuth.user as User;
       storage.saveUser(foundUser);
-      // Hydrate full workspace data in background without blocking sign-in speed
       void storage.syncFromDatabase();
     } else {
       // Offline / local fallback
@@ -181,35 +309,81 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
 
-    if (foundUser.status === 'inactive') {
+    return finalizeAuthenticatedSession(foundUser);
+  };
+
+  const completeTwoFactorLogin = async (challengeId: string, code: string): Promise<LoginResult> => {
+    setIsLoading(true);
+    const res = await verifyLoginTwoFactor({ challengeId, code: code.trim() });
+    if (!res.valid || !res.user) {
       setIsLoading(false);
-      return { success: false, message: 'Your account has been deactivated by the system administrator.' };
+      return {
+        success: false,
+        message: res.error || 'Invalid or expired 2-Step Verification code.',
+      };
     }
 
-    // Generate signed HMAC session token with 2-hour expiration in secure storage
-    const sessionToken = await createSessionToken(foundUser, 2);
-    storeSessionToken(sessionToken);
+    const foundUser = res.user as User;
+    storage.saveUser(foundUser);
+    void storage.syncFromDatabase();
+    return finalizeAuthenticatedSession(foundUser);
+  };
 
-    setUser(foundUser);
-    storage.setCurrentUserId(foundUser.id);
+  const resendTwoFactorCode = async (challengeId: string, method?: 'email' | 'phone') => {
+    const res = await resendLoginTwoFactor({ challengeId, method });
+    if (!res.success) {
+      return {
+        success: false,
+        retryAfterSeconds: res.retryAfterSeconds,
+        remainingResends: res.remainingResends,
+        message: res.error || 'Could not resend 2-Step Verification code.',
+      };
+    }
+    return {
+      success: true,
+      twoFactorMethod: res.twoFactorMethod,
+      maskedTarget: res.maskedTarget,
+      deliveryNote: res.deliveryNote,
+      cooldownSeconds: res.cooldownSeconds || 60,
+      remainingResends: res.remainingResends ?? 0,
+    };
+  };
 
-    // Track IP, location & login time in DB and dispatch HTML security alert email
-    recordLoginAndNotify(foundUser).then((meta) => {
-      storage.addAuditLog({
-        userId: foundUser.id,
-        userName: foundUser.name,
-        userRole: foundUser.role,
-        action: 'USER_LOGIN',
-        entityType: 'Auth',
-        entityId: foundUser.id,
-        details: meta?.location
-          ? `Successful authentication via web portal from ${meta.location}`
-          : `Successful authentication via web portal (Cryptographic session issued)`,
-        ipAddress: meta?.ipAddress || '127.0.0.1',
-      });
+  const updateTwoFactorPreferences = async (params: {
+    enabled: boolean;
+    method: 'email' | 'phone';
+    phone?: string;
+  }) => {
+    if (!user) return { success: false, message: 'No active session.' };
+    const res = await updateUserTwoFactorSettings(user.id, {
+      twoFactorEnabled: params.enabled,
+      twoFactorMethod: params.method,
+      phone: params.phone,
+    });
+    if (!res.success) {
+      return { success: false, message: res.error || 'Failed to update Two-Step Verification settings.' };
+    }
+
+    const updatedUser: User = {
+      ...user,
+      twoFactorEnabled: params.enabled,
+      twoFactorMethod: params.method,
+      ...(params.phone ? { phone: params.phone } : {}),
+    };
+    storage.saveUser(updatedUser);
+    setUser(updatedUser);
+
+    storage.addAuditLog({
+      userId: user.id,
+      userName: user.name,
+      userRole: user.role,
+      action: 'TWO_FACTOR_UPDATED',
+      entityType: 'Auth',
+      entityId: user.id,
+      details: `Two-Step Verification ${params.enabled ? `enabled (${params.method})` : 'disabled'} by user`,
+      ipAddress: '127.0.0.1',
     });
 
-    setIsLoading(false);
     return { success: true };
   };
 
@@ -219,7 +393,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const register = async (data: Partial<User> & { password?: string }) => {
     setIsLoading(true);
-    await new Promise((r) => setTimeout(r, 400));
 
     if (!data.email || !data.name) {
       setIsLoading(false);
@@ -265,6 +438,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       semester: role === 'student' ? (data.semester || 1) : undefined,
       program: data.program || (role === 'student' ? 'Undergraduate Degree' : role === 'admin' ? 'System Administration' : 'Department Faculty'),
       joinedDate: new Date().toISOString().split('T')[0],
+      twoFactorEnabled: false,
+      twoFactorMethod: 'email',
       password: hashedPassword,
     };
 
@@ -583,6 +758,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isAuthenticated: !!user,
         isLoading,
         login,
+        completeTwoFactorLogin,
+        resendTwoFactorCode,
+        updateTwoFactorPreferences,
         loginWithGoogle,
         register,
         logout,

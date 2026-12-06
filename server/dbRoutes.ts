@@ -24,6 +24,7 @@ import {
   buildLoginAlertEmail,
   buildLogoutAlertEmail,
   buildForgotPasswordEmail,
+  buildLoginTwoFactorEmail,
   buildAccountCreatedEmail,
   buildAccountDeletedEmail,
   buildDeletionRequestAdminEmail,
@@ -31,6 +32,8 @@ import {
   buildFacultyPermissionEmail,
   buildPasswordChangedEmail,
   buildSecurityAlertEmail,
+  isSmsConfigured,
+  sendSmsOtp,
 } from "./emailService";
 import { issueHumanChallenge, verifyHumanChallenge } from "./securityFirewall";
 
@@ -88,6 +91,37 @@ function verifyPasswordHash(plainPassword: string, storedHash: string): boolean 
 export function createDbRouter(): express.Router {
   const router = express.Router();
 
+  let twoFactorColsEnsured = false;
+  async function ensureTwoFactorColumns(): Promise<void> {
+    if (twoFactorColsEnsured) return;
+    if (!(await isMysqlAvailable())) return;
+    try {
+      const db = getDbPool();
+      const [colEnabled]: any = await db.query(
+        "SHOW COLUMNS FROM users LIKE 'two_factor_enabled'"
+      );
+      if (colEnabled.length === 0) {
+        await db.query(
+          "ALTER TABLE users ADD COLUMN two_factor_enabled TINYINT(1) NOT NULL DEFAULT 0"
+        );
+      }
+      const [colMethod]: any = await db.query(
+        "SHOW COLUMNS FROM users LIKE 'two_factor_method'"
+      );
+      if (colMethod.length === 0) {
+        await db.query(
+          "ALTER TABLE users ADD COLUMN two_factor_method VARCHAR(16) NOT NULL DEFAULT 'email'"
+        );
+      }
+      twoFactorColsEnsured = true;
+    } catch {
+      // Non-fatal: continue gracefully
+    }
+  }
+
+  // Pre-warm schema columns in background so first sign-in isn't delayed by SHOW COLUMNS
+  void ensureTwoFactorColumns();
+
   // Health check
   router.get("/health", async (_req, res) => {
     const status = await testDbConnection();
@@ -105,6 +139,7 @@ export function createDbRouter(): express.Router {
     }
 
     try {
+      await ensureTwoFactorColumns();
       const db = getDbPool();
 
       const [
@@ -227,6 +262,8 @@ export function createDbRouter(): express.Router {
         institution: u.institution || undefined,
         joinedDate: toIsoString(u.joined_date),
         createdAt: toIsoString(u.created_at),
+        twoFactorEnabled: Boolean(u.two_factor_enabled),
+        twoFactorMethod: u.two_factor_method === "phone" ? "phone" : "email",
       }));
 
       const courseMap = new Map<string, any>();
@@ -501,6 +538,7 @@ export function createDbRouter(): express.Router {
     }
 
     try {
+      await ensureTwoFactorColumns();
       const db = getDbPool();
       await db.query(
         `INSERT INTO departments (id, name, code, head_name, building, contact_email, status, description)
@@ -549,6 +587,7 @@ export function createDbRouter(): express.Router {
     }
 
     try {
+      await ensureTwoFactorColumns();
       const db = getDbPool();
       await db.query("UPDATE courses SET department_id = 'dept-1' WHERE department_id = ?", [deptId]);
       await db.query("DELETE FROM departments WHERE id = ?", [deptId]);
@@ -622,6 +661,7 @@ export function createDbRouter(): express.Router {
     }
 
     try {
+      await ensureTwoFactorColumns();
       const db = getDbPool();
       const passwordHash = u.passwordHash || defaultHash;
 
@@ -716,6 +756,7 @@ export function createDbRouter(): express.Router {
     }
 
     try {
+      await ensureTwoFactorColumns();
       const db = getDbPool();
       await db.query("UPDATE users SET password_hash = ? WHERE id = ?", [passwordHash, req.params.id]);
       return res.json({ success: true });
@@ -739,6 +780,7 @@ export function createDbRouter(): express.Router {
     }
 
     try {
+      await ensureTwoFactorColumns();
       const db = getDbPool();
       await db.query("DELETE FROM users WHERE id = ?", [req.params.id]);
       return res.json({ success: true });
@@ -933,6 +975,7 @@ export function createDbRouter(): express.Router {
     }
 
     try {
+      await ensureTwoFactorColumns();
       const db = getDbPool();
       await db.query("DELETE FROM courses WHERE id = ?", [req.params.id]);
       return res.json({ success: true });
@@ -1091,6 +1134,7 @@ export function createDbRouter(): express.Router {
     }
 
     try {
+      await ensureTwoFactorColumns();
       const db = getDbPool();
       await db.query("DELETE FROM assignments WHERE id = ?", [req.params.id]);
       return res.json({ success: true });
@@ -1222,6 +1266,7 @@ export function createDbRouter(): express.Router {
     }
 
     try {
+      await ensureTwoFactorColumns();
       const db = getDbPool();
       await db.query("DELETE FROM submissions WHERE id = ?", [req.params.id]);
       return res.json({ success: true });
@@ -1355,6 +1400,7 @@ export function createDbRouter(): express.Router {
     }
 
     try {
+      await ensureTwoFactorColumns();
       const db = getDbPool();
       await db.query(
         `INSERT INTO notifications (id, user_id, role_scope, title, message, type, is_read, action_tab, created_at)
@@ -1396,6 +1442,7 @@ export function createDbRouter(): express.Router {
     }
 
     try {
+      await ensureTwoFactorColumns();
       const db = getDbPool();
       await db.query("UPDATE notifications SET is_read = 1 WHERE id = ?", [req.params.id]);
       return res.json({ success: true });
@@ -1424,6 +1471,7 @@ export function createDbRouter(): express.Router {
     }
 
     try {
+      await ensureTwoFactorColumns();
       const db = getDbPool();
       await db.query("UPDATE notifications SET is_read = 1 WHERE user_id = ? OR role_scope = 'all'", [userId]);
       return res.json({ success: true });
@@ -1450,6 +1498,7 @@ export function createDbRouter(): express.Router {
     }
 
     try {
+      await ensureTwoFactorColumns();
       const db = getDbPool();
       await db.query("DELETE FROM notifications WHERE user_id = ? OR role_scope = 'all'", [userId]);
       return res.json({ success: true });
@@ -1490,6 +1539,7 @@ export function createDbRouter(): express.Router {
     }
 
     try {
+      await ensureTwoFactorColumns();
       const db = getDbPool();
       await db.query(
         `INSERT INTO audit_logs (id, user_id, user_name, user_role, action, entity_type, target_entity, entity_id, details, ip_address, status, timestamp)
@@ -1544,6 +1594,7 @@ export function createDbRouter(): express.Router {
     }
 
     try {
+      await ensureTwoFactorColumns();
       const db = getDbPool();
       await db.query(
         `INSERT INTO email_templates (id, template_key, name, subject, body_template)
@@ -2157,11 +2208,13 @@ export function createDbRouter(): express.Router {
     return found || null;
   }
 
-  // Anti-Bot "I am not a robot" signed challenge issuer
+  // Anti-Bot "I am not a robot" signed challenge issuer (supports batch ?count=1..5 for 0ms client cache)
   router.get("/auth/human-challenge", (req, res) => {
     const clientIp = extractClientIp(req);
-    const challenge = issueHumanChallenge(clientIp);
-    return res.json({ success: true, ...challenge });
+    const rawCount = Number(req.query.count || 1);
+    const count = Number.isFinite(rawCount) ? Math.min(5, Math.max(1, Math.floor(rawCount))) : 1;
+    const challenges = Array.from({ length: count }, () => issueHumanChallenge(clientIp));
+    return res.json({ success: true, ...challenges[0], challenges });
   });
 
   router.post("/auth/forgot-password-request", async (req, res) => {
@@ -3512,6 +3565,187 @@ export function createDbRouter(): express.Router {
     }
   });
 
+  // =========================================================================
+  // TWO-STEP VERIFICATION (2FA) SETTINGS & LOGIN OTP ENGINE
+  // =========================================================================
+
+  interface LoginTwoFactorRecord {
+    challengeId: string;
+    userId: string;
+    userSnapshot: any;
+    codeHash: string;
+    method: "email" | "phone";
+    deliveryEmail: string;
+    deliveryPhone: string;
+    expiresAt: number;
+    attempts: number;
+    used: boolean;
+    lastSentAt: number;
+    resendCount: number;
+  }
+
+  const loginTwoFactorStore = new Map<string, LoginTwoFactorRecord>();
+
+  function maskEmailAddress(email: string): string {
+    const clean = String(email || "").trim();
+    const at = clean.indexOf("@");
+    if (at <= 1) return clean;
+    const local = clean.slice(0, at);
+    const domain = clean.slice(at);
+    return `${local.slice(0, 2)}${"*".repeat(Math.max(2, local.length - 2))}${domain}`;
+  }
+
+  function maskPhoneNumber(phone: string): string {
+    const digits = String(phone || "").replace(/\D/g, "");
+    if (digits.length < 4) return phone;
+    return `••••••${digits.slice(-4)}`;
+  }
+
+  async function dispatchLoginTwoFactorOtp(
+    req: express.Request,
+    userObj: any,
+    method: "email" | "phone"
+  ): Promise<{
+    sent: boolean;
+    otpCode: string;
+    maskedTarget: string;
+    deliveryNote?: string;
+    smsFallbackUsed?: boolean;
+    error?: string;
+  }> {
+    const otpCode = String(crypto.randomInt(100000, 1000000));
+    const deliveryEmail = String(userObj.alternateEmail || userObj.email || "").trim();
+    const deliveryPhone = String(userObj.phone || "").trim();
+
+    if (method === "phone" && deliveryPhone && isSmsConfigured()) {
+      const smsRes = await sendSmsOtp(
+        deliveryPhone,
+        `Scholaris Portal: Your 2-Step Login Verification code is ${otpCode}. Valid for 10 minutes.`
+      );
+      if (smsRes.sent) {
+        return {
+          sent: true,
+          otpCode,
+          maskedTarget: maskPhoneNumber(deliveryPhone),
+        };
+      }
+    }
+
+    // Either method === 'email' OR phone SMS gateway is not configured -> send via Email
+    const smsFallbackUsed = method === "phone";
+    if (!deliveryEmail) {
+      return {
+        sent: false,
+        otpCode,
+        maskedTarget: maskPhoneNumber(deliveryPhone),
+        error: "No registered email or active SMS gateway found to deliver your 2-Step Verification code.",
+      };
+    }
+
+    const telemetry = await getRequestTelemetry(req);
+    const mail = buildLoginTwoFactorEmail({
+      userName: userObj.name || "Portal User",
+      userEmail: deliveryEmail,
+      userRole: userObj.role || "student",
+      code: otpCode,
+      methodLabel: smsFallbackUsed ? "Phone 2FA Backup via Email" : "Email 2FA",
+      expiresInMinutes: 10,
+      ipAddress: telemetry.ipAddress,
+      location: telemetry.location,
+    });
+    const mailRes = await sendHtmlEmail({
+      to: deliveryEmail,
+      subject: mail.subject,
+      text: mail.text,
+      html: mail.html,
+    });
+
+    if (!mailRes.sent) {
+      return {
+        sent: false,
+        otpCode,
+        maskedTarget: smsFallbackUsed
+          ? maskPhoneNumber(deliveryPhone)
+          : maskEmailAddress(deliveryEmail),
+        error: mailRes.error || "Failed to send 2-Step Verification code.",
+      };
+    }
+
+    return {
+      sent: true,
+      otpCode,
+      maskedTarget: smsFallbackUsed
+        ? `${maskPhoneNumber(deliveryPhone)} (backup: ${maskEmailAddress(deliveryEmail)})`
+        : maskEmailAddress(deliveryEmail),
+      smsFallbackUsed,
+      deliveryNote: smsFallbackUsed
+        ? `SMS gateway is not configured on the server; your 6-digit login code was sent to your backup email (${maskEmailAddress(deliveryEmail)}).`
+        : undefined,
+    };
+  }
+
+  router.patch("/users/:id/two-factor", async (req, res) => {
+    try {
+      const userId = req.params.id;
+      const { twoFactorEnabled, twoFactorMethod, phone } = req.body || {};
+      const enabled = Boolean(twoFactorEnabled);
+      const method: "email" | "phone" = twoFactorMethod === "phone" ? "phone" : "email";
+      const cleanPhone = phone !== undefined ? String(phone).trim() : undefined;
+
+      const store = getLocalStore();
+      const localUser = store.users.find((u) => u.id === userId);
+
+      if (enabled && method === "phone") {
+        const effectivePhone = cleanPhone || localUser?.phone || "";
+        const digits = effectivePhone.replace(/\D/g, "");
+        if (digits.length < 10) {
+          return res.status(400).json({
+            success: false,
+            error: "Please provide a valid 10-digit mobile number for Phone Two-Step Verification.",
+          });
+        }
+      }
+
+      if (localUser) {
+        localUser.twoFactorEnabled = enabled;
+        localUser.twoFactorMethod = method;
+        if (cleanPhone !== undefined && cleanPhone !== "") {
+          localUser.phone = cleanPhone;
+        }
+        saveLocalStore();
+      }
+
+      if (await isMysqlAvailable()) {
+        try {
+          await ensureTwoFactorColumns();
+          const db = getDbPool();
+          if (cleanPhone !== undefined && cleanPhone !== "") {
+            await db.query(
+              "UPDATE users SET two_factor_enabled = ?, two_factor_method = ?, phone = ? WHERE id = ?",
+              [enabled ? 1 : 0, method, cleanPhone, userId]
+            );
+          } else {
+            await db.query(
+              "UPDATE users SET two_factor_enabled = ?, two_factor_method = ? WHERE id = ?",
+              [enabled ? 1 : 0, method, userId]
+            );
+          }
+        } catch {
+          markMysqlUnavailable();
+        }
+      }
+
+      return res.json({
+        success: true,
+        twoFactorEnabled: enabled,
+        twoFactorMethod: method,
+        ...(cleanPhone !== undefined ? { phone: cleanPhone } : {}),
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || "Failed to update 2FA settings." });
+    }
+  });
+
   // Verify credentials directly against MySQL/TiDB or persistent local JSON store
   router.post("/auth/verify-credentials", async (req, res) => {
     try {
@@ -3551,7 +3785,6 @@ export function createDbRouter(): express.Router {
 
         const storedHash = String(u.passwordHash || u.password_hash || "");
         if (!storedHash) {
-          // If user exists in local seed without an explicit password update yet, accept and store hash
           u.passwordHash = crypto.createHash("sha256").update(String(password).trim()).digest("hex");
           saveLocalStore();
           return { notFound: false, valid: true, user: u };
@@ -3572,6 +3805,7 @@ export function createDbRouter(): express.Router {
         matchUser = resLocal.user;
       } else {
         try {
+          await ensureTwoFactorColumns();
           const db = getDbPool();
           const [rows]: any = await db.query(
             `SELECT u.*, d.name AS dept_name
@@ -3592,6 +3826,7 @@ export function createDbRouter(): express.Router {
               id: u.id,
               name: u.name,
               email: u.email,
+              alternateEmail: u.alternate_email || undefined,
               role: u.role,
               avatarUrl: u.avatar_url || "",
               coverUrl: u.cover_url || undefined,
@@ -3609,6 +3844,8 @@ export function createDbRouter(): express.Router {
               qualification: u.qualification || undefined,
               joinedDate: toIsoString(u.joined_date),
               createdAt: toIsoString(u.created_at),
+              twoFactorEnabled: Boolean(u.two_factor_enabled),
+              twoFactorMethod: u.two_factor_method === "phone" ? "phone" : "email",
             };
             isValid = verifyPasswordHash(String(password), String(u.password_hash || ""));
           }
@@ -3644,13 +3881,207 @@ export function createDbRouter(): express.Router {
         return res.json({ valid: false });
       }
 
+      if (matchUser.status === "inactive") {
+        return res.json({
+          valid: false,
+          error: "Your account has been deactivated by the system administrator.",
+        });
+      }
+
       const { passwordHash, password_hash, password: _p, ...safeUser } = matchUser;
+      const twoFactorEnabled = Boolean(safeUser.twoFactorEnabled);
+      const twoFactorMethod: "email" | "phone" =
+        safeUser.twoFactorMethod === "phone" ? "phone" : "email";
+      safeUser.twoFactorEnabled = twoFactorEnabled;
+      safeUser.twoFactorMethod = twoFactorMethod;
+
+      if (!twoFactorEnabled) {
+        return res.json({
+          valid: true,
+          requiresTwoFactor: false,
+          user: safeUser,
+        });
+      }
+
+      // Two-Step Verification is ENABLED: dispatch 6-digit OTP and withhold session user until verified
+      const dispatch = await dispatchLoginTwoFactorOtp(req, safeUser, twoFactorMethod);
+      if (!dispatch.sent) {
+        return res.status(502).json({
+          valid: false,
+          twoFactorDeliveryError: true,
+          error:
+            dispatch.error ||
+            "Could not send your Two-Step Verification code. Please check your email/SMS settings.",
+        });
+      }
+
+      // Prune expired 2FA challenges if store grows
+      if (loginTwoFactorStore.size > 1000) {
+        const now = Date.now();
+        for (const [k, v] of loginTwoFactorStore.entries()) {
+          if (v.used || now > v.expiresAt) loginTwoFactorStore.delete(k);
+        }
+      }
+
+      const challengeId = `2fa-${crypto.randomBytes(16).toString("hex")}`;
+      loginTwoFactorStore.set(challengeId, {
+        challengeId,
+        userId: safeUser.id,
+        userSnapshot: safeUser,
+        codeHash: hashResetCode(challengeId, dispatch.otpCode),
+        method: twoFactorMethod,
+        deliveryEmail: String(safeUser.alternateEmail || safeUser.email || "").trim(),
+        deliveryPhone: String(safeUser.phone || "").trim(),
+        expiresAt: Date.now() + 10 * 60 * 1000,
+        attempts: 0,
+        used: false,
+        lastSentAt: Date.now(),
+        resendCount: 0,
+      });
+
       return res.json({
         valid: true,
-        user: safeUser,
+        requiresTwoFactor: true,
+        challengeId,
+        twoFactorMethod,
+        maskedTarget: dispatch.maskedTarget,
+        deliveryNote: dispatch.deliveryNote,
+        smsFallbackUsed: dispatch.smsFallbackUsed,
+        cooldownSeconds: 60,
+        remainingResends: 2,
       });
     } catch (err: any) {
       return res.status(500).json({ valid: false, error: err?.message });
+    }
+  });
+
+  router.post("/auth/verify-login-2fa", (req, res) => {
+    const { challengeId, code } = req.body || {};
+    const id = String(challengeId || "").trim();
+    const cleanCode = String(code || "").trim();
+
+    if (!id || !/^\d{6}$/.test(cleanCode)) {
+      return res.status(400).json({
+        valid: false,
+        error: "Please enter the 6-digit verification code.",
+      });
+    }
+
+    const record = loginTwoFactorStore.get(id);
+    if (!record) {
+      return res.status(404).json({
+        valid: false,
+        error: "Two-Step Verification session expired or not found. Please sign in again.",
+      });
+    }
+
+    if (record.used) {
+      return res.status(400).json({
+        valid: false,
+        error: "This verification code has already been used. Please sign in again.",
+      });
+    }
+
+    if (Date.now() > record.expiresAt) {
+      loginTwoFactorStore.delete(id);
+      return res.status(400).json({
+        valid: false,
+        error: "Verification code expired (10 minutes limit). Please sign in again.",
+      });
+    }
+
+    if (record.attempts >= 3) {
+      record.used = true;
+      return res.status(429).json({
+        valid: false,
+        error: "Too many incorrect attempts. Please sign in again.",
+      });
+    }
+
+    if (record.codeHash !== hashResetCode(id, cleanCode)) {
+      record.attempts += 1;
+      const exhausted = record.attempts >= 3;
+      if (exhausted) record.used = true;
+      const remaining = Math.max(0, 3 - record.attempts);
+      return res.status(400).json({
+        valid: false,
+        error: exhausted
+          ? "Too many incorrect attempts. Please return to Sign In and try again."
+          : `Invalid 2-Step Verification code. (${remaining} attempt${remaining === 1 ? "" : "s"} remaining)`,
+      });
+    }
+
+    record.used = true;
+    loginTwoFactorStore.delete(id);
+
+    return res.json({
+      valid: true,
+      user: record.userSnapshot,
+    });
+  });
+
+  router.post("/auth/resend-login-2fa", async (req, res) => {
+    try {
+      const { challengeId, method } = req.body || {};
+      const id = String(challengeId || "").trim();
+      const record = loginTwoFactorStore.get(id);
+
+      if (!record || record.used || Date.now() > record.expiresAt) {
+        return res.status(404).json({
+          success: false,
+          error: "Verification session expired. Please return to Sign In.",
+        });
+      }
+
+      const now = Date.now();
+      const sinceLast = now - record.lastSentAt;
+      if (sinceLast < 60 * 1000) {
+        const waitSec = Math.max(1, Math.ceil((60 * 1000 - sinceLast) / 1000));
+        return res.status(429).json({
+          success: false,
+          retryAfterSeconds: waitSec,
+          remainingResends: Math.max(0, 2 - record.resendCount),
+          error: `Please wait ${waitSec} seconds before resending your 2FA code.`,
+        });
+      }
+
+      if (record.resendCount >= 2) {
+        return res.status(429).json({
+          success: false,
+          remainingResends: 0,
+          error: "Maximum 2FA code resend limit reached. Please sign in again.",
+        });
+      }
+
+      const targetMethod: "email" | "phone" =
+        method === "email" || method === "phone" ? method : record.method;
+
+      const dispatch = await dispatchLoginTwoFactorOtp(req, record.userSnapshot, targetMethod);
+      if (!dispatch.sent) {
+        return res.status(502).json({
+          success: false,
+          error: dispatch.error || "Failed to resend 2FA code.",
+        });
+      }
+
+      record.method = targetMethod;
+      record.codeHash = hashResetCode(id, dispatch.otpCode);
+      record.expiresAt = Date.now() + 10 * 60 * 1000;
+      record.attempts = 0;
+      record.lastSentAt = Date.now();
+      record.resendCount += 1;
+
+      return res.json({
+        success: true,
+        twoFactorMethod: targetMethod,
+        maskedTarget: dispatch.maskedTarget,
+        deliveryNote: dispatch.deliveryNote,
+        smsFallbackUsed: dispatch.smsFallbackUsed,
+        cooldownSeconds: 60,
+        remainingResends: Math.max(0, 2 - record.resendCount),
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message || "Failed to resend code." });
     }
   });
 

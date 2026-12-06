@@ -374,10 +374,85 @@ export async function lookupIpLocation(
   return { location: "Unknown Location" };
 }
 
+export function isSmsConfigured(): boolean {
+  return Boolean(
+    process.env.SMS_WEBHOOK_URL?.trim() ||
+      (process.env.TWILIO_ACCOUNT_SID?.trim() &&
+        process.env.TWILIO_AUTH_TOKEN?.trim() &&
+        process.env.TWILIO_FROM?.trim())
+  );
+}
+
+export async function sendSmsOtp(
+  phone: string,
+  message: string
+): Promise<{ sent: boolean; provider?: string; error?: string }> {
+  const cleanPhone = String(phone || "").trim();
+  if (!cleanPhone) {
+    return { sent: false, provider: "none", error: "Phone number is empty." };
+  }
+
+  // 1. Generic HTTP SMS Webhook
+  if (process.env.SMS_WEBHOOK_URL?.trim()) {
+    try {
+      const res = await fetchWithTimeout(process.env.SMS_WEBHOOK_URL.trim(), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          to: cleanPhone,
+          message,
+          secret: process.env.SMS_WEBHOOK_SECRET || "",
+        }),
+      });
+      if (res.ok) {
+        return { sent: true, provider: "sms_webhook" };
+      }
+      return { sent: false, provider: "sms_webhook", error: `SMS webhook HTTP ${res.status}` };
+    } catch (err: any) {
+      return { sent: false, provider: "sms_webhook", error: err?.message || "SMS webhook failed." };
+    }
+  }
+
+  // 2. Twilio REST API
+  if (
+    process.env.TWILIO_ACCOUNT_SID?.trim() &&
+    process.env.TWILIO_AUTH_TOKEN?.trim() &&
+    process.env.TWILIO_FROM?.trim()
+  ) {
+    try {
+      const sid = process.env.TWILIO_ACCOUNT_SID.trim();
+      const token = process.env.TWILIO_AUTH_TOKEN.trim();
+      const from = process.env.TWILIO_FROM.trim();
+      const params = new URLSearchParams({ To: cleanPhone, From: from, Body: message });
+      const res = await fetchWithTimeout(
+        `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/Messages.json`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Basic ${Buffer.from(`${sid}:${token}`).toString("base64")}`,
+            "Content-Type": "application/x-www-form-urlencoded",
+          },
+          body: params.toString(),
+        }
+      );
+      if (res.ok) {
+        return { sent: true, provider: "twilio" };
+      }
+      const errText = await res.text().catch(() => "");
+      return { sent: false, provider: "twilio", error: `Twilio HTTP ${res.status}: ${errText}` };
+    } catch (err: any) {
+      return { sent: false, provider: "twilio", error: err?.message || "Twilio SMS failed." };
+    }
+  }
+
+  return { sent: false, provider: "none", error: "SMS gateway is not configured." };
+}
+
 export {
   buildLoginAlertEmail,
   buildLogoutAlertEmail,
   buildForgotPasswordEmail,
+  buildLoginTwoFactorEmail,
   buildAccountCreatedEmail,
   buildAccountDeletedEmail,
   buildDeletionRequestAdminEmail,

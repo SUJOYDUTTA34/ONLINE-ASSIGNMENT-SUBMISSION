@@ -123,7 +123,9 @@ export const storage = {
         s.fileName !== 'SujoyDutta_DBMS_BCNF.sql' &&
         s.fileName !== 'SujoyDutta_Python_Data_Pipeline.pdf'
     );
-    setItem(KEYS.SUBMISSIONS, cleanSubs);
+    if (cleanSubs.length !== storedSubs.length) {
+      setItem(KEYS.SUBMISSIONS, cleanSubs);
+    }
 
     // Clean up legacy demo admins, demo students, and dummy profiles
     const removedLegacyIds = new Set([
@@ -192,13 +194,15 @@ export const storage = {
       setItem(KEYS.ASSIGNMENTS, cleanedAsgs);
     }
 
-    // Strip any legacy plaintext passwords from storage
-    const allUsers = getItem<User[]>(KEYS.USERS, INITIAL_USERS);
-    const strippedUsers = allUsers.map((u) => {
+    // Strip any legacy plaintext passwords from storage only when present
+    const strippedUsers = cleanUsers.map((u) => {
+      if (u.password === undefined) return u;
       const { password, ...rest } = u;
       return rest as User;
     });
-    setItem(KEYS.USERS, strippedUsers);
+    if (cleanUsers.some((u) => u.password !== undefined)) {
+      setItem(KEYS.USERS, strippedUsers);
+    }
   },
 
   /**

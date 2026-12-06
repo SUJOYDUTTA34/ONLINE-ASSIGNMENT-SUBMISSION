@@ -40,16 +40,37 @@ export function getApiUrl(path: string): string {
   return `${resolveApiBase()}${normalized}`;
 }
 
+async function fetchWithTimeout(
+  input: string,
+  init: RequestInit = {},
+  timeoutMs = 12000
+): Promise<Response> {
+  if (typeof AbortController === 'undefined') {
+    return fetch(input, init);
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * Fetches all database entities from the Express/MySQL backend.
  * Returns null if the backend or MySQL is unavailable so localStorage fallback continues smoothly.
  */
 export async function fetchBootstrapFromApi(): Promise<BootstrapPayload | null> {
   try {
-    const res = await fetch(getApiUrl('/api/db/bootstrap'), {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-    });
+    const res = await fetchWithTimeout(
+      getApiUrl('/api/db/bootstrap'),
+      {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+      },
+      12000
+    );
     if (!res.ok) return null;
     const json = await res.json();
     if (!json?.success || !json?.data) return null;
@@ -182,14 +203,134 @@ export interface HumanChallengePayload {
   expiresAt: number;
 }
 
-export async function fetchHumanChallenge(): Promise<HumanChallengePayload | null> {
+interface StoredHumanChallenge extends HumanChallengePayload {
+  receivedAt: number;
+}
+
+const humanChallengePool: StoredHumanChallenge[] = [];
+let inflightChallengePrefetch: Promise<boolean> | null = null;
+
+function pruneExpiredHumanChallenges(): void {
+  const minValidUntil = Date.now() + 25_000;
+  for (let i = humanChallengePool.length - 1; i >= 0; i--) {
+    if (humanChallengePool[i].expiresAt <= minValidUntil) {
+      humanChallengePool.splice(i, 1);
+    }
+  }
+}
+
+export async function prefetchHumanChallenges(count = 3): Promise<boolean> {
+  pruneExpiredHumanChallenges();
+  if (humanChallengePool.length >= 2) return true;
+  if (inflightChallengePrefetch) return inflightChallengePrefetch;
+
+  inflightChallengePrefetch = (async () => {
+    try {
+      const res = await fetchWithTimeout(
+        getApiUrl(`/api/db/auth/human-challenge?count=${Math.min(5, Math.max(1, count))}`),
+        {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+        },
+        6000
+      );
+      if (!res.ok) return false;
+      const json = await safeJsonResponse<any>(res);
+      if (!json?.success) return false;
+
+      const list: any[] = Array.isArray(json.challenges) && json.challenges.length > 0
+        ? json.challenges
+        : json.challengeToken
+        ? [json]
+        : [];
+
+      const now = Date.now();
+      for (const item of list) {
+        if (item?.challengeToken && item?.prompt && item?.expiresAt) {
+          humanChallengePool.push({
+            success: true,
+            challengeToken: item.challengeToken,
+            prompt: item.prompt,
+            expiresAt: item.expiresAt,
+            receivedAt: now,
+          });
+        }
+      }
+      return humanChallengePool.length > 0;
+    } catch {
+      return false;
+    } finally {
+      inflightChallengePrefetch = null;
+    }
+  })();
+
+  return inflightChallengePrefetch;
+}
+
+/**
+ * Consumes a pre-fetched signed challenge immediately (0ms) so mobile UI never lags.
+ */
+export function consumePreloadedHumanChallenge(): HumanChallengePayload | null {
+  pruneExpiredHumanChallenges();
+  const next = humanChallengePool.shift() || null;
+  if (humanChallengePool.length <= 1) {
+    void prefetchHumanChallenges(3);
+  }
+  return next;
+}
+
+export function warmupBackendConnection(): void {
+  if (typeof fetch === 'undefined') return;
+  void prefetchHumanChallenges(3);
+}
+
+export async function fetchHumanChallenge(forceFresh = false): Promise<HumanChallengePayload | null> {
+  if (!forceFresh) {
+    const cached = consumePreloadedHumanChallenge();
+    if (cached) return cached;
+  }
+
   try {
-    const res = await fetch(getApiUrl('/api/db/auth/human-challenge'), {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-    });
+    const res = await fetchWithTimeout(
+      getApiUrl('/api/db/auth/human-challenge?count=3'),
+      {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+      },
+      6000
+    );
     if (!res.ok) return null;
-    return await safeJsonResponse<HumanChallengePayload>(res);
+    const json = await safeJsonResponse<any>(res);
+    if (!json?.success) return null;
+
+    const list: any[] = Array.isArray(json.challenges) && json.challenges.length > 0
+      ? json.challenges
+      : json.challengeToken
+      ? [json]
+      : [];
+
+    if (list.length === 0) return null;
+    const now = Date.now();
+    for (let i = 1; i < list.length; i++) {
+      const item = list[i];
+      if (item?.challengeToken && item?.prompt && item?.expiresAt) {
+        humanChallengePool.push({
+          success: true,
+          challengeToken: item.challengeToken,
+          prompt: item.prompt,
+          expiresAt: item.expiresAt,
+          receivedAt: now,
+        });
+      }
+    }
+
+    const first = list[0];
+    return {
+      success: true,
+      challengeToken: first.challengeToken,
+      prompt: first.prompt,
+      expiresAt: first.expiresAt,
+    };
   } catch {
     return null;
   }
@@ -560,19 +701,32 @@ export async function verifyCredentialsWithServer(
   valid: boolean;
   notFound?: boolean;
   botBlocked?: boolean;
+  twoFactorDeliveryError?: boolean;
+  requiresTwoFactor?: boolean;
+  challengeId?: string;
+  twoFactorMethod?: 'email' | 'phone';
+  maskedTarget?: string;
+  deliveryNote?: string;
+  smsFallbackUsed?: boolean;
+  cooldownSeconds?: number;
+  remainingResends?: number;
   error?: string;
   user?: any;
 } | null> {
   try {
-    const res = await fetch(getApiUrl('/api/db/auth/verify-credentials'), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        identifier,
-        password,
-        ...(humanProof || {}),
-      }),
-    });
+    const res = await fetchWithTimeout(
+      getApiUrl('/api/db/auth/verify-credentials'),
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          identifier,
+          password,
+          ...(humanProof || {}),
+        }),
+      },
+      15000
+    );
     const json = await safeJsonResponse(res);
     if (res.status === 403 || res.status === 429) {
       return {
@@ -581,10 +735,100 @@ export async function verifyCredentialsWithServer(
         error: json?.error || 'Request blocked by security firewall.',
       };
     }
+    if (res.status === 502) {
+      return {
+        valid: false,
+        twoFactorDeliveryError: true,
+        error: json?.error || 'Failed to deliver Two-Step Verification code.',
+      };
+    }
     if (!res.ok) return null;
     return json;
   } catch {
     return null;
+  }
+}
+
+export async function verifyLoginTwoFactor(params: {
+  challengeId: string;
+  code: string;
+}): Promise<{ valid: boolean; user?: any; error?: string }> {
+  try {
+    const res = await fetch(getApiUrl('/api/db/auth/verify-login-2fa'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    const json = await safeJsonResponse(res);
+    if (!json) {
+      return { valid: false, error: `Unexpected server response (HTTP ${res.status}).` };
+    }
+    return json;
+  } catch (err: any) {
+    return { valid: false, error: err?.message || 'Network error verifying 2FA code.' };
+  }
+}
+
+export async function resendLoginTwoFactor(params: {
+  challengeId: string;
+  method?: 'email' | 'phone';
+}): Promise<{
+  success: boolean;
+  twoFactorMethod?: 'email' | 'phone';
+  maskedTarget?: string;
+  deliveryNote?: string;
+  smsFallbackUsed?: boolean;
+  cooldownSeconds?: number;
+  remainingResends?: number;
+  retryAfterSeconds?: number;
+  error?: string;
+}> {
+  try {
+    const res = await fetch(getApiUrl('/api/db/auth/resend-login-2fa'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+    const json = await safeJsonResponse(res);
+    if (!json) {
+      return { success: false, error: `Unexpected server response (HTTP ${res.status}).` };
+    }
+    return json;
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Network error resending 2FA code.' };
+  }
+}
+
+export async function updateUserTwoFactorSettings(
+  userId: string,
+  params: {
+    twoFactorEnabled: boolean;
+    twoFactorMethod: 'email' | 'phone';
+    phone?: string;
+  }
+): Promise<{
+  success: boolean;
+  twoFactorEnabled?: boolean;
+  twoFactorMethod?: 'email' | 'phone';
+  phone?: string;
+  error?: string;
+}> {
+  try {
+    const res = await fetch(
+      getApiUrl(`/api/db/users/${encodeURIComponent(userId)}/two-factor`),
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(params),
+      }
+    );
+    const json = await safeJsonResponse(res);
+    if (!json) {
+      return { success: false, error: `Unexpected server response (HTTP ${res.status}).` };
+    }
+    return json;
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Network error updating 2FA settings.' };
   }
 }
 
