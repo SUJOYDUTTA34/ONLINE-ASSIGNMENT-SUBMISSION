@@ -35,7 +35,13 @@ import {
   sanitizeTextInput,
   sanitizeFileName,
 } from '../lib/security';
-import { fetchBootstrapFromApi, getApiUrl, syncToApi } from './dbSync';
+import {
+  fetchBootstrapFromApi,
+  getApiUrl,
+  syncToApi,
+  sendAccountCreatedEmail,
+  sendAccountDeletedEmail,
+} from './dbSync';
 
 const KEYS = {
   USERS: 'oass_users_v1',
@@ -393,6 +399,15 @@ export const storage = {
     users.unshift(newUser);
     setItem(KEYS.USERS, users);
     syncToApi('/users', 'POST', { ...newUser, passwordHash: userData.password });
+    if (newUser.email) {
+      sendAccountCreatedEmail({
+        email: newUser.email,
+        name: newUser.name,
+        role: newUser.role,
+        identifier: newUser.studentIdNumber || newUser.employeeIdNumber,
+        departmentName: newUser.departmentName,
+      });
+    }
 
     if (creator) {
       this.addAuditLog({
@@ -530,6 +545,14 @@ export const storage = {
     syncToApi(`/users/${id}`, 'DELETE');
 
     if (targetUser) {
+      if (targetUser.email) {
+        sendAccountDeletedEmail({
+          email: targetUser.email,
+          name: targetUser.name,
+          role: targetUser.role,
+          deletedBy: resolvedDeleter?.name || 'Administrator',
+        });
+      }
       const deletedArchive = getItem<any[]>('oass_deleted_users_v1', []);
       deletedArchive.unshift({
         user: targetUser,
@@ -604,6 +627,7 @@ export const storage = {
     // 5. Remove user record from user directory
     const users = getItem<User[]>(KEYS.USERS, INITIAL_USERS).filter((u) => u.id !== userId);
     setItem(KEYS.USERS, users);
+    syncToApi(`/users/${userId}`, 'DELETE');
 
     // 6. Log compliance audit event with zero PII
     this.addAuditLog({

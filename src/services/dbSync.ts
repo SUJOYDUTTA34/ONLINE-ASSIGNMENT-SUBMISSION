@@ -148,3 +148,33 @@ export async function sendForgotPasswordEmail(params: {
     return { success: false, error: err?.message || 'Network error sending email' };
   }
 }
+
+export function sendAccountCreatedEmail(params: {
+  email: string;
+  name: string;
+  role: string;
+  identifier?: string;
+  departmentName?: string;
+}): void {
+  if (typeof fetch === 'undefined' || !params.email) return;
+  fetch(getApiUrl('/api/db/auth/account-created-email'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  }).catch(() => {});
+}
+
+export function sendAccountDeletedEmail(params: {
+  email: string;
+  name: string;
+  role: string;
+  deletedBy?: string;
+}): void {
+  if (typeof fetch === 'undefined' || !params.email) return;
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
+  fetch(getApiUrl('/api/db/auth/account-deleted-email'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...params, timezone }),
+  }).catch(() => {});
+}

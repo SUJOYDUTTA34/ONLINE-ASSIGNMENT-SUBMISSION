@@ -5,8 +5,12 @@ import {
   extractClientIp,
   lookupIpLocation,
   sendHtmlEmail,
+  isEmailConfigured,
+  getEmailProviderName,
   buildLoginAlertEmail,
   buildForgotPasswordEmail,
+  buildAccountCreatedEmail,
+  buildAccountDeletedEmail,
 } from "./emailService";
 
 function formatFileSize(bytes: number): string {
@@ -1228,11 +1232,101 @@ export function createDbRouter(): express.Router {
       return res.json({
         success: true,
         emailSent: mailResult.sent,
+        provider: mailResult.provider,
         error: mailResult.error,
       });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err?.message });
     }
+  });
+
+  router.post("/auth/account-created-email", async (req, res) => {
+    try {
+      const { email, name, role, identifier, departmentName } = req.body || {};
+      if (!email) {
+        return res.status(400).json({ success: false, error: "email is required." });
+      }
+
+      const emailPayload = buildAccountCreatedEmail({
+        userName: name || "Portal User",
+        userEmail: email,
+        userRole: role || "student",
+        identifier,
+        departmentName,
+      });
+
+      const mailResult = await sendHtmlEmail({
+        to: email,
+        subject: emailPayload.subject,
+        text: emailPayload.text,
+        html: emailPayload.html,
+      });
+
+      return res.json({
+        success: true,
+        emailSent: mailResult.sent,
+        provider: mailResult.provider,
+        error: mailResult.error,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  router.post("/auth/account-deleted-email", async (req, res) => {
+    try {
+      const { email, name, role, deletedBy, timezone } = req.body || {};
+      if (!email) {
+        return res.status(400).json({ success: false, error: "email is required." });
+      }
+
+      let formattedTime = new Date().toISOString();
+      try {
+        formattedTime = new Date().toLocaleString("en-IN", {
+          timeZone: timezone || "Asia/Kolkata",
+          year: "numeric",
+          month: "short",
+          day: "2-digit",
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+          hour12: true,
+        });
+      } catch {
+        formattedTime = new Date().toUTCString();
+      }
+
+      const emailPayload = buildAccountDeletedEmail({
+        userName: name || "Portal User",
+        userEmail: email,
+        userRole: role || "student",
+        deletedBy,
+        deletedAtFormatted: formattedTime,
+      });
+
+      const mailResult = await sendHtmlEmail({
+        to: email,
+        subject: emailPayload.subject,
+        text: emailPayload.text,
+        html: emailPayload.html,
+      });
+
+      return res.json({
+        success: true,
+        emailSent: mailResult.sent,
+        provider: mailResult.provider,
+        error: mailResult.error,
+      });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  router.get("/email-status", (_req, res) => {
+    return res.json({
+      configured: isEmailConfigured(),
+      provider: getEmailProviderName(),
+    });
   });
 
   return router;

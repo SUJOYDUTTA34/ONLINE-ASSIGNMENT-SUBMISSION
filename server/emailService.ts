@@ -5,19 +5,42 @@ const SITE_NAME = process.env.SITE_NAME || "Scholaris — Online Assignment Port
 const SITE_URL =
   process.env.SITE_URL || "https://online-assignment-submission.sujoydutta830.workers.dev";
 
-export function isSmtpConfigured(): boolean {
-  return Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS);
+export function isEmailConfigured(): boolean {
+  return Boolean(
+    process.env.BREVO_API_KEY ||
+      process.env.EMAIL_WEBHOOK_URL ||
+      (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS)
+  );
+}
+
+export function getEmailProviderName(): string {
+  if (process.env.BREVO_API_KEY) return "brevo_http";
+  if (process.env.EMAIL_WEBHOOK_URL) return "webhook_http";
+  if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) return "smtp";
+  return "none";
+}
+
+function getSenderEmail(): string {
+  return (
+    process.env.EMAIL_FROM ||
+    process.env.SMTP_USER ||
+    "noreply@online-assignment-portal.local"
+  ).trim();
 }
 
 function createTransporter() {
   const port = Number(process.env.SMTP_PORT) || 587;
+  const pass = (process.env.SMTP_PASS || "").replace(/\s+/g, "");
   return nodemailer.createTransport({
     host: process.env.SMTP_HOST,
     port,
     secure: port === 465,
+    connectionTimeout: 8000,
+    greetingTimeout: 8000,
+    socketTimeout: 10000,
     auth: {
       user: process.env.SMTP_USER,
-      pass: process.env.SMTP_PASS,
+      pass,
     },
   });
 }
@@ -27,25 +50,89 @@ export async function sendHtmlEmail(options: {
   subject: string;
   text: string;
   html: string;
-}): Promise<{ sent: boolean; error?: string }> {
-  if (!isSmtpConfigured()) {
-    return { sent: false, error: "SMTP credentials not configured in environment." };
+}): Promise<{ sent: boolean; provider?: string; error?: string }> {
+  // 1. Brevo HTTP API (Port 443 — works on Render Free Tier without domain verification)
+  if (process.env.BREVO_API_KEY) {
+    try {
+      const senderEmail = getSenderEmail();
+      const res = await fetch("https://api.brevo.com/v3/smtp/email", {
+        method: "POST",
+        headers: {
+          accept: "application/json",
+          "api-key": process.env.BREVO_API_KEY.trim(),
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          sender: { name: SITE_NAME, email: senderEmail },
+          to: [{ email: options.to }],
+          subject: options.subject,
+          htmlContent: options.html,
+          textContent: options.text,
+        }),
+      });
+      if (res.ok) {
+        return { sent: true, provider: "brevo_http" };
+      }
+      const errBody = await res.text().catch(() => "");
+      console.error("[EmailService:Brevo] Error:", res.status, errBody);
+      return { sent: false, provider: "brevo_http", error: `Brevo HTTP ${res.status}: ${errBody}` };
+    } catch (err: any) {
+      console.error("[EmailService:Brevo] Network error:", err?.message || err);
+      return { sent: false, provider: "brevo_http", error: err?.message || "Brevo request failed." };
+    }
   }
 
-  try {
-    const transporter = createTransporter();
-    await transporter.sendMail({
-      from: process.env.SMTP_FROM || `"${SITE_NAME}" <${process.env.SMTP_USER}>`,
-      to: options.to,
-      subject: options.subject,
-      text: options.text,
-      html: options.html,
-    });
-    return { sent: true };
-  } catch (err: any) {
-    console.error("[EmailService] Send error:", err?.message || err);
-    return { sent: false, error: err?.message || "Failed to send email." };
+  // 2. Google Apps Script / Generic HTTP Email Webhook (Port 443 — works on Render Free Tier)
+  if (process.env.EMAIL_WEBHOOK_URL) {
+    try {
+      const res = await fetch(process.env.EMAIL_WEBHOOK_URL.trim(), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          to: options.to,
+          subject: options.subject,
+          text: options.text,
+          html: options.html,
+          fromName: SITE_NAME,
+          secret: process.env.EMAIL_WEBHOOK_SECRET || "",
+        }),
+      });
+      const json: any = await res.json().catch(() => ({}));
+      if (res.ok && json?.success !== false) {
+        return { sent: true, provider: "webhook_http" };
+      }
+      const msg = json?.error || `Webhook HTTP ${res.status}`;
+      console.error("[EmailService:Webhook] Error:", msg);
+      return { sent: false, provider: "webhook_http", error: msg };
+    } catch (err: any) {
+      console.error("[EmailService:Webhook] Network error:", err?.message || err);
+      return { sent: false, provider: "webhook_http", error: err?.message || "Webhook request failed." };
+    }
   }
+
+  // 3. Standard SMTP fallback (works locally or on paid Render plans)
+  if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
+    try {
+      const transporter = createTransporter();
+      await transporter.sendMail({
+        from: process.env.SMTP_FROM || `"${SITE_NAME}" <${process.env.SMTP_USER}>`,
+        to: options.to,
+        subject: options.subject,
+        text: options.text,
+        html: options.html,
+      });
+      return { sent: true, provider: "smtp" };
+    } catch (err: any) {
+      console.error("[EmailService:SMTP] Send error:", err?.message || err);
+      return { sent: false, provider: "smtp", error: err?.message || "Failed to send email via SMTP." };
+    }
+  }
+
+  return {
+    sent: false,
+    provider: "none",
+    error: "No email provider configured (set BREVO_API_KEY, EMAIL_WEBHOOK_URL, or SMTP_*).",
+  };
 }
 
 /**
@@ -317,6 +404,139 @@ export function buildForgotPasswordEmail(params: {
     `Your password reset verification code for ${SITE_NAME} (${roleLabel}) is: ${params.code}\n` +
     `This code is valid for ${mins} minutes and can only be used once.\n\n` +
     `If you did not request this, please ignore this email.`;
+
+  return { subject, html, text };
+}
+
+export function buildAccountCreatedEmail(params: {
+  userName: string;
+  userEmail: string;
+  userRole: string;
+  identifier?: string;
+  departmentName?: string;
+}) {
+  const roleLabel = formatRoleLabel(params.userRole);
+  const subject = `[${SITE_NAME}] Welcome! Your ${roleLabel} Account Has Been Created`;
+
+  const bodyHtml = `
+    <p style="margin:0 0 14px 0;font-size:15px;line-height:1.6;">
+      Hello <strong>${escapeHtml(params.userName)}</strong>,
+    </p>
+    <p style="margin:0 0 20px 0;font-size:14px;line-height:1.6;color:#334155;">
+      Welcome to <strong>${escapeHtml(SITE_NAME)}</strong>! Your institutional <strong>${escapeHtml(roleLabel)}</strong> account has been successfully created and activated.
+    </p>
+
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;margin-bottom:22px;">
+      <tr>
+        <td style="padding:14px 18px;border-bottom:1px solid #e2e8f0;">
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:#64748b;">Account Role</div>
+          <div style="font-size:14px;font-weight:600;color:#0f172a;margin-top:3px;">${escapeHtml(roleLabel)}</div>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:14px 18px;border-bottom:1px solid #e2e8f0;">
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:#64748b;">Registered Email</div>
+          <div style="font-size:14px;font-weight:600;color:#0f172a;margin-top:3px;">${escapeHtml(params.userEmail)}</div>
+        </td>
+      </tr>
+      ${
+        params.identifier
+          ? `<tr>
+        <td style="padding:14px 18px;border-bottom:1px solid #e2e8f0;">
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:#64748b;">Institutional ID</div>
+          <div style="font-size:14px;font-family:monospace;font-weight:700;color:#1d4ed8;margin-top:3px;">${escapeHtml(params.identifier)}</div>
+        </td>
+      </tr>`
+          : ""
+      }
+      <tr>
+        <td style="padding:14px 18px;">
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:#64748b;">Department</div>
+          <div style="font-size:14px;font-weight:600;color:#0f172a;margin-top:3px;">${escapeHtml(params.departmentName || "Computer Science Department")}</div>
+        </td>
+      </tr>
+    </table>
+
+    <div style="text-align:center;">
+      <a href="${escapeHtml(SITE_URL)}" style="display:inline-block;background-color:#059669;color:#ffffff;font-size:13px;font-weight:700;text-decoration:none;padding:12px 26px;border-radius:10px;">
+        Sign In to ${escapeHtml(SITE_NAME)}
+      </a>
+    </div>
+  `;
+
+  const html = wrapEmailLayout(
+    "Welcome to Your Portal",
+    `Account Created (${roleLabel})`,
+    bodyHtml
+  );
+
+  const text =
+    `Hello ${params.userName},\n\n` +
+    `Your ${roleLabel} account on ${SITE_NAME} has been created.\n` +
+    `Email: ${params.userEmail}\n` +
+    (params.identifier ? `ID: ${params.identifier}\n` : "") +
+    `Department: ${params.departmentName || "Computer Science Department"}\n\n` +
+    `Login here: ${SITE_URL}`;
+
+  return { subject, html, text };
+}
+
+export function buildAccountDeletedEmail(params: {
+  userName: string;
+  userEmail: string;
+  userRole: string;
+  deletedBy?: string;
+  deletedAtFormatted: string;
+}) {
+  const roleLabel = formatRoleLabel(params.userRole);
+  const subject = `[${SITE_NAME}] Account Deletion Notice — ${params.userEmail}`;
+
+  const bodyHtml = `
+    <p style="margin:0 0 14px 0;font-size:15px;line-height:1.6;">
+      Hello <strong>${escapeHtml(params.userName)}</strong>,
+    </p>
+    <p style="margin:0 0 20px 0;font-size:14px;line-height:1.6;color:#334155;">
+      This email confirms that your <strong>${escapeHtml(roleLabel)}</strong> account
+      (<strong>${escapeHtml(params.userEmail)}</strong>) has been deleted from <strong>${escapeHtml(SITE_NAME)}</strong>.
+    </p>
+
+    <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#fff1f2;border:1px solid #fecdd3;border-radius:12px;margin-bottom:22px;">
+      <tr>
+        <td style="padding:14px 18px;border-bottom:1px solid #fecdd3;">
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:#9f1239;">Deleted Account</div>
+          <div style="font-size:14px;font-weight:600;color:#881337;margin-top:3px;">${escapeHtml(params.userName)} (${escapeHtml(roleLabel)})</div>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:14px 18px;border-bottom:1px solid #fecdd3;">
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:#9f1239;">Action Timestamp</div>
+          <div style="font-size:14px;font-weight:600;color:#881337;margin-top:3px;">${escapeHtml(params.deletedAtFormatted)}</div>
+        </td>
+      </tr>
+      <tr>
+        <td style="padding:14px 18px;">
+          <div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.8px;color:#9f1239;">Processed By</div>
+          <div style="font-size:14px;font-weight:600;color:#881337;margin-top:3px;">${escapeHtml(params.deletedBy || "Account Owner / Administrator")}</div>
+        </td>
+      </tr>
+    </table>
+
+    <div style="background-color:#f8fafc;border-left:4px solid #64748b;padding:12px 16px;border-radius:8px;font-size:13px;color:#475569;line-height:1.5;">
+      If this deletion was unexpected or performed in error, please contact your institutional administrator at ${escapeHtml(SITE_NAME)}.
+    </div>
+  `;
+
+  const html = wrapEmailLayout(
+    "Account Deleted",
+    `Account De-provisioning Notice (${roleLabel})`,
+    bodyHtml
+  );
+
+  const text =
+    `Hello ${params.userName},\n\n` +
+    `Your ${roleLabel} account (${params.userEmail}) on ${SITE_NAME} was deleted on ${params.deletedAtFormatted}.\n` +
+    `Processed by: ${params.deletedBy || "Account Owner / Administrator"}.\n\n` +
+    `If this was unexpected, please contact your administrator.`;
 
   return { subject, html, text };
 }

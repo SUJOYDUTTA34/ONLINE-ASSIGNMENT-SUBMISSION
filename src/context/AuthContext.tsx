@@ -5,6 +5,8 @@ import {
   recordLoginAndNotify,
   recordLogoutSession,
   sendForgotPasswordEmail,
+  sendAccountCreatedEmail,
+  sendAccountDeletedEmail,
 } from '../services/dbSync';
 import {
   createSessionToken,
@@ -216,6 +218,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     setUser(newUser);
     storage.setCurrentUserId(newUser.id);
+    sendAccountCreatedEmail({
+      email: newUser.email,
+      name: newUser.name,
+      role: newUser.role,
+      identifier: newUser.studentIdNumber || newUser.employeeIdNumber,
+      departmentName: newUser.departmentName,
+    });
     recordLoginAndNotify(newUser);
 
     if (role === 'student') {
@@ -431,8 +440,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const deleteAccount = async (): Promise<{ success: boolean; message?: string }> => {
     if (!user) return { success: false, message: 'No active session.' };
     const userId = user.id;
+    const deletedSnapshot = {
+      email: user.email,
+      name: user.name,
+      role: user.role,
+      deletedBy: user.name,
+    };
     const result = storage.purgeUserPersonalData(userId);
     if (result.success) {
+      sendAccountDeletedEmail(deletedSnapshot);
       const currentToken = retrieveSessionToken();
       if (currentToken) {
         revokeSessionToken(currentToken);

@@ -16,6 +16,7 @@ import {
 } from "./server/fileSecurity";
 import { testDbConnection } from "./server/db";
 import { createDbRouter } from "./server/dbRoutes";
+import { sendHtmlEmail } from "./server/emailService";
 
 async function startServer() {
   const app = express();
@@ -58,35 +59,17 @@ async function startServer() {
   // API route for sending email
   app.post("/api/send-email", async (req, res) => {
     const { to, subject, text, html } = req.body;
-
-    if (!process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASS) {
-      return res.status(500).json({ error: "SMTP configuration missing on server" });
-    }
-
-    const smtpPort = Number(process.env.SMTP_PORT) || 587;
-    const transporter = nodemailer.createTransport({
-      host: process.env.SMTP_HOST,
-      port: smtpPort,
-      secure: smtpPort === 465,
-      auth: {
-        user: process.env.SMTP_USER,
-        pass: process.env.SMTP_PASS,
-      },
+    const result = await sendHtmlEmail({
+      to,
+      subject: subject || "Portal Notification",
+      text: text || "",
+      html: html || `<p>${text || ""}</p>`,
     });
 
-    try {
-      await transporter.sendMail({
-        from: process.env.SMTP_FROM || '"Online Assignment Portal" <no-reply@example.com>',
-        to,
-        subject,
-        text,
-        html,
-      });
-      res.json({ message: "Email sent successfully" });
-    } catch (error) {
-      console.error("Error sending email:", error);
-      res.status(500).json({ error: "Failed to send email" });
+    if (!result.sent) {
+      return res.status(500).json({ error: result.error || "Failed to send email" });
     }
+    res.json({ message: "Email sent successfully", provider: result.provider });
   });
 
   // Configure multer memory storage with 100MB max cap
