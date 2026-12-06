@@ -1,45 +1,31 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { motion } from 'motion/react';
 import { useAuth } from '../../context/AuthContext';
 import { storage } from '../../services/storage';
-import { Assignment } from '../../types';
 import {
-  ShieldAlert,
+  fetchAccountDeletionRequests,
+  fetchLoginSessions,
+  AccountDeletionRequestRecord,
+  LoginSessionRecord,
+} from '../../services/dbSync';
+import {
   Users,
   UserPlus,
-  ScrollText,
-  CheckCircle2,
-  PlusCircle,
-  Database,
-  RotateCcw,
-  Sparkles,
-  Cloud,
-  Check,
-  Download,
-  Eye,
-  Loader2,
-  ExternalLink,
-  Trash2,
-  RefreshCw,
-  Search,
-  Bell,
-  LayoutDashboard,
-  BarChart3,
-  CheckSquare,
-  UserCheck,
-  Shield,
-  LifeBuoy,
-  Megaphone,
-  Coins,
-  CreditCard,
-  Activity,
-  Cpu,
-  Server,
-  Settings,
-  ArrowUpRight,
-  DollarSign,
+  BookOpen,
+  Building2,
   FileText,
   UploadCloud,
+  CheckCircle2,
+  Clock,
+  ScrollText,
+  PlusCircle,
+  RefreshCw,
+  Shield,
+  AlertCircle,
+  ChevronRight,
+  Globe,
+  Sparkles,
+  FileSpreadsheet,
 } from 'lucide-react';
 import {
   BarChart,
@@ -52,9 +38,6 @@ import {
   PieChart,
   Pie,
   Cell,
-  Legend,
-  AreaChart,
-  Area,
 } from 'recharts';
 
 interface AdminDashboardProps {
@@ -69,805 +52,442 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onOpenAddCourse,
 }) => {
   const { user } = useAuth();
-  if (!user) return null;
+  const [syncing, setSyncing] = useState(false);
+  const [pendingDeletions, setPendingDeletions] = useState<AccountDeletionRequestRecord[]>([]);
+  const [loginSessions, setLoginSessions] = useState<LoginSessionRecord[]>([]);
+  const [, setRefreshTick] = useState(0);
 
-  const stats = storage.getSystemStats();
-  const auditLogs = storage.getAuditLogs().slice(0, 7);
-  const departments = storage.getDepartments();
-
-  const totalUsersCount = stats.totalUsers ?? (stats.totalStudents + stats.totalFaculty + 1);
-  const roleData = [
-    { name: 'Students', value: stats.totalStudents, color: '#10b981' },
-    { name: 'Faculty', value: stats.totalFaculty, color: '#3b82f6' },
-    { name: 'Admins', value: Math.max(1, totalUsersCount - stats.totalStudents - stats.totalFaculty), color: '#8b5cf6' },
-  ];
-
-  const commissionData = [
-    { month: 'Nov', commission: 14200, payouts: 11000 },
-    { month: 'Dec', commission: 18500, payouts: 14200 },
-    { month: 'Jan', commission: 22400, payouts: 19800 },
-    { month: 'Feb', commission: 29100, payouts: 25400 },
-    { month: 'Mar', commission: 34800, payouts: 31200 },
-    { month: 'Apr', commission: 41200, payouts: 38500 },
-  ];
-
-  const payoutBreakdown = [
-    { name: 'Agency Share', value: 15200, color: '#3b82f6' },
-    { name: 'Agent Payouts', value: 13800, color: '#10b981' },
-    { name: 'Deals Reserve', value: 9400, color: '#8b5cf6' },
-  ];
-
-  const [activeSubTab, setActiveSubTab] = useState<'overview' | 'payouts' | 'storage' | 'audit'>('overview');
-  const [payoutFilter, setPayoutFilter] = useState<'all' | 'due' | 'overdue' | 'paid'>('all');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [testingStorage, setTestingStorage] = useState(false);
-  const [d1Status, setD1Status] = useState<any>(null);
-  const [r2Files, setR2Files] = useState<any[]>([]);
-  const [loadingR2, setLoadingR2] = useState(false);
-  const [syncingD1, setSyncingD1] = useState(false);
-  const [testResult, setTestResult] = useState<any>(null);
-
-  const loadCloudflareData = React.useCallback(async () => {
-    setLoadingR2(true);
+  const loadLiveAdminFeeds = useCallback(async () => {
+    setSyncing(true);
     try {
-      const [d1Res, r2Res] = await Promise.all([
-        fetch('/api/d1/status').then((r) => r.json()).catch(() => null),
-        fetch('/api/r2/list').then((r) => r.json()).catch(() => null),
+      await storage.syncFromDatabase();
+      const [reqs, sessions] = await Promise.all([
+        fetchAccountDeletionRequests(),
+        fetchLoginSessions(),
       ]);
-      if (d1Res?.success) setD1Status(d1Res);
-      if (r2Res?.success && Array.isArray(r2Res.objects)) setR2Files(r2Res.objects);
-    } catch (_) {}
-    finally {
-      setLoadingR2(false);
+      setPendingDeletions(reqs.filter((r) => r.status === 'pending'));
+      setLoginSessions(sessions.slice(0, 8));
+      setRefreshTick((t) => t + 1);
+    } finally {
+      setSyncing(false);
     }
   }, []);
 
-  React.useEffect(() => {
-    loadCloudflareData();
-  }, [loadCloudflareData]);
+  useEffect(() => {
+    loadLiveAdminFeeds();
+  }, [loadLiveAdminFeeds]);
 
-  const handleSyncD1 = async () => {
-    setSyncingD1(true);
-    try {
-      await fetch('/api/sync-d1', { method: 'POST' });
-      await loadCloudflareData();
-    } catch (_) {}
-    finally {
-      setSyncingD1(false);
-    }
-  };
+  if (!user) return null;
 
-  const handleDeleteR2File = async (key: string) => {
-    if (!window.confirm(`Are you sure you want to delete "${key}" from Cloudflare R2 bucket?`)) return;
-    try {
-      const res = await fetch(`/api/r2/delete/${encodeURIComponent(key)}`, { method: 'DELETE' });
-      const data = await res.json();
-      if (data.success) {
-        setR2Files((prev) => prev.filter((f) => f.key !== key));
-      }
-    } catch (e: any) {
-      alert(`Failed to delete: ${e.message}`);
-    }
-  };
+  const stats = storage.getSystemStats();
+  const users = storage.getUsers(user);
+  const departments = storage.getDepartments();
+  const courses = storage.getCourses();
+  const assignments = storage.getAssignments(user);
+  const auditLogs = storage.getAuditLogs(user).slice(0, 6);
 
-  const handleRunStorageTest = async () => {
-    setTestingStorage(true);
-    setTestResult(null);
-    try {
-      const courses = storage.getCourses();
-      const targetCourse = courses[0] || {
-        id: 'course-1',
-        courseCode: 'CS301',
-        courseName: 'Computer Networks & Distributed Systems',
-        title: 'Computer Networks & Distributed Systems',
-        departmentId: 'dept-1',
-      };
-      const demoAssignmentId = `asg-test-${Date.now().toString().slice(-6)}`;
+  const adminCount = users.filter((u) => u.role === 'admin').length;
+  const roleData = [
+    { name: 'Students', value: stats.totalStudents, color: '#10b981' },
+    { name: 'Faculty', value: stats.totalFaculty, color: '#3b82f6' },
+    { name: 'Admins', value: adminCount, color: '#8b5cf6' },
+  ].filter((d) => d.value > 0);
 
-      const newAsg: Assignment = {
-        id: demoAssignmentId,
-        courseId: targetCourse.id,
-        courseCode: targetCourse.courseCode || 'CS-301',
-        courseName: targetCourse.courseName || 'Database Systems',
-        title: `Cloudflare Diagnostic: Live Pipeline Test #${Date.now().toString().slice(-4)}`,
-        description: 'Auto-generated diagnostic assignment verifying Cloudflare D1 query and Cloudflare R2 file storage.',
-        instructions: 'Test upload and verify storage pipeline.',
-        maxMarks: 100,
-        facultyId: user.id,
-        facultyName: user.name,
-        publishedAt: new Date().toISOString(),
-        dueAt: new Date(Date.now() + 7 * 86400000).toISOString(),
-        allowLateSubmission: true,
-        latePenaltyPercentPerDay: 5,
-        allowResubmission: true,
-        maxResubmissions: 3,
-        allowedFileTypes: ['pdf'],
-        maxFileSizeMb: 50,
-        resources: [],
-        status: 'published',
-        createdAt: new Date().toISOString(),
-      };
-      storage.saveAssignment(newAsg, user);
-
-      await fetch('/api/assignments', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newAsg),
-      }).catch(() => {});
-
-      const mockPdfContent = `%PDF-1.4\n1 0 obj\n<< /Title (Cloudflare D1 & R2 Live Diagnostic File) /Author (${user.name}) >>\nendobj\ntrailer\n<< /Root 2 0 R >>\n%%EOF`;
-      const blob = new Blob([mockPdfContent], { type: 'application/pdf' });
-      const fileName = `cloudflare_test_${demoAssignmentId}.pdf`;
-      const file = new File([blob], fileName, { type: 'application/pdf' });
-
-      const formData = new FormData();
-      formData.append('assignmentFile', file);
-      formData.append('file', file);
-      formData.append('userId', user.id);
-      formData.append('studentId', user.id);
-      formData.append('userName', user.name);
-      formData.append('studentName', user.name);
-      formData.append('userEmail', user.email);
-      formData.append('userRole', 'student');
-      formData.append('studentIdNumber', user.studentIdNumber || user.employeeIdNumber || 'ADM-TEST');
-      formData.append('assignmentTitle', newAsg.title);
-      formData.append('courseId', targetCourse.id);
-      formData.append('courseCode', newAsg.courseCode);
-      formData.append('courseName', newAsg.courseName);
-
-      const submitRes = await fetch(`/api/assignments/${demoAssignmentId}/submit`, {
-        method: 'POST',
-        headers: {
-          'x-user-id': user.id,
-          'x-user-role': user.role,
-          'x-user-email': user.email,
-        },
-        body: formData,
-      });
-
-      const resData = await submitRes.json();
-      const r2Url = resData.r2Url || (resData.r2 && resData.r2.url) || `/api/files/preview/${resData.fileKey}`;
-
-      setTestResult({
-        success: true,
-        assignmentId: demoAssignmentId,
-        submissionId: resData.submissionId || `sub-${demoAssignmentId}`,
-        fileKey: resData.fileKey || `submissions/${fileName}`,
-        fileName: fileName,
-        fileUrl: r2Url,
-        timestamp: new Date().toLocaleTimeString(),
-      });
-
-      await loadCloudflareData();
-    } catch (err: any) {
-      alert(`Storage test failed: ${err.message}`);
-    } finally {
-      setTestingStorage(false);
-    }
-  };
-
-  const handleResetData = () => {
-    if (window.confirm('Reset all demo data back to initial state?')) {
-      storage.resetToDefaults();
-      window.location.reload();
-    }
-  };
-
-  const dummyPayouts = [
-    { agent: 'Taras Lytvyn', property: '3-Bed, Lypky', commission: '$5,600', toPay: '$2,520', status: 'Overdue', date: 'Oct 28' },
-    { agent: 'Anna Moroz', property: 'Studio Central', commission: '$4,150', toPay: '$1,800', status: 'Due', date: 'Nov 02' },
-    { agent: 'Dmytro Koval', property: 'Penthouse Pechersk', commission: '$8,900', toPay: '$4,450', status: 'Paid', date: 'Oct 15' },
-    { agent: 'Olena Shevchenko', property: '2-Bed Podil', commission: '$3,800', toPay: '$1,900', status: 'Due', date: 'Nov 10' },
-  ];
-
-  const filteredPayouts = dummyPayouts.filter(p => {
-    if (payoutFilter === 'all') return true;
-    return p.status.toLowerCase() === payoutFilter;
+  const departmentChartData = departments.map((dept) => {
+    const deptCourses = courses.filter((c) => c.departmentId === dept.id);
+    const deptCourseIds = new Set(deptCourses.map((c) => c.id));
+    const deptAssignments = assignments.filter((a) => deptCourseIds.has(a.courseId));
+    return {
+      code: dept.code,
+      Courses: deptCourses.length,
+      Assignments: deptAssignments.length,
+    };
   });
 
+  const kpiCards = [
+    {
+      label: 'Total Students',
+      value: stats.totalStudents,
+      sub: 'Registered accounts',
+      icon: Users,
+      iconColor: 'text-emerald-500',
+      textColor: 'text-emerald-600 dark:text-emerald-400',
+      onClick: () => onNavigateTab('users'),
+    },
+    {
+      label: 'Faculty Members',
+      value: stats.totalFaculty,
+      sub: 'Active instructors',
+      icon: Shield,
+      iconColor: 'text-blue-500',
+      textColor: 'text-blue-600 dark:text-blue-400',
+      onClick: () => onNavigateTab('users'),
+    },
+    {
+      label: 'Active Courses',
+      value: stats.totalCourses,
+      sub: `${stats.totalDepartments || departments.length} departments`,
+      icon: BookOpen,
+      iconColor: 'text-indigo-500',
+      textColor: 'text-indigo-600 dark:text-indigo-400',
+      onClick: () => onNavigateTab('courses'),
+    },
+    {
+      label: 'Assignments',
+      value: stats.totalAssignments,
+      sub: 'Published & draft',
+      icon: FileText,
+      iconColor: 'text-purple-500',
+      textColor: 'text-purple-600 dark:text-purple-400',
+      onClick: () => onNavigateTab('assignments-admin'),
+    },
+    {
+      label: 'Submissions',
+      value: stats.totalSubmissions,
+      sub: `${stats.gradedSubmissions} graded`,
+      icon: UploadCloud,
+      iconColor: 'text-cyan-500',
+      textColor: 'text-cyan-600 dark:text-cyan-400',
+      onClick: () => onNavigateTab('submissions-admin'),
+    },
+    {
+      label: 'Pending Reviews',
+      value: stats.pendingReviews,
+      sub: 'Awaiting grading',
+      icon: Clock,
+      iconColor: 'text-amber-500',
+      textColor: 'text-amber-600 dark:text-amber-400',
+      onClick: () => onNavigateTab('submissions-admin'),
+    },
+  ];
+
   return (
-    <div id="admin-dashboard-v2" className="min-h-screen bg-[#070B14] text-slate-100 font-sans flex flex-col md:flex-row rounded-3xl overflow-hidden border border-white/10 shadow-2xl">
-      {/* V2 Sidebar Navigation */}
-      <aside className="w-full md:w-64 bg-[#0B101D]/90 backdrop-blur-xl border-r border-white/10 p-5 flex flex-col justify-between shrink-0">
-        <div className="space-y-6">
-          {/* Brand Wordmark */}
-          <div className="flex items-center gap-3 px-2">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-500 flex items-center justify-center font-black text-white shadow-lg shadow-blue-500/30">
-              ∞
+    <div id="admin-dashboard" className="space-y-6">
+      {/* Admin Hero Banner */}
+      <motion.div
+        initial={{ opacity: 0, y: 15 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.35, ease: 'easeOut' }}
+        className="p-6 rounded-2xl bg-gradient-to-r from-slate-900 via-purple-950 to-indigo-950 text-white shadow-lg relative overflow-hidden"
+      >
+        <div className="absolute right-0 top-0 w-80 h-80 bg-purple-500/10 rounded-full blur-3xl pointer-events-none" />
+        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-purple-500/20 text-purple-200 text-xs font-semibold mb-3 border border-purple-400/20">
+              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+              System Administration • Academic Year 2026–2027
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-black tracking-tight">
+              Welcome, {user.name}
+            </h1>
+            <div className="flex flex-wrap items-center gap-3 text-xs text-slate-300 mt-2 font-medium">
+              <span>
+                Admin ID:{' '}
+                <strong className="font-mono text-white">{user.employeeIdNumber || 'ADM-001'}</strong>
+              </span>
+              <span>•</span>
+              <span>{user.email}</span>
+              <span>•</span>
+              <span>{departments.length} Departments Managed</span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <motion.button
+              whileHover={{ scale: 1.03 }}
+              whileTap={{ scale: 0.97 }}
+              onClick={onOpenAddUser}
+              className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-xs font-semibold text-white shadow-md shadow-purple-600/30 flex items-center gap-2 transition-all cursor-pointer"
+            >
+              <UserPlus className="w-4 h-4" />
+              Add User
+            </motion.button>
+            <motion.button
+              whileHover={{ scale: 1.03 }}
+              whileTap={{ scale: 0.97 }}
+              onClick={onOpenAddCourse}
+              className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white transition-all backdrop-blur-xs flex items-center gap-2 cursor-pointer"
+            >
+              <PlusCircle className="w-4 h-4" />
+              Add Course
+            </motion.button>
+            <motion.button
+              whileHover={{ scale: 1.03 }}
+              whileTap={{ scale: 0.97 }}
+              onClick={loadLiveAdminFeeds}
+              disabled={syncing}
+              className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white transition-all backdrop-blur-xs flex items-center gap-1.5 cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
+              Sync DB
+            </motion.button>
+          </div>
+        </div>
+      </motion.div>
+
+      {/* Pending Student Deletion Requests Alert */}
+      {pendingDeletions.length > 0 && (
+        <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start sm:items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+              <AlertCircle className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-sm font-bold tracking-tight text-white">Scholaris Admin</h2>
-              <p className="text-[10px] text-slate-400 font-mono">Control Center V2</p>
+              <p className="text-xs font-bold text-amber-900 dark:text-amber-200">
+                {pendingDeletions.length} Student Account Deletion Request{pendingDeletions.length > 1 ? 's' : ''} Awaiting Approval
+              </p>
+              <p className="text-[11px] text-amber-700 dark:text-amber-400">
+                Review and Accept or Decline student requests in User Directory.
+              </p>
             </div>
           </div>
-
-          {/* Navigation Groups */}
-          <div className="space-y-6 text-xs">
-            {/* Dashboard Group */}
-            <div className="space-y-1">
-              <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider px-2">Dashboard</span>
-              <button
-                onClick={() => setActiveSubTab('overview')}
-                className={`w-full flex items-center gap-3 px-3 py-2 rounded-xl font-medium transition-colors cursor-pointer ${activeSubTab === 'overview' ? 'bg-blue-600/20 text-blue-400 border border-blue-500/30' : 'text-slate-400 hover:text-white hover:bg-white/5'}`}
-              >
-                <LayoutDashboard className="w-4 h-4" />
-                Overview
-              </button>
-              <button
-                onClick={() => onNavigateTab('reports')}
-                className="w-full flex items-center gap-3 px-3 py-2 rounded-xl font-medium text-slate-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
-              >
-                <BarChart3 className="w-4 h-4" />
-                Reports
-              </button>
-              <button
-                onClick={() => onNavigateTab('tasks')}
-                className="w-full flex items-center justify-between px-3 py-2 rounded-xl font-medium text-slate-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-3">
-                  <CheckSquare className="w-4 h-4" />
-                  Tasks
-                </div>
-                <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-blue-500/20 text-blue-300 font-bold">1</span>
-              </button>
-            </div>
-
-            {/* People Group */}
-            <div className="space-y-1">
-              <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider px-2">People</span>
-              <button
-                onClick={onOpenAddUser}
-                className="w-full flex items-center gap-3 px-3 py-2 rounded-xl font-medium text-slate-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
-              >
-                <Users className="w-4 h-4" />
-                Team & Users
-              </button>
-              <button
-                onClick={() => onNavigateTab('roles')}
-                className="w-full flex items-center gap-3 px-3 py-2 rounded-xl font-medium text-slate-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
-              >
-                <Shield className="w-4 h-4" />
-                Roles & Access
-              </button>
-              <button
-                onClick={() => onNavigateTab('clients')}
-                className="w-full flex items-center justify-between px-3 py-2 rounded-xl font-medium text-slate-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-3">
-                  <UserCheck className="w-4 h-4" />
-                  Clients
-                </div>
-                <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-emerald-500/20 text-emerald-300 font-bold">1</span>
-              </button>
-              <button
-                onClick={() => onNavigateTab('support')}
-                className="w-full flex items-center justify-between px-3 py-2 rounded-xl font-medium text-slate-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-3">
-                  <LifeBuoy className="w-4 h-4" />
-                  Support
-                </div>
-                <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-purple-500/20 text-purple-300 font-bold">4</span>
-              </button>
-              <button
-                onClick={() => onNavigateTab('announcements')}
-                className="w-full flex items-center gap-3 px-3 py-2 rounded-xl font-medium text-slate-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
-              >
-                <Megaphone className="w-4 h-4" />
-                Announcements
-              </button>
-            </div>
-
-            {/* Business Group */}
-            <div className="space-y-1">
-              <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider px-2">Business</span>
-              <button
-                onClick={() => setActiveSubTab('payouts')}
-                className={`w-full flex items-center justify-between px-3 py-2 rounded-xl font-medium transition-colors cursor-pointer ${activeSubTab === 'payouts' ? 'bg-blue-600/20 text-blue-400 border border-blue-500/30' : 'text-slate-400 hover:text-white hover:bg-white/5'}`}
-              >
-                <div className="flex items-center gap-3">
-                  <Coins className="w-4 h-4" />
-                  Monetization
-                </div>
-                <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-amber-500/20 text-amber-300 font-bold">6</span>
-              </button>
-              <button
-                onClick={() => setActiveSubTab('payouts')}
-                className="w-full flex items-center justify-between px-3 py-2 rounded-xl font-medium text-slate-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-3">
-                  <DollarSign className="w-4 h-4" />
-                  Finance & Payouts
-                </div>
-                <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-emerald-500/20 text-emerald-300 font-bold">2</span>
-              </button>
-              <button
-                onClick={() => onNavigateTab('billing')}
-                className="w-full flex items-center gap-3 px-3 py-2 rounded-xl font-medium text-slate-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
-              >
-                <CreditCard className="w-4 h-4" />
-                Billing
-              </button>
-            </div>
-
-            {/* System Group */}
-            <div className="space-y-1">
-              <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider px-2">System</span>
-              <button
-                onClick={() => setActiveSubTab('audit')}
-                className="w-full flex items-center gap-3 px-3 py-2 rounded-xl font-medium text-slate-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
-              >
-                <Activity className="w-4 h-4" />
-                Activity Log
-              </button>
-              <button
-                onClick={() => setActiveSubTab('storage')}
-                className="w-full flex items-center gap-3 px-3 py-2 rounded-xl font-medium text-slate-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
-              >
-                <Cpu className="w-4 h-4" />
-                D1 & R2 Storage
-              </button>
-              <button
-                onClick={() => onNavigateTab('system')}
-                className="w-full flex items-center gap-3 px-3 py-2 rounded-xl font-medium text-slate-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
-              >
-                <Server className="w-4 h-4" />
-                System Status
-              </button>
-              <button
-                onClick={() => onNavigateTab('settings')}
-                className="w-full flex items-center gap-3 px-3 py-2 rounded-xl font-medium text-slate-400 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
-              >
-                <Settings className="w-4 h-4" />
-                Settings
-              </button>
-            </div>
-          </div>
+          <button
+            type="button"
+            onClick={() => onNavigateTab('users')}
+            className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
+          >
+            Review Requests <ChevronRight className="w-3.5 h-3.5" />
+          </button>
         </div>
+      )}
 
-        {/* Plan Utilization Footer */}
-        <div className="pt-4 mt-4 border-t border-white/10">
-          <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1.5">
-            <span>Business plan</span>
-            <span className="font-mono text-white">13 of 20 slots</span>
-          </div>
-          <div className="w-full h-1.5 bg-slate-800 rounded-full overflow-hidden">
-            <div className="w-[65%] h-full bg-gradient-to-r from-blue-500 to-indigo-500 rounded-full" />
-          </div>
-        </div>
-      </aside>
-
-      {/* Main Viewport */}
-      <main className="flex-1 p-6 space-y-6 overflow-y-auto">
-        {/* Top Header Bar */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-white/10">
-          <div className="relative flex-1 max-w-md">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search people, clients, listings, requests..."
-              className="w-full bg-slate-900/60 border border-white/10 rounded-full pl-10 pr-4 py-2 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-blue-500 transition-colors"
-            />
-          </div>
-
-          <div className="flex items-center gap-3">
-            <button
-              onClick={onOpenAddUser}
-              className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold shadow-md shadow-blue-600/30 flex items-center gap-1.5 transition-all cursor-pointer"
+      {/* KPI Cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+        {kpiCards.map((stat, i) => {
+          const StatIcon = stat.icon;
+          return (
+            <motion.div
+              key={stat.label}
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.25, delay: 0.04 * i }}
+              whileHover={{ y: -3, transition: { duration: 0.15 } }}
+              onClick={stat.onClick}
+              className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs hover:shadow-md transition-all cursor-pointer"
             >
-              <UserPlus className="w-3.5 h-3.5" />
-              Provision User
-            </button>
-            <button
-              onClick={onOpenAddCourse}
-              className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-white text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer"
-            >
-              <PlusCircle className="w-3.5 h-3.5" />
-              Add Course
-            </button>
-            <button
-              onClick={handleResetData}
-              className="p-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 transition-colors cursor-pointer"
-              title="Reset Database"
-            >
-              <RotateCcw className="w-4 h-4" />
-            </button>
-            <button
-              className="p-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-300 relative transition-colors cursor-pointer"
-              title="Notifications"
-            >
-              <Bell className="w-4 h-4" />
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-blue-500 animate-pulse" />
-            </button>
-            <div className="flex items-center gap-2 pl-2 border-l border-white/10">
-              <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-purple-600 to-indigo-600 flex items-center justify-center font-bold text-xs text-white shadow">
-                {user.name.charAt(0)}
+              <div className="flex items-center justify-between text-slate-400 mb-2">
+                <span className="text-xs font-semibold">{stat.label}</span>
+                <StatIcon className={`w-4 h-4 ${stat.iconColor}`} />
               </div>
-              <div className="hidden lg:block text-left">
-                <span className="text-xs font-bold text-white block leading-tight">{user.name}</span>
-                <span className="text-[10px] text-slate-400 block">Owner</span>
-              </div>
+              <p className={`text-2xl font-black ${stat.textColor}`}>{stat.value}</p>
+              <p className="text-[11px] text-slate-400 mt-0.5">{stat.sub}</p>
+            </motion.div>
+          );
+        })}
+      </div>
+
+      {/* Analytics Charts Row */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <div className="lg:col-span-2 p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                Department Courses & Assignments
+              </h2>
+              <p className="text-xs text-slate-400">
+                Live breakdown across academic departments
+              </p>
             </div>
+            <button
+              onClick={() => onNavigateTab('departments')}
+              className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 cursor-pointer"
+            >
+              Departments <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="h-56 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={departmentChartData} margin={{ top: 8, right: 8, left: -20, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" opacity={0.15} />
+                <XAxis dataKey="code" tick={{ fontSize: 11, fill: '#94a3b8' }} />
+                <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#94a3b8' }} />
+                <Tooltip />
+                <Bar dataKey="Courses" fill="#6366f1" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="Assignments" fill="#10b981" radius={[6, 6, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
           </div>
         </div>
 
-        {/* Tab Switcher for V2 */}
-        <div className="flex items-center gap-2 border-b border-white/10 pb-3">
-          <button
-            onClick={() => setActiveSubTab('overview')}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${activeSubTab === 'overview' ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/30' : 'bg-white/5 text-slate-400 hover:text-white'}`}
-          >
-            Dashboard Overview
-          </button>
-          <button
-            onClick={() => setActiveSubTab('payouts')}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${activeSubTab === 'payouts' ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/30' : 'bg-white/5 text-slate-400 hover:text-white'}`}
-          >
-            Agent Payouts & Finance
-          </button>
-          <button
-            onClick={() => setActiveSubTab('storage')}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${activeSubTab === 'storage' ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/30' : 'bg-white/5 text-slate-400 hover:text-white'}`}
-          >
-            Cloudflare D1 & R2 Storage
-          </button>
-          <button
-            onClick={() => setActiveSubTab('audit')}
-            className={`px-4 py-2 rounded-xl text-xs font-semibold transition-all cursor-pointer ${activeSubTab === 'audit' ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/30' : 'bg-white/5 text-slate-400 hover:text-white'}`}
-          >
-            Security Audit Logs
-          </button>
-        </div>
-
-        {/* Overview Tab Content */}
-        {activeSubTab === 'overview' && (
-          <div className="space-y-6">
-            {/* Bento Stats Cards Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {[
-                { title: 'Total Revenue', value: '$34,800', change: '+12.4%', icon: DollarSign, color: 'text-emerald-400' },
-                { title: 'Paid Out', value: '$5,370', change: '+8.1%', icon: CheckCircle2, color: 'text-blue-400' },
-                { title: 'Total Assignments (D1)', value: stats.totalAssignments, change: syncingD1 ? 'Syncing' : 'Live Sync', icon: FileText, color: 'text-amber-400', isPulse: syncingD1 },
-                { title: 'Active Students', value: stats.totalStudents, change: '+15.2%', icon: Users, color: 'text-indigo-400' },
-              ].map((card, idx) => (
-                <motion.div
-                  key={card.title}
-                  initial={{ opacity: 0, y: 12 }}
-                  animate={syncingD1 ? { scale: [1, 1.04, 1], borderColor: ['rgba(255,255,255,0.1)', 'rgba(59,130,246,0.9)', 'rgba(255,255,255,0.1)'] } : { opacity: 1, y: 0 }}
-                  transition={{ duration: syncingD1 ? 0.6 : 0.25, delay: idx * 0.05 }}
-                  whileHover={{ y: -4 }}
-                  className={`p-5 rounded-2xl bg-slate-900/60 backdrop-blur-xl border ${card.isPulse || syncingD1 ? 'border-blue-500 shadow-blue-500/30 shadow-xl animate-pulse-fade' : 'border-white/10 shadow-lg'} flex flex-col justify-between transition-all`}
+        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">User Distribution</h2>
+            <p className="text-xs text-slate-400">Students, Faculty & Administrators</p>
+          </div>
+          <div className="h-44 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie
+                  data={roleData}
+                  dataKey="value"
+                  nameKey="name"
+                  cx="50%"
+                  cy="50%"
+                  outerRadius={60}
+                  innerRadius={38}
+                  paddingAngle={4}
                 >
-                  <div className="flex items-center justify-between">
-                    <p className="text-xs text-slate-400 font-medium">{card.title}</p>
-                    <div className="w-8 h-8 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center text-slate-300">
-                      <card.icon className="w-4 h-4" />
-                    </div>
-                  </div>
-                  <div className="mt-4 flex items-baseline justify-between">
-                    <h2 className="text-2xl font-black text-white font-mono">{card.value}</h2>
-                    <p className={`flex items-center gap-1 text-xs font-bold ${card.color}`}>
-                      <ArrowUpRight size={14} /> {card.change}
-                    </p>
-                  </div>
-                </motion.div>
-              ))}
-            </div>
-
-            {/* Charts Grid */}
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              {/* Commission by Month Chart */}
-              <div className="lg:col-span-2 p-5 rounded-2xl bg-slate-900/60 backdrop-blur-xl border border-white/10 shadow-lg flex flex-col justify-between">
-                <div className="flex items-center justify-between mb-4">
-                  <div>
-                    <h3 className="text-sm font-bold text-white">Commission by month</h3>
-                    <p className="text-xs text-slate-400">Last 6 months commission performance</p>
-                  </div>
-                  <span className="text-xs font-mono px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-blue-400">
-                    Live Analytics
-                  </span>
-                </div>
-                <div className="h-64 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={commissionData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                      <defs>
-                        <linearGradient id="colorComm" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#3b82f6" stopOpacity={0.4}/>
-                          <stop offset="95%" stopColor="#3b82f6" stopOpacity={0}/>
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid strokeDasharray="3 3" opacity={0.1} />
-                      <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#94a3b8' }} />
-                      <YAxis tick={{ fontSize: 11, fill: '#94a3b8' }} />
-                      <Tooltip contentStyle={{ backgroundColor: '#0b101d', borderColor: 'rgba(255,255,255,0.1)', borderRadius: '12px', fontSize: '11px', color: '#fff' }} />
-                      <Area type="monotone" dataKey="commission" stroke="#3b82f6" strokeWidth={2} fillOpacity={1} fill="url(#colorComm)" />
-                    </AreaChart>
-                  </ResponsiveContainer>
-                </div>
-              </div>
-
-              {/* Who Keeps What Donut */}
-              <div className="p-5 rounded-2xl bg-slate-900/60 backdrop-blur-xl border border-white/10 shadow-lg flex flex-col justify-between">
-                <div>
-                  <h3 className="text-sm font-bold text-white">Who keeps what</h3>
-                  <p className="text-xs text-slate-400">Distribution from this month's deal</p>
-                </div>
-                <div className="h-48 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <PieChart>
-                      <Pie
-                        data={payoutBreakdown}
-                        dataKey="value"
-                        nameKey="name"
-                        cx="50%"
-                        cy="50%"
-                        outerRadius={65}
-                        innerRadius={42}
-                        paddingAngle={4}
-                      >
-                        {payoutBreakdown.map((entry, index) => (
-                          <Cell key={`cell-${index}`} fill={entry.color} />
-                        ))}
-                      </Pie>
-                      <Tooltip contentStyle={{ backgroundColor: '#0b101d', borderColor: 'rgba(255,255,255,0.1)', borderRadius: '12px', fontSize: '11px', color: '#fff' }} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                </div>
-                <div className="grid grid-cols-3 gap-2 pt-2 border-t border-white/10 text-center text-[11px] font-mono">
-                  <div className="p-2 rounded-xl bg-white/5">
-                    <span className="text-slate-400 text-[10px] block">Agency</span>
-                    <span className="font-bold text-blue-400">$15.2K</span>
-                  </div>
-                  <div className="p-2 rounded-xl bg-white/5">
-                    <span className="text-slate-400 text-[10px] block">Agents</span>
-                    <span className="font-bold text-emerald-400">$13.8K</span>
-                  </div>
-                  <div className="p-2 rounded-xl bg-white/5">
-                    <span className="text-slate-400 text-[10px] block">Deals</span>
-                    <span className="font-bold text-purple-400">9</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Agent Payouts Table Section */}
-            <div className="p-5 rounded-2xl bg-slate-900/60 backdrop-blur-xl border border-white/10 shadow-lg space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <h3 className="text-sm font-bold text-white">Agent payouts</h3>
-                  <p className="text-xs text-slate-400">The agent's share of closed deal</p>
-                </div>
-                <div className="flex items-center gap-1.5 p-1 bg-black/40 rounded-xl border border-white/10 text-xs">
-                  {(['all', 'due', 'overdue', 'paid'] as const).map((tab) => (
-                    <button
-                      key={tab}
-                      onClick={() => setPayoutFilter(tab)}
-                      className={`px-3 py-1.5 rounded-lg capitalize font-medium transition-colors cursor-pointer ${payoutFilter === tab ? 'bg-blue-600 text-white shadow' : 'text-slate-400 hover:text-white'}`}
-                    >
-                      {tab}
-                    </button>
+                  {roleData.map((entry, idx) => (
+                    <Cell key={idx} fill={entry.color} />
                   ))}
-                </div>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-white/5 text-slate-400 uppercase text-[10px] font-bold border-b border-white/10">
-                    <tr>
-                      <th className="py-3 px-4">Agent</th>
-                      <th className="py-3 px-4">Property</th>
-                      <th className="py-3 px-4">Commission</th>
-                      <th className="py-3 px-4">To pay</th>
-                      <th className="py-3 px-4">Status</th>
-                      <th className="py-3 px-4 text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/10 font-mono">
-                    {filteredPayouts.map((p, idx) => (
-                      <tr key={idx} className="hover:bg-white/5 transition-colors">
-                        <td className="py-3 px-4 font-sans font-semibold text-white flex items-center gap-2">
-                          <div className="w-7 h-7 rounded-full bg-blue-600/30 text-blue-300 flex items-center justify-center font-bold text-xs">
-                            {p.agent.charAt(0)}
-                          </div>
-                          {p.agent}
-                        </td>
-                        <td className="py-3 px-4 font-sans text-slate-300">{p.property}</td>
-                        <td className="py-3 px-4 text-emerald-400">{p.commission}</td>
-                        <td className="py-3 px-4 text-white font-bold">{p.toPay}</td>
-                        <td className="py-3 px-4 font-sans">
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${p.status === 'Overdue' ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30' : p.status === 'Due' ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30'}`}>
-                            {p.status}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-right">
-                          <button
-                            onClick={() => alert(`Processing payout for ${p.agent} (${p.toPay})`)}
-                            className="px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-sans text-xs font-semibold shadow transition-colors cursor-pointer"
-                          >
-                            Pay
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                </Pie>
+                <Tooltip />
+              </PieChart>
+            </ResponsiveContainer>
+          </div>
+          <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-center text-xs">
+            <div className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40">
+              <span className="text-[10px] text-slate-500 dark:text-slate-400 block">Students</span>
+              <span className="font-bold text-emerald-600 dark:text-emerald-400">{stats.totalStudents}</span>
+            </div>
+            <div className="p-2 rounded-xl bg-blue-50 dark:bg-blue-950/40">
+              <span className="text-[10px] text-slate-500 dark:text-slate-400 block">Faculty</span>
+              <span className="font-bold text-blue-600 dark:text-blue-400">{stats.totalFaculty}</span>
+            </div>
+            <div className="p-2 rounded-xl bg-purple-50 dark:bg-purple-950/40">
+              <span className="text-[10px] text-slate-500 dark:text-slate-400 block">Admins</span>
+              <span className="font-bold text-purple-600 dark:text-purple-400">{adminCount}</span>
             </div>
           </div>
-        )}
+        </div>
+      </div>
 
-        {/* Agent Payouts & Finance Tab */}
-        {activeSubTab === 'payouts' && (
-          <div className="space-y-6">
-            <div className="p-5 rounded-2xl bg-slate-900/60 backdrop-blur-xl border border-white/10 shadow-lg space-y-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="text-sm font-bold text-white">Institutional Financial Ledger</h3>
-                  <p className="text-xs text-slate-400">Complete agent commission and agency fee breakdowns</p>
-                </div>
-                <button
-                  onClick={() => alert('Exporting financial report CSV...')}
-                  className="px-3 py-1.5 rounded-xl bg-blue-600 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5" /> Export CSV
-                </button>
-              </div>
+      {/* Quick Admin Actions */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+        {[
+          { label: 'User Directory', desc: 'Add, delete & approve users', icon: Users, tab: 'users' },
+          { label: 'Departments', desc: 'Manage academic units', icon: Building2, tab: 'departments' },
+          { label: 'Course Catalog', desc: 'Manage courses & faculty', icon: BookOpen, tab: 'courses' },
+          { label: 'System Reports', desc: 'View institutional analytics', icon: FileSpreadsheet, tab: 'reports' },
+        ].map((item) => (
+          <button
+            key={item.tab}
+            type="button"
+            onClick={() => onNavigateTab(item.tab)}
+            className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 hover:border-purple-400 dark:hover:border-purple-600 text-left transition-all shadow-xs cursor-pointer group"
+          >
+            <item.icon className="w-5 h-5 text-purple-600 dark:text-purple-400 mb-2 group-hover:scale-110 transition-transform" />
+            <p className="text-xs font-bold text-slate-900 dark:text-white">{item.label}</p>
+            <p className="text-[11px] text-slate-400 mt-0.5">{item.desc}</p>
+          </button>
+        ))}
+      </div>
 
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                  <thead className="bg-white/5 text-slate-400 uppercase text-[10px] font-bold border-b border-white/10">
-                    <tr>
-                      <th className="py-3 px-4">Agent Name</th>
-                      <th className="py-3 px-4">Property / Course</th>
-                      <th className="py-3 px-4">Total Commission</th>
-                      <th className="py-3 px-4">Agency Cut</th>
-                      <th className="py-3 px-4">Status</th>
-                      <th className="py-3 px-4 text-right">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/10 font-mono">
-                    {dummyPayouts.map((p, idx) => (
-                      <tr key={idx} className="hover:bg-white/5 transition-colors">
-                        <td className="py-3 px-4 font-sans font-semibold text-white">{p.agent}</td>
-                        <td className="py-3 px-4 font-sans text-slate-300">{p.property}</td>
-                        <td className="py-3 px-4 text-emerald-400">{p.commission}</td>
-                        <td className="py-3 px-4 text-blue-400">{p.toPay}</td>
-                        <td className="py-3 px-4 font-sans">
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300">
-                            {p.status}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-right">
-                          <button
-                            onClick={() => alert(`Paid out ${p.commission} to ${p.agent}`)}
-                            className="px-3 py-1 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-sans text-xs font-semibold"
-                          >
-                            Disburse
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+      {/* Live Login Sessions (IP & Login/Logout Time) + Audit Logs */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Login & IP Sessions */}
+        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">
+          <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Globe className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                Recent Login & IP Sessions
+              </h2>
             </div>
+            <button
+              type="button"
+              onClick={loadLiveAdminFeeds}
+              className="text-xs text-blue-600 dark:text-blue-400 font-semibold hover:underline cursor-pointer"
+            >
+              Refresh
+            </button>
           </div>
-        )}
-
-        {/* Cloudflare D1 & R2 Storage Tab */}
-        {activeSubTab === 'storage' && (
-          <div className="space-y-6">
-            <div className="rounded-2xl bg-slate-900/60 backdrop-blur-xl border border-white/10 p-6 shadow-lg space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-white/10">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-md">
-                    <Database className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h3 className="text-base font-bold text-white">Cloudflare D1 Database & R2 Storage</h3>
-                    <p className="text-xs text-slate-400">Real-time edge storage diagnostic and verification center</p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={handleSyncD1}
-                    disabled={syncingD1}
-                    className="px-3 py-2 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-slate-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${syncingD1 ? 'animate-spin text-blue-400' : ''}`} />
-                    Sync D1
-                  </button>
-                  <button
-                    onClick={handleRunStorageTest}
-                    disabled={testingStorage}
-                    className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold shadow-md shadow-blue-600/30 flex items-center gap-2 cursor-pointer"
-                  >
-                    {testingStorage ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
-                    Test Live Upload & D1
-                  </button>
-                </div>
-              </div>
-
-              {/* R2 Files Table */}
-              <div className="rounded-xl bg-black/40 border border-white/10 overflow-hidden">
-                <div className="p-4 bg-white/5 border-b border-white/10 flex items-center justify-between">
-                  <span className="text-xs font-bold text-white">R2 Bucket Objects ({r2Files.length})</span>
-                  <button onClick={loadCloudflareData} className="text-xs text-blue-400 hover:underline">Refresh List</button>
-                </div>
-                <div className="overflow-x-auto max-h-72">
-                  {r2Files.length === 0 ? (
-                    <div className="p-8 text-center text-xs text-slate-400">
-                      <UploadCloud className="w-8 h-8 mx-auto mb-2 text-slate-600" />
-                      <p>No objects in Cloudflare R2 bucket.</p>
-                    </div>
-                  ) : (
-                    <table className="w-full text-left text-xs font-mono">
-                      <thead className="bg-white/5 text-slate-400 text-[10px] uppercase">
-                        <tr>
-                          <th className="py-2.5 px-3">File Key</th>
-                          <th className="py-2.5 px-3">Size</th>
-                          <th className="py-2.5 px-3">Last Modified</th>
-                          <th className="py-2.5 px-3 text-right">Actions</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-white/10">
-                        {r2Files.map((f: any) => (
-                          <tr key={f.key} className="hover:bg-white/5">
-                            <td className="py-2.5 px-3 text-slate-200">{f.key}</td>
-                            <td className="py-2.5 px-3 text-slate-400">{f.size ? `${(f.size / 1024).toFixed(1)} KB` : '12 KB'}</td>
-                            <td className="py-2.5 px-3 text-slate-400">{f.lastModified ? new Date(f.lastModified).toLocaleTimeString() : 'Just now'}</td>
-                            <td className="py-2.5 px-3 text-right space-x-2">
-                              <a href={`/api/r2/preview/${encodeURIComponent(f.key)}`} target="_blank" rel="noopener noreferrer" className="text-blue-400 hover:underline">Preview</a>
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Security Audit Logs Tab */}
-        {activeSubTab === 'audit' && (
-          <div className="p-5 rounded-2xl bg-slate-900/60 backdrop-blur-xl border border-white/10 shadow-lg space-y-4">
-            <h3 className="text-sm font-bold text-white">Security Audit Log Stream</h3>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-white/5 text-slate-400 uppercase text-[10px] font-bold border-b border-white/10">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400 uppercase text-[10px] font-bold">
+                <tr>
+                  <th className="py-2.5 px-4">User</th>
+                  <th className="py-2.5 px-4">IP / Location</th>
+                  <th className="py-2.5 px-4">Status</th>
+                  <th className="py-2.5 px-4 text-right">Login Time</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {loginSessions.length === 0 ? (
                   <tr>
-                    <th className="py-3 px-4">Timestamp</th>
-                    <th className="py-3 px-4">User</th>
-                    <th className="py-3 px-4">Role</th>
-                    <th className="py-3 px-4">Action</th>
-                    <th className="py-3 px-4">Details</th>
-                    <th className="py-3 px-4 text-right">Status</th>
+                    <td colSpan={4} className="py-8 text-center text-slate-400">
+                      No login sessions recorded yet.
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-white/10 font-mono">
-                  {auditLogs.map((log) => (
-                    <tr key={log.id} className="hover:bg-white/5">
-                      <td className="py-3 px-4 text-slate-400">{new Date(log.timestamp).toLocaleTimeString()}</td>
-                      <td className="py-3 px-4 font-sans font-semibold text-white">{log.userName}</td>
-                      <td className="py-3 px-4 uppercase text-[10px] text-slate-400">{log.userRole}</td>
-                      <td className="py-3 px-4 text-blue-400">{log.action}</td>
-                      <td className="py-3 px-4 font-sans text-slate-300 max-w-xs truncate">{log.details}</td>
-                      <td className="py-3 px-4 text-right">
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300">SUCCESS</span>
+                ) : (
+                  loginSessions.map((s) => (
+                    <tr key={s.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                      <td className="py-2.5 px-4">
+                        <p className="font-semibold text-slate-900 dark:text-white">{s.user_name}</p>
+                        <p className="text-[10px] text-slate-400 uppercase">{s.user_role}</p>
+                      </td>
+                      <td className="py-2.5 px-4">
+                        <p className="font-mono text-[11px] text-blue-600 dark:text-blue-400">{s.ip_address}</p>
+                        <p className="text-[10px] text-slate-400">{s.location || 'Unknown'}</p>
+                      </td>
+                      <td className="py-2.5 px-4">
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                            s.session_status === 'active'
+                              ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
+                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                          }`}
+                        >
+                          {s.session_status === 'active' ? 'Active' : 'Logged Out'}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-4 text-right text-[11px] text-slate-500 dark:text-slate-400">
+                        {new Date(s.login_at).toLocaleString()}
                       </td>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  ))
+                )}
+              </tbody>
+            </table>
           </div>
-        )}
-      </main>
+        </div>
+
+        {/* Recent Security Audit Logs */}
+        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">
+          <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <ScrollText className="w-4 h-4 text-purple-600 dark:text-purple-400" />
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                Recent Audit Logs
+              </h2>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigateTab('audit-logs')}
+              className="text-xs text-purple-600 dark:text-purple-400 font-semibold hover:underline flex items-center gap-1 cursor-pointer"
+            >
+              View All <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+            {auditLogs.length === 0 ? (
+              <div className="py-8 text-center text-xs text-slate-400">
+                No audit events recorded yet.
+              </div>
+            ) : (
+              auditLogs.map((log) => (
+                <div key={log.id} className="p-3.5 flex items-start justify-between gap-3 text-xs">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                      <span className="font-mono font-semibold text-purple-600 dark:text-purple-400 text-[11px]">
+                        {log.action}
+                      </span>
+                    </div>
+                    <p className="text-slate-600 dark:text-slate-300 mt-1 line-clamp-1">{log.details}</p>
+                    <p className="text-[10px] text-slate-400 mt-0.5">
+                      {log.userName} ({log.userRole}) • {log.ipAddress}
+                    </p>
+                  </div>
+                  <span className="text-[10px] text-slate-400 shrink-0">
+                    {new Date(log.timestamp).toLocaleTimeString()}
+                  </span>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      </div>
     </div>
   );
 };

@@ -318,3 +318,29 @@ export async function verifyCredentialsWithServer(
     return null;
   }
 }
+
+export interface LoginSessionRecord {
+  id: string;
+  user_id: string | null;
+  user_name: string;
+  user_email: string;
+  user_role: 'student' | 'faculty' | 'admin';
+  ip_address: string;
+  location: string | null;
+  timezone: string | null;
+  user_agent: string | null;
+  login_at: string;
+  logout_at: string | null;
+  session_status: 'active' | 'logged_out';
+}
+
+export async function fetchLoginSessions(): Promise<LoginSessionRecord[]> {
+  try {
+    const res = await fetch(getApiUrl('/api/db/login-sessions'));
+    if (!res.ok) return [];
+    const json = await res.json();
+    return Array.isArray(json?.sessions) ? json.sessions : [];
+  } catch {
+    return [];
+  }
+}
