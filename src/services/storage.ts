@@ -35,6 +35,7 @@ import {
   sanitizeTextInput,
   sanitizeFileName,
 } from '../lib/security';
+import { fetchBootstrapFromApi, getApiUrl, syncToApi } from './dbSync';
 
 const KEYS = {
   USERS: 'oass_users_v1',
@@ -256,6 +257,24 @@ export const storage = {
     setItem(KEYS.USERS, strippedUsers);
   },
 
+  /**
+   * Hydrates the client cache from the Express/MySQL backend when available.
+   */
+  async syncFromDatabase(): Promise<boolean> {
+    const data = await fetchBootstrapFromApi();
+    if (!data) return false;
+
+    if (data.departments.length > 0) setItem(KEYS.DEPARTMENTS, data.departments);
+    if (data.users.length > 0) setItem(KEYS.USERS, data.users);
+    if (data.courses.length > 0) setItem(KEYS.COURSES, data.courses);
+    if (data.assignments.length > 0) setItem(KEYS.ASSIGNMENTS, data.assignments);
+    setItem(KEYS.SUBMISSIONS, data.submissions);
+    setItem(KEYS.NOTIFICATIONS, data.notifications);
+    if (data.auditLogs.length > 0) setItem(KEYS.AUDIT_LOGS, data.auditLogs);
+    if (data.emailTemplates.length > 0) setItem(KEYS.EMAIL_TEMPLATES, data.emailTemplates);
+    return true;
+  },
+
   resetAll() {
     localStorage.setItem(KEYS.USERS, JSON.stringify(INITIAL_USERS));
     localStorage.setItem(KEYS.DEPARTMENTS, JSON.stringify(INITIAL_DEPARTMENTS));
@@ -373,6 +392,7 @@ export const storage = {
 
     users.unshift(newUser);
     setItem(KEYS.USERS, users);
+    syncToApi('/users', 'POST', { ...newUser, passwordHash: userData.password });
 
     if (creator) {
       this.addAuditLog({
@@ -427,6 +447,10 @@ export const storage = {
     const updated = { ...users[index], ...safeUpdates };
     users[index] = updated;
     setItem(KEYS.USERS, users);
+    syncToApi('/users', 'POST', updated);
+    if (password) {
+      syncToApi(`/users/${id}/password`, 'PATCH', { passwordHash: password });
+    }
 
     this.addAuditLog({
       userId: resolvedUpdater.id,
@@ -449,6 +473,7 @@ export const storage = {
 
     // Secure: Store hash in isolated credentials store, remove from user record
     setStoredCredentialHash(userId, newPasswordHash);
+    syncToApi(`/users/${userId}/password`, 'PATCH', { passwordHash: newPasswordHash });
     if (users[index].password) {
       delete users[index].password;
       setItem(KEYS.USERS, users);
@@ -483,6 +508,7 @@ export const storage = {
     }
     setItem(KEYS.USERS, users);
 
+    syncToApi('/users', 'POST', { ...safeUser, passwordHash: password });
     return safeUser as User;
   },
 
@@ -501,6 +527,7 @@ export const storage = {
     const users = this.getUsers().filter((u) => u.id !== id);
     setItem(KEYS.USERS, users);
     removeStoredCredential(id);
+    syncToApi(`/users/${id}`, 'DELETE');
 
     if (targetUser) {
       const deletedArchive = getItem<any[]>('oass_deleted_users_v1', []);
@@ -547,11 +574,11 @@ export const storage = {
           comments: '',
           grade: sub.grade
             ? {
-                ...sub.grade,
-                feedback: '[Archived Evaluation]',
-                internalNotes: '',
-                privateNotes: '',
-              }
+              ...sub.grade,
+              feedback: '[Archived Evaluation]',
+              internalNotes: '',
+              privateNotes: '',
+            }
             : undefined,
         };
       }
@@ -639,6 +666,7 @@ export const storage = {
     };
     depts.push(newDept);
     setItem(KEYS.DEPARTMENTS, depts);
+    syncToApi('/departments', 'POST', newDept);
 
     this.addAuditLog({
       userId: resolvedCreator.id,
@@ -672,6 +700,7 @@ export const storage = {
     };
     depts[index] = updated;
     setItem(KEYS.DEPARTMENTS, depts);
+    syncToApi('/departments', 'POST', updated);
 
     this.addAuditLog({
       userId: resolvedUpdater.id,
@@ -700,6 +729,7 @@ export const storage = {
       depts.push(dept);
     }
     setItem(KEYS.DEPARTMENTS, depts);
+    syncToApi('/departments', 'POST', dept);
     return dept;
   },
 
@@ -716,6 +746,7 @@ export const storage = {
 
     const depts = this.getDepartments().filter((d) => d.id !== id);
     setItem(KEYS.DEPARTMENTS, depts);
+    syncToApi(`/departments/${id}`, 'DELETE');
     this.addAuditLog({
       userId: resolvedDeleter?.id || 'admin',
       userName: resolvedDeleter?.name || 'Administrator',
@@ -845,6 +876,7 @@ export const storage = {
 
     courses.push(newCourse);
     setItem(KEYS.COURSES, courses);
+    syncToApi('/courses', 'POST', newCourse);
 
     // If student created the course, also update student's enrolledCourseIds in user record
     if (resolvedCreator.role === 'student') {
@@ -890,6 +922,7 @@ export const storage = {
       };
       existingAssignments.unshift(defaultAssignment);
       setItem(KEYS.ASSIGNMENTS, existingAssignments);
+      syncToApi('/assignments', 'POST', defaultAssignment);
     }
 
     this.addAuditLog({
@@ -933,6 +966,7 @@ export const storage = {
 
     courses[index] = updated;
     setItem(KEYS.COURSES, courses);
+    syncToApi('/courses', 'POST', updated);
 
     this.addAuditLog({
       userId: resolvedUpdater.id,
@@ -958,6 +992,7 @@ export const storage = {
     }
     setItem(KEYS.COURSES, courses);
 
+    syncToApi('/courses', 'POST', course);
     return course;
   },
 
@@ -970,6 +1005,7 @@ export const storage = {
     const course = this.getCourseById(id);
     const courses = this.getCourses().filter((c) => c.id !== id);
     setItem(KEYS.COURSES, courses);
+    syncToApi(`/courses/${id}`, 'DELETE');
 
     // Persist to deletedCourseIds so background sync does not resurrect it
     const deletedIds = getItem<string[]>('oass_deleted_course_ids', []);
@@ -1148,6 +1184,7 @@ export const storage = {
     const updated = { ...assignments[index], ...safeUpdates };
     assignments[index] = updated;
     setItem(KEYS.ASSIGNMENTS, assignments);
+    syncToApi('/assignments', 'POST', updated);
 
     this.addAuditLog({
       userId: resolvedUser.id,
@@ -1195,6 +1232,7 @@ export const storage = {
       assignments.unshift(sanitizedAssignment);
     }
     setItem(KEYS.ASSIGNMENTS, assignments);
+    syncToApi('/assignments', 'POST', sanitizedAssignment);
 
     this.addAuditLog({
       userId: resolvedCreator.id,
@@ -1236,6 +1274,7 @@ export const storage = {
 
     const assignments = getItem<Assignment[]>(KEYS.ASSIGNMENTS, INITIAL_ASSIGNMENTS).filter((a) => a.id !== id);
     setItem(KEYS.ASSIGNMENTS, assignments);
+    syncToApi(`/assignments/${id}`, 'DELETE');
     const deletedIds = getItem<string[]>('oass_deleted_assignment_ids', []);
     if (!deletedIds.includes(id)) {
       deletedIds.push(id);
@@ -1401,6 +1440,7 @@ export const storage = {
 
     allSubmissions.unshift(newSubmission);
     setItem(KEYS.SUBMISSIONS, allSubmissions);
+    syncToApi('/submissions', 'POST', newSubmission);
 
     this.addAuditLog({
       userId: activeStudent.id,
@@ -1443,6 +1483,7 @@ export const storage = {
       allSubmissions.unshift(submission);
     }
     setItem(KEYS.SUBMISSIONS, allSubmissions);
+    syncToApi('/submissions', 'POST', submission);
     return submission;
   },
 
@@ -1462,9 +1503,10 @@ export const storage = {
 
     const updated = allSubmissions.filter((s) => s.id !== submissionId);
     setItem(KEYS.SUBMISSIONS, updated);
+    syncToApi(`/submissions/${submissionId}`, 'DELETE');
 
     if (sub.fileKey) {
-      fetch(`/api/files/${encodeURIComponent(sub.fileKey)}`, { method: 'DELETE' }).catch((e) => {
+      fetch(getApiUrl(`/api/files/${encodeURIComponent(sub.fileKey)}`), { method: 'DELETE' }).catch((e) => {
         console.warn('Backend file deletion sync error:', e);
       });
     }
@@ -1572,6 +1614,7 @@ export const storage = {
     sub.status = 'graded';
     submissions[index] = sub;
     setItem(KEYS.SUBMISSIONS, submissions);
+    syncToApi(`/submissions/${submissionId}/grade`, 'POST', grade);
 
     this.addAuditLog({
       userId: activeGrader.id,
@@ -1613,6 +1656,7 @@ export const storage = {
     };
     all.unshift(newNotif);
     setItem(KEYS.NOTIFICATIONS, all);
+    syncToApi('/notifications', 'POST', newNotif);
 
     return newNotif;
   },
@@ -1623,6 +1667,7 @@ export const storage = {
     if (target) {
       target.isRead = true;
       setItem(KEYS.NOTIFICATIONS, all);
+      syncToApi(`/notifications/${id}/read`, 'PATCH');
     }
   },
 
@@ -1634,12 +1679,14 @@ export const storage = {
       }
     });
     setItem(KEYS.NOTIFICATIONS, all);
+    syncToApi('/notifications/read-all', 'PATCH', { userId });
   },
 
   clearNotifications(userId: string): void {
     const all = getItem<AppNotification[]>(KEYS.NOTIFICATIONS, INITIAL_NOTIFICATIONS);
     const filtered = all.filter((n) => n.userId !== userId && n.roleScope !== 'all');
     setItem(KEYS.NOTIFICATIONS, filtered);
+    syncToApi(`/notifications?userId=${encodeURIComponent(userId)}`, 'DELETE');
   },
 
   // Audit Logs (Strict Admin-Only Access Guard to Prevent Internal Exposure)
@@ -1662,6 +1709,7 @@ export const storage = {
     logs.unshift(newLog);
     // Keep max 500 logs
     setItem(KEYS.AUDIT_LOGS, logs.slice(0, 500));
+    syncToApi('/audit-logs', 'POST', newLog);
 
     return newLog;
   },
@@ -1674,13 +1722,18 @@ export const storage = {
   saveEmailTemplate(template: EmailTemplate): EmailTemplate {
     const list = this.getEmailTemplates();
     const idx = list.findIndex((t) => t.id === template.id);
+    const savedTemplate: EmailTemplate = { ...template, lastUpdated: new Date().toISOString() };
     if (idx >= 0) {
       list[idx] = { ...template, lastUpdated: new Date().toISOString() };
+      list[idx] = savedTemplate;
     } else {
       list.push({ ...template, lastUpdated: new Date().toISOString() });
+      list.push(savedTemplate);
     }
     setItem(KEYS.EMAIL_TEMPLATES, list);
     return template;
+    syncToApi('/email-templates', 'POST', savedTemplate);
+    return savedTemplate;
   },
 
   // System Stats

@@ -3,6 +3,7 @@ import { Assignment, Submission } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
+import { getApiUrl } from '../../services/dbSync';
 import { playAudioEffect } from '../../lib/audio';
 import confetti from 'canvas-confetti';
 import { ProgressBar } from '@/components/ui/progress-bar';
@@ -316,7 +317,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
       setStatusText('Streaming file payload to secure vault storage...');
 
       try {
-        const response = await fetch(`/api/assignments/${assignment.id}/submit`, {
+        const response = await fetch(getApiUrl(`/api/assignments/${assignment.id}/submit`), {
           method: 'POST',
           headers: {
             'x-user-id': user.id,

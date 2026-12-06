@@ -38,6 +38,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     async function restoreSession() {
       storage.init();
+      await storage.syncFromDatabase();
       const sessionToken = retrieveSessionToken();
       if (sessionToken) {
         const verifyResult = await verifySessionToken(sessionToken);

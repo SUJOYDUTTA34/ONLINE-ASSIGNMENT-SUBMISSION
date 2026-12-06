@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
+import { getApiUrl } from '../../services/dbSync';
 import { Course } from '../../types';
 import {
   UploadCloud,
@@ -171,7 +172,7 @@ export const UploadDocumentModal: React.FC<UploadDocumentModalProps> = ({
         formData.append('assignmentTitle', docName.trim());
         formData.append('userName', user.name);
 
-        const uploadRes = await fetch('/api/files/upload', {
+        const uploadRes = await fetch(getApiUrl('/api/files/upload'), {
           method: 'POST',
           body: formData,
           headers: {
@@ -197,7 +198,7 @@ export const UploadDocumentModal: React.FC<UploadDocumentModalProps> = ({
         name: docName.trim(),
         fileName: file.name,
         fileKey: serverFileKey,
-        fileUrl: serverFileKey ? `/api/files/preview/${serverFileKey}` : undefined,
+        fileUrl: serverFileKey ? getApiUrl(`/api/files/preview/${serverFileKey}`) : undefined,
         fileSize: `${(file.size / (1024 * 1024)).toFixed(2)} MB`,
         fileType: fileExtension.toUpperCase(),
         category,

@@ -1,0 +1,997 @@
+import express from "express";
+import crypto from "crypto";
+import { getDbPool, testDbConnection, toMysqlDatetime, toMysqlDate, safeJsonParse } from "./db";
+
+function formatFileSize(bytes: number): string {
+  if (!bytes || bytes <= 0) return "0 KB";
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function parseFileSizeToBytes(sizeLabel?: string | number): number {
+  if (typeof sizeLabel === "number") return sizeLabel;
+  if (!sizeLabel) return 0;
+  const match = String(sizeLabel).match(/([\d.]+)\s*(B|KB|MB|GB)/i);
+  if (!match) return 0;
+  const num = parseFloat(match[1]);
+  const unit = match[2].toUpperCase();
+  if (unit === "B") return Math.round(num);
+  if (unit === "KB") return Math.round(num * 1024);
+  if (unit === "MB") return Math.round(num * 1024 * 1024);
+  if (unit === "GB") return Math.round(num * 1024 * 1024 * 1024);
+  return 0;
+}
+
+function toIsoString(val: unknown): string {
+  if (!val) return new Date().toISOString();
+  const d = val instanceof Date ? val : new Date(String(val));
+  return Number.isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
+}
+
+export function createDbRouter(): express.Router {
+  const router = express.Router();
+
+  // Health check
+  router.get("/health", async (_req, res) => {
+    const status = await testDbConnection();
+    if (!status.connected) {
+      return res.status(503).json({ success: false, ...status });
+    }
+    return res.json({ success: true, ...status });
+  });
+
+  // Full bootstrap read so the frontend cache hydrates from MySQL on startup
+  router.get("/bootstrap", async (_req, res) => {
+    try {
+      const db = getDbPool();
+
+      const [deptRows]: any = await db.query("SELECT * FROM departments ORDER BY created_at ASC");
+      const [userRows]: any = await db.query("SELECT * FROM users ORDER BY joined_date DESC");
+      const [courseRows]: any = await db.query("SELECT * FROM courses ORDER BY created_at DESC");
+      const [ciRows]: any = await db.query("SELECT * FROM course_instructors");
+      const [ceRows]: any = await db.query("SELECT * FROM course_enrollments");
+      const [cdRows]: any = await db.query("SELECT * FROM course_documents ORDER BY uploaded_at DESC");
+      const [asgRows]: any = await db.query("SELECT * FROM assignments ORDER BY created_at DESC");
+      const [arRows]: any = await db.query("SELECT * FROM assignment_resources");
+      const [subRows]: any = await db.query("SELECT * FROM submissions ORDER BY submitted_at DESC");
+      const [sfRows]: any = await db.query("SELECT * FROM submission_files");
+      const [gradeRows]: any = await db.query("SELECT * FROM grades");
+      const [gatRows]: any = await db.query("SELECT * FROM grade_audit_trail ORDER BY changed_at ASC");
+      const [notifRows]: any = await db.query("SELECT * FROM notifications ORDER BY created_at DESC");
+      const [auditRows]: any = await db.query("SELECT * FROM audit_logs ORDER BY timestamp DESC LIMIT 500");
+      const [tplRows]: any = await db.query("SELECT * FROM email_templates");
+
+      const deptMap = new Map<string, any>();
+      deptRows.forEach((d: any) => deptMap.set(d.id, d));
+
+      const userMap = new Map<string, any>();
+      userRows.forEach((u: any) => userMap.set(u.id, u));
+
+      // Group course relations
+      const courseInstructors = new Map<string, string[]>();
+      ciRows.forEach((r: any) => {
+        const list = courseInstructors.get(r.course_id) || [];
+        list.push(r.faculty_id);
+        courseInstructors.set(r.course_id, list);
+      });
+
+      const courseEnrollments = new Map<string, string[]>();
+      const studentEnrolledCourses = new Map<string, string[]>();
+      ceRows.forEach((r: any) => {
+        const stuList = courseEnrollments.get(r.course_id) || [];
+        stuList.push(r.student_id);
+        courseEnrollments.set(r.course_id, stuList);
+
+        const cList = studentEnrolledCourses.get(r.student_id) || [];
+        cList.push(r.course_id);
+        studentEnrolledCourses.set(r.student_id, cList);
+      });
+
+      const courseDocs = new Map<string, any[]>();
+      cdRows.forEach((doc: any) => {
+        const list = courseDocs.get(doc.course_id) || [];
+        const uploader = doc.uploaded_by_id ? userMap.get(doc.uploaded_by_id) : null;
+        list.push({
+          id: doc.id,
+          name: doc.name,
+          fileName: doc.file_name,
+          fileSize: doc.file_size,
+          fileType: doc.file_type,
+          category: doc.category,
+          description: doc.description || undefined,
+          dataUrl: doc.file_url,
+          uploadedBy: uploader?.name || "Faculty",
+          uploadedById: doc.uploaded_by_id || "",
+          uploadedAt: toIsoString(doc.uploaded_at),
+        });
+        courseDocs.set(doc.course_id, list);
+      });
+
+      const departments = deptRows.map((d: any) => ({
+        id: d.id,
+        name: d.name,
+        code: d.code,
+        head: d.head_name,
+        headOfDepartment: d.head_name,
+        building: d.building || undefined,
+        contactEmail: d.contact_email || undefined,
+        status: d.status,
+        description: d.description || undefined,
+        coursesCount: courseRows.filter((c: any) => c.department_id === d.id).length,
+      }));
+
+      const users = userRows.map((u: any) => ({
+        id: u.id,
+        name: u.name,
+        email: u.email,
+        role: u.role,
+        avatarUrl: u.avatar_url || "",
+        coverUrl: u.cover_url || undefined,
+        status: u.status,
+        phone: u.phone || undefined,
+        address: u.address || undefined,
+        bio: u.bio || undefined,
+        enrolledCourseIds: studentEnrolledCourses.get(u.id) || [],
+        departmentId: u.department_id,
+        departmentName: deptMap.get(u.department_id)?.name || undefined,
+        studentIdNumber: u.student_id_number || undefined,
+        employeeIdNumber: u.employee_id_number || undefined,
+        semester: u.semester ?? undefined,
+        program: u.program || undefined,
+        designation: u.designation || undefined,
+        qualification: u.qualification || undefined,
+        alternateEmail: u.alternate_email || undefined,
+        dateOfJoining: u.date_of_joining ? String(u.date_of_joining).slice(0, 10) : undefined,
+        researchInterests: u.research_interests || undefined,
+        phdMphilTitle: u.phd_mphil_title || undefined,
+        institution: u.institution || undefined,
+        joinedDate: toIsoString(u.joined_date),
+        createdAt: toIsoString(u.created_at),
+      }));
+
+      const courseMap = new Map<string, any>();
+      const courses = courseRows.map((c: any) => {
+        const dept = deptMap.get(c.department_id);
+        const facultyIds = courseInstructors.get(c.id) || [];
+        const facultyNames = facultyIds.map((fid) => userMap.get(fid)?.name).filter(Boolean);
+        const mapped = {
+          id: c.id,
+          courseCode: c.course_code,
+          code: c.course_code,
+          courseName: c.course_name,
+          title: c.course_name,
+          departmentId: c.department_id,
+          departmentCode: dept?.code || undefined,
+          departmentName: dept?.name || undefined,
+          semester: c.semester ?? undefined,
+          academicYear: c.academic_year || undefined,
+          facultyId: facultyIds[0] || "",
+          facultyIds,
+          facultyName: facultyNames[0] || "",
+          facultyNames,
+          enrolledStudentIds: courseEnrollments.get(c.id) || [],
+          description: c.description || "",
+          syllabus: c.syllabus || undefined,
+          credits: c.credits,
+          status: c.status,
+          documents: courseDocs.get(c.id) || [],
+        };
+        courseMap.set(c.id, mapped);
+        return mapped;
+      });
+
+      const asgResources = new Map<string, any[]>();
+      arRows.forEach((r: any) => {
+        const list = asgResources.get(r.assignment_id) || [];
+        list.push({
+          id: r.id,
+          name: r.name,
+          size: r.file_size,
+          type: r.file_type,
+          url: r.url || undefined,
+        });
+        asgResources.set(r.assignment_id, list);
+      });
+
+      const asgMap = new Map<string, any>();
+      const assignments = asgRows.map((a: any) => {
+        const course = courseMap.get(a.course_id);
+        const faculty = userMap.get(a.faculty_id);
+        const mapped = {
+          id: a.id,
+          courseId: a.course_id,
+          courseCode: course?.courseCode || "",
+          courseName: course?.courseName || "",
+          facultyId: a.faculty_id,
+          facultyName: faculty?.name || "Faculty",
+          title: a.title,
+          description: a.description || "",
+          instructions: a.instructions || "",
+          maxMarks: a.max_marks,
+          publishedAt: toIsoString(a.published_at || a.created_at),
+          dueAt: toIsoString(a.due_at),
+          allowLateSubmission: Boolean(a.allow_late_submission),
+          latePenaltyPercentPerDay: a.late_penalty_percent_per_day,
+          allowResubmission: Boolean(a.allow_resubmission),
+          maxResubmissions: a.max_resubmissions,
+          allowedFileTypes: safeJsonParse<string[]>(a.allowed_file_types, ["pdf", "docx", "zip"]),
+          maxFileSizeMb: a.max_file_size_mb,
+          resources: asgResources.get(a.id) || [],
+          status: a.status,
+          createdAt: toIsoString(a.created_at),
+        };
+        asgMap.set(a.id, mapped);
+        return mapped;
+      });
+
+      const subFileMap = new Map<string, any>();
+      sfRows.forEach((sf: any) => subFileMap.set(sf.submission_id, sf));
+
+      const auditByGrade = new Map<string, any[]>();
+      gatRows.forEach((t: any) => {
+        const list = auditByGrade.get(t.grade_id) || [];
+        const changer = t.changed_by ? userMap.get(t.changed_by) : null;
+        list.push({
+          action: t.action,
+          by: changer?.name || "Faculty",
+          at: toIsoString(t.changed_at),
+          oldMarks: t.old_marks !== null && t.old_marks !== undefined ? Number(t.old_marks) : undefined,
+          newMarks: t.new_marks !== null && t.new_marks !== undefined ? Number(t.new_marks) : undefined,
+        });
+        auditByGrade.set(t.grade_id, list);
+      });
+
+      const gradeBySub = new Map<string, any>();
+      gradeRows.forEach((g: any) => {
+        const faculty = userMap.get(g.faculty_id);
+        gradeBySub.set(g.submission_id, {
+          id: g.id,
+          submissionId: g.submission_id,
+          assignmentId: g.assignment_id,
+          studentId: g.student_id,
+          facultyId: g.faculty_id,
+          facultyName: faculty?.name || "Faculty",
+          gradedByName: faculty?.name || "Faculty",
+          marksObtained: Number(g.marks_obtained),
+          maxMarks: g.max_marks,
+          percentage: Number(g.percentage),
+          feedback: g.feedback || "",
+          internalNotes: g.internal_notes || undefined,
+          privateNotes: g.private_notes || undefined,
+          gradedAt: toIsoString(g.graded_at),
+          auditTrail: auditByGrade.get(g.id) || [],
+        });
+      });
+
+      const submissions = subRows.map((s: any) => {
+        const asg = asgMap.get(s.assignment_id);
+        const course = courseMap.get(s.course_id);
+        const student = userMap.get(s.student_id);
+        const sf = subFileMap.get(s.id);
+        const fileSizeFormatted = sf ? formatFileSize(Number(sf.file_size_bytes)) : "0 KB";
+        return {
+          id: s.id,
+          assignmentId: s.assignment_id,
+          assignmentTitle: asg?.title || "Assignment",
+          courseId: s.course_id,
+          courseCode: course?.courseCode || "",
+          courseName: course?.courseName || "",
+          studentId: s.student_id,
+          studentName: student?.name || "Student",
+          studentIdNumber: student?.student_id_number || "STU",
+          fileName: sf?.original_filename || "submission",
+          fileKey: sf?.file_key || undefined,
+          storedFileName: sf?.stored_filename || undefined,
+          fileSize: fileSizeFormatted,
+          fileType: sf?.mime_type || "application/octet-stream",
+          fileMetadata: sf
+            ? {
+                id: sf.id,
+                fileKey: sf.file_key,
+                originalFilename: sf.original_filename,
+                fileSize: Number(sf.file_size_bytes),
+                fileSizeFormatted,
+                mimeType: sf.mime_type,
+                extension: sf.extension,
+                sha256Hash: sf.sha256_hash,
+                uploadTime: toIsoString(sf.upload_time),
+                user: {
+                  id: s.student_id,
+                  name: student?.name || "Student",
+                  email: student?.email || "",
+                  role: "student",
+                  studentIdNumber: student?.student_id_number || undefined,
+                },
+                assignment: {
+                  id: s.assignment_id,
+                  title: asg?.title,
+                  courseId: s.course_id,
+                  courseCode: course?.courseCode,
+                  courseName: course?.courseName,
+                },
+                submission: {
+                  id: s.id,
+                  receiptId: s.receipt_id,
+                  version: s.version,
+                },
+              }
+            : undefined,
+          comments: s.comments || undefined,
+          submittedAt: toIsoString(s.submitted_at),
+          isLate: Boolean(s.is_late),
+          lateDays: s.late_days,
+          latePenaltyPercent: Number(s.late_penalty_percent),
+          version: s.version,
+          status: s.status,
+          receiptId: s.receipt_id,
+          grade: gradeBySub.get(s.id),
+        };
+      });
+
+      const notifications = notifRows.map((n: any) => ({
+        id: n.id,
+        userId: n.user_id,
+        roleScope: n.role_scope,
+        title: n.title,
+        message: n.message,
+        type: n.type,
+        isRead: Boolean(n.is_read),
+        actionTab: n.action_tab || undefined,
+        createdAt: toIsoString(n.created_at),
+      }));
+
+      const auditLogs = auditRows.map((l: any) => ({
+        id: l.id,
+        userId: l.user_id || "system",
+        userName: l.user_name,
+        userRole: l.user_role,
+        action: l.action,
+        entityType: l.entity_type || undefined,
+        targetEntity: l.target_entity || undefined,
+        entityId: l.entity_id || undefined,
+        details: l.details,
+        ipAddress: l.ip_address,
+        status: l.status || undefined,
+        timestamp: toIsoString(l.timestamp),
+      }));
+
+      const emailTemplates = tplRows.map((t: any) => ({
+        id: t.id,
+        key: t.template_key,
+        name: t.name,
+        subject: t.subject,
+        bodyTemplate: t.body_template,
+        lastUpdated: toIsoString(t.last_updated),
+      }));
+
+      return res.json({
+        success: true,
+        data: {
+          departments,
+          users,
+          courses,
+          assignments,
+          submissions,
+          notifications,
+          auditLogs,
+          emailTemplates,
+        },
+      });
+    } catch (err: any) {
+      console.error("[MySQL Bootstrap] Error:", err?.message || err);
+      return res.status(500).json({ success: false, error: err?.message || "Failed to load bootstrap data" });
+    }
+  });
+
+  // =========================================================================
+  // DEPARTMENTS
+  // =========================================================================
+  router.post("/departments", async (req, res) => {
+    try {
+      const d = req.body;
+      const db = getDbPool();
+      await db.query(
+        `INSERT INTO departments (id, name, code, head_name, building, contact_email, status, description)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           name = VALUES(name),
+           code = VALUES(code),
+           head_name = VALUES(head_name),
+           building = VALUES(building),
+           contact_email = VALUES(contact_email),
+           status = VALUES(status),
+           description = VALUES(description)`,
+        [
+          d.id,
+          d.name,
+          d.code,
+          d.headOfDepartment || d.head || "Department Head",
+          d.building || null,
+          d.contactEmail || null,
+          d.status || "active",
+          d.description || null,
+        ]
+      );
+      return res.json({ success: true });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  router.delete("/departments/:id", async (req, res) => {
+    try {
+      const db = getDbPool();
+      await db.query("UPDATE courses SET department_id = 'dept-1' WHERE department_id = ?", [req.params.id]);
+      await db.query("DELETE FROM departments WHERE id = ?", [req.params.id]);
+      return res.json({ success: true });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  // =========================================================================
+  // USERS & CREDENTIALS
+  // =========================================================================
+  router.post("/users", async (req, res) => {
+    try {
+      const u = req.body;
+      const db = getDbPool();
+      const deptId = u.departmentId || "dept-1";
+      const passwordHash = u.passwordHash || crypto.createHash("sha256").update("password123").digest("hex");
+
+      await db.query(
+        `INSERT INTO users (
+          id, name, email, password_hash, role, status, department_id,
+          student_id_number, employee_id_number, semester, program,
+          designation, qualification, alternate_email, date_of_joining,
+          research_interests, phd_mphil_title, institution, phone, address,
+          bio, avatar_url, cover_url, joined_date
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON DUPLICATE KEY UPDATE
+          name = VALUES(name),
+          email = VALUES(email),
+          role = VALUES(role),
+          status = VALUES(status),
+          department_id = VALUES(department_id),
+          student_id_number = VALUES(student_id_number),
+          employee_id_number = VALUES(employee_id_number),
+          semester = VALUES(semester),
+          program = VALUES(program),
+          designation = VALUES(designation),
+          qualification = VALUES(qualification),
+          alternate_email = VALUES(alternate_email),
+          date_of_joining = VALUES(date_of_joining),
+          research_interests = VALUES(research_interests),
+          phd_mphil_title = VALUES(phd_mphil_title),
+          institution = VALUES(institution),
+          phone = VALUES(phone),
+          address = VALUES(address),
+          bio = VALUES(bio),
+          avatar_url = VALUES(avatar_url),
+          cover_url = VALUES(cover_url)`,
+        [
+          u.id,
+          u.name,
+          u.email,
+          passwordHash,
+          u.role || "student",
+          u.status || "active",
+          deptId,
+          u.studentIdNumber || null,
+          u.employeeIdNumber || null,
+          u.semester ?? null,
+          u.program || null,
+          u.designation || null,
+          u.qualification || null,
+          u.alternateEmail || null,
+          toMysqlDate(u.dateOfJoining),
+          u.researchInterests || null,
+          u.phdMphilTitle || null,
+          u.institution || null,
+          u.phone || null,
+          u.address || null,
+          u.bio || null,
+          u.avatarUrl || null,
+          u.coverUrl || null,
+          toMysqlDatetime(u.joinedDate) || toMysqlDatetime(new Date()),
+        ]
+      );
+      return res.json({ success: true });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  router.patch("/users/:id/password", async (req, res) => {
+    try {
+      const db = getDbPool();
+      const { passwordHash } = req.body;
+      if (!passwordHash) return res.status(400).json({ success: false, error: "passwordHash required" });
+      await db.query("UPDATE users SET password_hash = ? WHERE id = ?", [passwordHash, req.params.id]);
+      return res.json({ success: true });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  router.delete("/users/:id", async (req, res) => {
+    try {
+      const db = getDbPool();
+      await db.query("DELETE FROM users WHERE id = ?", [req.params.id]);
+      return res.json({ success: true });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  // =========================================================================
+  // COURSES (with instructors, enrollments, documents)
+  // =========================================================================
+  router.post("/courses", async (req, res) => {
+    const conn = await getDbPool().getConnection();
+    try {
+      const c = req.body;
+      await conn.beginTransaction();
+
+      await conn.query(
+        `INSERT INTO courses (id, course_code, course_name, department_id, semester, academic_year, credits, description, syllabus, status)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           course_code = VALUES(course_code),
+           course_name = VALUES(course_name),
+           department_id = VALUES(department_id),
+           semester = VALUES(semester),
+           academic_year = VALUES(academic_year),
+           credits = VALUES(credits),
+           description = VALUES(description),
+           syllabus = VALUES(syllabus),
+           status = VALUES(status)`,
+        [
+          c.id,
+          c.courseCode || c.code,
+          c.courseName || c.title,
+          c.departmentId || "dept-1",
+          c.semester ?? null,
+          c.academicYear || null,
+          c.credits || 3,
+          c.description || null,
+          c.syllabus || null,
+          c.status || "active",
+        ]
+      );
+
+      // Sync instructors (only valid existing user IDs)
+      const facultyIds: string[] = Array.isArray(c.facultyIds)
+        ? c.facultyIds
+        : c.facultyId
+        ? [c.facultyId]
+        : [];
+      await conn.query("DELETE FROM course_instructors WHERE course_id = ?", [c.id]);
+      for (const fid of facultyIds) {
+        if (fid) {
+          const [exists]: any = await conn.query("SELECT id FROM users WHERE id = ? LIMIT 1", [fid]);
+          if (exists.length > 0) {
+            await conn.query(
+              "INSERT IGNORE INTO course_instructors (course_id, faculty_id) VALUES (?, ?)",
+              [c.id, fid]
+            );
+          }
+        }
+      }
+
+      // Sync student enrollments (only valid existing user IDs)
+      const studentIds: string[] = Array.isArray(c.enrolledStudentIds) ? c.enrolledStudentIds : [];
+      await conn.query("DELETE FROM course_enrollments WHERE course_id = ?", [c.id]);
+      for (const sid of studentIds) {
+        if (sid) {
+          const [exists]: any = await conn.query("SELECT id FROM users WHERE id = ? LIMIT 1", [sid]);
+          if (exists.length > 0) {
+            await conn.query(
+              "INSERT IGNORE INTO course_enrollments (course_id, student_id) VALUES (?, ?)",
+              [c.id, sid]
+            );
+          }
+        }
+      }
+
+      // Sync course documents if present
+      if (Array.isArray(c.documents)) {
+        await conn.query("DELETE FROM course_documents WHERE course_id = ?", [c.id]);
+        for (const doc of c.documents) {
+          await conn.query(
+            `INSERT INTO course_documents (id, course_id, name, file_name, file_size, file_type, category, description, file_url, uploaded_by_id, uploaded_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              doc.id,
+              c.id,
+              doc.name,
+              doc.fileName,
+              doc.fileSize || "0 KB",
+              doc.fileType || "application/octet-stream",
+              doc.category || "lecture",
+              doc.description || null,
+              doc.dataUrl || "",
+              doc.uploadedById || null,
+              toMysqlDatetime(doc.uploadedAt) || toMysqlDatetime(new Date()),
+            ]
+          );
+        }
+      }
+
+      await conn.commit();
+      return res.json({ success: true });
+    } catch (err: any) {
+      await conn.rollback();
+      return res.status(500).json({ success: false, error: err?.message });
+    } finally {
+      conn.release();
+    }
+  });
+
+  router.delete("/courses/:id", async (req, res) => {
+    try {
+      const db = getDbPool();
+      await db.query("DELETE FROM courses WHERE id = ?", [req.params.id]);
+      return res.json({ success: true });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  // =========================================================================
+  // ASSIGNMENTS
+  // =========================================================================
+  router.post("/assignments", async (req, res) => {
+    const conn = await getDbPool().getConnection();
+    try {
+      const a = req.body;
+      await conn.beginTransaction();
+
+      // Ensure faculty_id references a valid user row
+      let resolvedFacultyId = a.facultyId;
+      const [facRows]: any = await conn.query("SELECT id FROM users WHERE id = ? LIMIT 1", [resolvedFacultyId || ""]);
+      if (facRows.length === 0) {
+        const [fallbackFac]: any = await conn.query(
+          "SELECT id FROM users WHERE role IN ('faculty', 'admin') ORDER BY FIELD(role, 'faculty', 'admin') LIMIT 1"
+        );
+        resolvedFacultyId = fallbackFac[0]?.id || "user-fac-1";
+      }
+
+      await conn.query(
+        `INSERT INTO assignments (
+          id, course_id, faculty_id, title, description, instructions, max_marks,
+          published_at, due_at, allow_late_submission, late_penalty_percent_per_day,
+          allow_resubmission, max_resubmissions, allowed_file_types, max_file_size_mb, status, created_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON DUPLICATE KEY UPDATE
+          course_id = VALUES(course_id),
+          faculty_id = VALUES(faculty_id),
+          title = VALUES(title),
+          description = VALUES(description),
+          instructions = VALUES(instructions),
+          max_marks = VALUES(max_marks),
+          published_at = VALUES(published_at),
+          due_at = VALUES(due_at),
+          allow_late_submission = VALUES(allow_late_submission),
+          late_penalty_percent_per_day = VALUES(late_penalty_percent_per_day),
+          allow_resubmission = VALUES(allow_resubmission),
+          max_resubmissions = VALUES(max_resubmissions),
+          allowed_file_types = VALUES(allowed_file_types),
+          max_file_size_mb = VALUES(max_file_size_mb),
+          status = VALUES(status)`,
+        [
+          a.id,
+          a.courseId,
+          resolvedFacultyId,
+          a.title,
+          a.description || null,
+          a.instructions || null,
+          a.maxMarks || 100,
+          toMysqlDatetime(a.publishedAt),
+          toMysqlDatetime(a.dueAt) || toMysqlDatetime(new Date()),
+          a.allowLateSubmission ? 1 : 0,
+          a.latePenaltyPercentPerDay ?? 0,
+          a.allowResubmission ? 1 : 0,
+          a.maxResubmissions ?? 1,
+          JSON.stringify(a.allowedFileTypes || ["pdf", "docx", "zip"]),
+          a.maxFileSizeMb || 25,
+          a.status || "published",
+          toMysqlDatetime(a.createdAt) || toMysqlDatetime(new Date()),
+        ]
+      );
+
+      if (Array.isArray(a.resources)) {
+        await conn.query("DELETE FROM assignment_resources WHERE assignment_id = ?", [a.id]);
+        for (const r of a.resources) {
+          await conn.query(
+            `INSERT INTO assignment_resources (id, assignment_id, name, file_size, file_type, url)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+            [r.id, a.id, r.name, r.size || "0 KB", r.type || "file", r.url || null]
+          );
+        }
+      }
+
+      await conn.commit();
+      return res.json({ success: true });
+    } catch (err: any) {
+      await conn.rollback();
+      return res.status(500).json({ success: false, error: err?.message });
+    } finally {
+      conn.release();
+    }
+  });
+
+  router.delete("/assignments/:id", async (req, res) => {
+    try {
+      const db = getDbPool();
+      await db.query("DELETE FROM assignments WHERE id = ?", [req.params.id]);
+      return res.json({ success: true });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  // =========================================================================
+  // SUBMISSIONS & GRADES
+  // =========================================================================
+  router.post("/submissions", async (req, res) => {
+    const conn = await getDbPool().getConnection();
+    try {
+      const s = req.body;
+      await conn.beginTransaction();
+
+      await conn.query(
+        `INSERT INTO submissions (
+          id, assignment_id, course_id, student_id, receipt_id, version,
+          comments, submitted_at, is_late, late_days, late_penalty_percent, status
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON DUPLICATE KEY UPDATE
+          comments = VALUES(comments),
+          status = VALUES(status),
+          version = VALUES(version)`,
+        [
+          s.id,
+          s.assignmentId,
+          s.courseId,
+          s.studentId,
+          s.receiptId,
+          s.version || 1,
+          s.comments || null,
+          toMysqlDatetime(s.submittedAt) || toMysqlDatetime(new Date()),
+          s.isLate ? 1 : 0,
+          s.lateDays || 0,
+          s.latePenaltyPercent || 0,
+          s.status || "submitted",
+        ]
+      );
+
+      // Persist file metadata if available
+      const meta = s.fileMetadata;
+      const fileKey = meta?.fileKey || s.fileKey || `submission-${s.id}`;
+      const originalName = meta?.originalFilename || s.fileName || "submission";
+      const storedName = s.storedFileName || fileKey;
+      const sizeBytes = meta?.fileSize || parseFileSizeToBytes(s.fileSize);
+      const mimeType = meta?.mimeType || s.fileType || "application/octet-stream";
+      const ext = meta?.extension || (originalName.includes(".") ? originalName.split(".").pop() : "bin");
+      const sha256 =
+        meta?.sha256Hash && meta.sha256Hash.length === 64
+          ? meta.sha256Hash
+          : crypto.createHash("sha256").update(`${s.id}:${originalName}`).digest("hex");
+
+      await conn.query(
+        `INSERT INTO submission_files (
+          id, submission_id, file_key, original_filename, stored_filename,
+          file_size_bytes, mime_type, extension, sha256_hash, upload_time
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON DUPLICATE KEY UPDATE
+          original_filename = VALUES(original_filename),
+          file_size_bytes = VALUES(file_size_bytes)`,
+        [
+          meta?.id || `sf-${s.id}`,
+          s.id,
+          fileKey,
+          originalName,
+          storedName,
+          sizeBytes,
+          mimeType,
+          String(ext).slice(0, 32),
+          sha256,
+          toMysqlDatetime(meta?.uploadTime || s.submittedAt) || toMysqlDatetime(new Date()),
+        ]
+      );
+
+      await conn.commit();
+      return res.json({ success: true });
+    } catch (err: any) {
+      await conn.rollback();
+      return res.status(500).json({ success: false, error: err?.message });
+    } finally {
+      conn.release();
+    }
+  });
+
+  router.delete("/submissions/:id", async (req, res) => {
+    try {
+      const db = getDbPool();
+      await db.query("DELETE FROM submissions WHERE id = ?", [req.params.id]);
+      return res.json({ success: true });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  router.post("/submissions/:id/grade", async (req, res) => {
+    const conn = await getDbPool().getConnection();
+    try {
+      const g = req.body;
+      await conn.beginTransaction();
+
+      await conn.query("UPDATE submissions SET status = 'graded' WHERE id = ?", [req.params.id]);
+
+      await conn.query(
+        `INSERT INTO grades (
+          id, submission_id, assignment_id, student_id, faculty_id,
+          marks_obtained, max_marks, percentage, feedback, internal_notes, private_notes, graded_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON DUPLICATE KEY UPDATE
+          faculty_id = VALUES(faculty_id),
+          marks_obtained = VALUES(marks_obtained),
+          max_marks = VALUES(max_marks),
+          percentage = VALUES(percentage),
+          feedback = VALUES(feedback),
+          internal_notes = VALUES(internal_notes),
+          private_notes = VALUES(private_notes),
+          graded_at = VALUES(graded_at)`,
+        [
+          g.id,
+          req.params.id,
+          g.assignmentId,
+          g.studentId,
+          g.facultyId,
+          g.marksObtained,
+          g.maxMarks,
+          g.percentage,
+          g.feedback || null,
+          g.internalNotes || null,
+          g.privateNotes || null,
+          toMysqlDatetime(g.gradedAt) || toMysqlDatetime(new Date()),
+        ]
+      );
+
+      if (Array.isArray(g.auditTrail) && g.auditTrail.length > 0) {
+        const latest = g.auditTrail[g.auditTrail.length - 1];
+        await conn.query(
+          `INSERT INTO grade_audit_trail (id, grade_id, action, changed_by, old_marks, new_marks, changed_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`,
+          [
+            `gat-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+            g.id,
+            latest.action || "Grade Published",
+            g.facultyId || null,
+            latest.oldMarks ?? null,
+            latest.newMarks ?? g.marksObtained,
+            toMysqlDatetime(latest.at) || toMysqlDatetime(new Date()),
+          ]
+        );
+      }
+
+      await conn.commit();
+      return res.json({ success: true });
+    } catch (err: any) {
+      await conn.rollback();
+      return res.status(500).json({ success: false, error: err?.message });
+    } finally {
+      conn.release();
+    }
+  });
+
+  // =========================================================================
+  // NOTIFICATIONS, AUDIT LOGS & EMAIL TEMPLATES
+  // =========================================================================
+  router.post("/notifications", async (req, res) => {
+    try {
+      const n = req.body;
+      const db = getDbPool();
+      await db.query(
+        `INSERT INTO notifications (id, user_id, role_scope, title, message, type, is_read, action_tab, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE is_read = VALUES(is_read)`,
+        [
+          n.id,
+          n.userId,
+          n.roleScope || "all",
+          n.title,
+          n.message,
+          n.type || "system",
+          n.isRead ? 1 : 0,
+          n.actionTab || null,
+          toMysqlDatetime(n.createdAt) || toMysqlDatetime(new Date()),
+        ]
+      );
+      return res.json({ success: true });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  router.patch("/notifications/:id/read", async (req, res) => {
+    try {
+      const db = getDbPool();
+      await db.query("UPDATE notifications SET is_read = 1 WHERE id = ?", [req.params.id]);
+      return res.json({ success: true });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  router.patch("/notifications/read-all", async (req, res) => {
+    try {
+      const { userId } = req.body;
+      const db = getDbPool();
+      await db.query("UPDATE notifications SET is_read = 1 WHERE user_id = ? OR role_scope = 'all'", [userId]);
+      return res.json({ success: true });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  router.delete("/notifications", async (req, res) => {
+    try {
+      const userId = String(req.query.userId || "");
+      const db = getDbPool();
+      await db.query("DELETE FROM notifications WHERE user_id = ? OR role_scope = 'all'", [userId]);
+      return res.json({ success: true });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  router.post("/audit-logs", async (req, res) => {
+    try {
+      const l = req.body;
+      const db = getDbPool();
+      await db.query(
+        `INSERT INTO audit_logs (id, user_id, user_name, user_role, action, entity_type, target_entity, entity_id, details, ip_address, status, timestamp)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          l.id,
+          l.userId && l.userId !== "system" && l.userId !== "admin" ? l.userId : null,
+          l.userName || "System",
+          l.userRole || "admin",
+          l.action,
+          l.entityType || null,
+          l.targetEntity || null,
+          l.entityId || null,
+          l.details || "",
+          l.ipAddress || "127.0.0.1",
+          l.status || null,
+          toMysqlDatetime(l.timestamp) || toMysqlDatetime(new Date()),
+        ]
+      );
+      return res.json({ success: true });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  router.post("/email-templates", async (req, res) => {
+    try {
+      const t = req.body;
+      const db = getDbPool();
+      await db.query(
+        `INSERT INTO email_templates (id, template_key, name, subject, body_template)
+         VALUES (?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           name = VALUES(name),
+           subject = VALUES(subject),
+           body_template = VALUES(body_template)`,
+        [t.id, t.key, t.name, t.subject, t.bodyTemplate]
+      );
+      return res.json({ success: true });
+    } catch (err: any) {
+      return res.status(500).json({ success: false, error: err?.message });
+    }
+  });
+
+  return router;
+}
