@@ -3672,13 +3672,25 @@ export function createDbRouter(): express.Router {
   async function saveUserTelegramConnection(
     userId: string,
     chatId: string | null,
-    username: string | null
-  ): Promise<void> {
+    username: string | null,
+    autoEnableTwoFactor = false
+  ): Promise<{ twoFactorEnabled?: boolean; twoFactorMethod?: string }> {
+    let nextMethod: string | undefined;
+    let nextEnabled: boolean | undefined;
+
     const store = getLocalStore();
     const localUser = store.users.find((u) => u.id === userId);
     if (localUser) {
       localUser.telegramChatId = chatId || undefined;
       localUser.telegramUsername = username || undefined;
+      if (autoEnableTwoFactor && chatId) {
+        const channels = parseTwoFactorChannels(localUser.twoFactorMethod);
+        if (!channels.includes("telegram")) channels.push("telegram");
+        nextMethod = normalizeTwoFactorMethodString(channels.join(","));
+        nextEnabled = true;
+        localUser.twoFactorEnabled = true;
+        localUser.twoFactorMethod = nextMethod;
+      }
       saveLocalStore();
     }
 
@@ -3686,14 +3698,32 @@ export function createDbRouter(): express.Router {
       try {
         await ensureTwoFactorColumns();
         const db = getDbPool();
-        await db.query(
-          "UPDATE users SET telegram_chat_id = ?, telegram_username = ? WHERE id = ?",
-          [chatId, username, userId]
-        );
+        if (autoEnableTwoFactor && chatId) {
+          const [rows]: any = await db.query(
+            "SELECT two_factor_method FROM users WHERE id = ? LIMIT 1",
+            [userId]
+          );
+          const existingRaw = rows[0]?.two_factor_method || nextMethod || "email";
+          const channels = parseTwoFactorChannels(existingRaw);
+          if (!channels.includes("telegram")) channels.push("telegram");
+          nextMethod = normalizeTwoFactorMethodString(channels.join(","));
+          nextEnabled = true;
+          await db.query(
+            "UPDATE users SET telegram_chat_id = ?, telegram_username = ?, two_factor_enabled = 1, two_factor_method = ? WHERE id = ?",
+            [chatId, username, nextMethod, userId]
+          );
+        } else {
+          await db.query(
+            "UPDATE users SET telegram_chat_id = ?, telegram_username = ? WHERE id = ?",
+            [chatId, username, userId]
+          );
+        }
       } catch {
         markMysqlUnavailable();
       }
     }
+
+    return { twoFactorEnabled: nextEnabled, twoFactorMethod: nextMethod };
   }
 
   async function dispatchLoginTwoFactorOtp(
@@ -3868,53 +3898,59 @@ export function createDbRouter(): express.Router {
       const userId = req.params.id;
       const requestedCode = String(req.body?.code || "").trim();
 
-      // 1. Check if already linked via webhook or DB
-      const store = getLocalStore();
-      const localUser = store.users.find((u) => u.id === userId);
-      if (localUser?.telegramChatId && !requestedCode) {
-        return res.json({
-          success: true,
-          connected: true,
-          telegramChatId: localUser.telegramChatId,
-          telegramUsername: localUser.telegramUsername || undefined,
-        });
-      }
-
-      if (await isMysqlAvailable()) {
-        try {
-          await ensureTwoFactorColumns();
-          const db = getDbPool();
-          const [rows]: any = await db.query(
-            "SELECT telegram_chat_id, telegram_username FROM users WHERE id = ? LIMIT 1",
-            [userId]
-          );
-          if (rows.length > 0 && rows[0].telegram_chat_id && !requestedCode) {
-            return res.json({
-              success: true,
-              connected: true,
-              telegramChatId: rows[0].telegram_chat_id,
-              telegramUsername: rows[0].telegram_username || undefined,
-            });
-          }
-        } catch {
-          markMysqlUnavailable();
-        }
-      }
-
-      // 2. Poll recent Telegram updates for `/start <code>`
-      const activeTokens = Array.from(telegramLinkTokens.values()).filter(
-        (t) => t.userId === userId && (!requestedCode || t.code === requestedCode) && Date.now() <= t.expiresAt
-      );
-
-      if (activeTokens.length === 0) {
-        // Re-check DB in case webhook already consumed token and linked user!
+      const getExistingLinkedState = async () => {
+        const store = getLocalStore();
+        const localUser = store.users.find((u) => u.id === userId);
         if (localUser?.telegramChatId) {
-          return res.json({
-            success: true,
+          return {
             connected: true,
             telegramChatId: localUser.telegramChatId,
             telegramUsername: localUser.telegramUsername || undefined,
-          });
+            twoFactorEnabled: Boolean(localUser.twoFactorEnabled),
+            twoFactorMethod: normalizeTwoFactorMethodString(localUser.twoFactorMethod),
+          };
+        }
+        if (await isMysqlAvailable()) {
+          try {
+            await ensureTwoFactorColumns();
+            const db = getDbPool();
+            const [rows]: any = await db.query(
+              "SELECT telegram_chat_id, telegram_username, two_factor_enabled, two_factor_method FROM users WHERE id = ? LIMIT 1",
+              [userId]
+            );
+            if (rows.length > 0 && rows[0].telegram_chat_id) {
+              return {
+                connected: true,
+                telegramChatId: rows[0].telegram_chat_id,
+                telegramUsername: rows[0].telegram_username || undefined,
+                twoFactorEnabled: Boolean(rows[0].two_factor_enabled),
+                twoFactorMethod: normalizeTwoFactorMethodString(rows[0].two_factor_method),
+              };
+            }
+          } catch {
+            markMysqlUnavailable();
+          }
+        }
+        return null;
+      };
+
+      // 1. Check if already linked (when verifying status without a fresh pending code)
+      if (!requestedCode) {
+        const existing = await getExistingLinkedState();
+        if (existing) {
+          return res.json({ success: true, ...existing });
+        }
+      }
+
+      // 2. Match any active token issued for this user (even if user clicked Connect twice)
+      const activeTokens = Array.from(telegramLinkTokens.values()).filter(
+        (t) => t.userId === userId && Date.now() <= t.expiresAt
+      );
+
+      if (activeTokens.length === 0) {
+        const existingAfterWebhook = await getExistingLinkedState();
+        if (existingAfterWebhook) {
+          return res.json({ success: true, ...existingAfterWebhook });
         }
         return res.json({ success: true, connected: false });
       }
@@ -3938,11 +3974,15 @@ export function createDbRouter(): express.Router {
             ? String(msg.from.first_name)
             : "Telegram User";
 
-          telegramLinkTokens.delete(matched.code);
-          await saveUserTelegramConnection(userId, chatId, username);
+          for (const t of activeTokens) {
+            telegramLinkTokens.delete(t.code);
+          }
+
+          // Save Telegram link AND auto-enable 2FA with Telegram in one atomic server step
+          const updated2fa = await saveUserTelegramConnection(userId, chatId, username, true);
           void sendTelegramMessage(
             chatId,
-            `✅ <b>Connected to Scholaris Portal!</b>\nYour account is now linked for Two-Step Verification OTPs.`,
+            `✅ <b>Connected to Scholaris Portal!</b>\nYour account is now linked and Telegram 2FA is <b>ON</b>.`,
             "HTML"
           );
 
@@ -3951,8 +3991,15 @@ export function createDbRouter(): express.Router {
             connected: true,
             telegramChatId: chatId,
             telegramUsername: username,
+            twoFactorEnabled: updated2fa.twoFactorEnabled ?? true,
+            twoFactorMethod: updated2fa.twoFactorMethod ?? "telegram",
           });
         }
+      }
+
+      const existingFallback = await getExistingLinkedState();
+      if (existingFallback) {
+        return res.json({ success: true, ...existingFallback });
       }
 
       return res.json({ success: true, connected: false });
@@ -4033,10 +4080,10 @@ export function createDbRouter(): express.Router {
               ? String(msg.from.first_name)
               : "Telegram User";
             telegramLinkTokens.delete(code);
-            await saveUserTelegramConnection(record.userId, chatId, username);
+            await saveUserTelegramConnection(record.userId, chatId, username, true);
             await sendTelegramMessage(
               chatId,
-              `✅ <b>Connected to Scholaris Portal!</b>\nHello <b>${record.userName}</b>, your Telegram is now linked for instant 2FA login codes.`,
+              `✅ <b>Connected to Scholaris Portal!</b>\nHello <b>${record.userName}</b>, your Telegram is now linked and 2FA is ON.`,
               "HTML"
             );
           } else {

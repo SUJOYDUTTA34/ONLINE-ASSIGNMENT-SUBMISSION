@@ -561,11 +561,20 @@ export async function fetchTelegramRecentUpdates(): Promise<any[]> {
   const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
   if (!token) return [];
   try {
-    const res = await fetchWithTimeout(
-      `https://api.telegram.org/bot${encodeURIComponent(token)}/getUpdates?limit=40&timeout=0`,
-      { method: "GET" },
-      6000
-    );
+    const url = `https://api.telegram.org/bot${encodeURIComponent(token)}/getUpdates?limit=50&timeout=0`;
+    let res = await fetchWithTimeout(url, { method: "GET" }, 6000);
+
+    // If a webhook was previously configured on the bot, Telegram returns 409 Conflict for getUpdates.
+    // Remove the stale webhook (preserving pending updates) and retry getUpdates immediately.
+    if (res.status === 409) {
+      await fetchWithTimeout(
+        `https://api.telegram.org/bot${encodeURIComponent(token)}/deleteWebhook?drop_pending_updates=false`,
+        { method: "POST" },
+        5000
+      ).catch(() => {});
+      res = await fetchWithTimeout(url, { method: "GET" }, 6000);
+    }
+
     if (!res.ok) return [];
     const json: any = await res.json().catch(() => null);
     return Array.isArray(json?.result) ? json.result : [];

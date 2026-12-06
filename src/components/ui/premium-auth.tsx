@@ -455,6 +455,15 @@ export const AuthForm: React.FC<AuthFormProps> = ({
             e.preventDefault();
             void verifyTwoFactorCode(twoFactorCode);
           }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              const tag = (e.target as HTMLElement)?.tagName;
+              if (tag === 'INPUT') {
+                e.preventDefault();
+                e.currentTarget.requestSubmit();
+              }
+            }
+          }}
           className="space-y-3"
         >
           <div className="p-3 rounded-xl bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-800/60 space-y-1.5">
@@ -604,6 +613,15 @@ export const AuthForm: React.FC<AuthFormProps> = ({
           exit={{ opacity: 0, x: 8 }}
           transition={{ duration: 0.15 }}
           onSubmit={handleLogin}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              const tag = (e.target as HTMLElement)?.tagName;
+              if (tag === 'INPUT' || tag === 'SELECT') {
+                e.preventDefault();
+                e.currentTarget.requestSubmit();
+              }
+            }
+          }}
           className="space-y-3"
         >
           {/* Role Tab */}
@@ -725,7 +743,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
             id="premium-login-submit-btn"
             type="submit"
             variant="dark"
-            disabled={loading || !loginHumanProof}
+            disabled={loading}
             className="w-full mt-2"
             icon={loading ? <Loader2 className="w-4 h-4 animate-spin" /> : undefined}
           >
@@ -737,6 +755,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
               Don't have an account?{' '}
               <button
                 type="button"
+                tabIndex={-1}
                 onClick={() => {
                   setError(null);
                   setMode('register');
@@ -757,6 +776,15 @@ export const AuthForm: React.FC<AuthFormProps> = ({
           exit={{ opacity: 0, x: -8 }}
           transition={{ duration: 0.15 }}
           onSubmit={handleRegister}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+              const tag = (e.target as HTMLElement)?.tagName;
+              if (tag === 'INPUT' || tag === 'SELECT') {
+                e.preventDefault();
+                e.currentTarget.requestSubmit();
+              }
+            }
+          }}
           className="space-y-2.5"
         >
           {/* Sign Up Role Tab */}
@@ -1000,6 +1028,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
               Already have an account?{' '}
               <button
                 type="button"
+                tabIndex={-1}
                 onClick={() => {
                   setError(null);
                   setMode('login');

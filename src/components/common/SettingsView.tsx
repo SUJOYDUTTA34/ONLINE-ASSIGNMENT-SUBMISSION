@@ -21,7 +21,6 @@ import {
   ShieldCheck,
   CheckCircle2,
   AlertCircle,
-  Laptop,
   Eye,
   EyeOff,
   Volume2,
@@ -58,9 +57,13 @@ export const SettingsView: React.FC = () => {
   const [isDark, setIsDark] = useState<boolean>(() => {
     return document.documentElement.classList.contains('dark') || localStorage.getItem('theme') === 'dark';
   });
-  const [compactMode, setCompactMode] = useState<boolean>(() => {
-    return localStorage.getItem('setting_compact') === 'true' || document.body.getAttribute('data-compact') === 'true';
-  });
+
+  useEffect(() => {
+    document.body.removeAttribute('data-compact');
+    try {
+      localStorage.removeItem('setting_compact');
+    } catch {}
+  }, []);
 
   // Notification Preferences
   const [emailAlerts, setEmailAlerts] = useState<boolean>(() => {
@@ -93,7 +96,15 @@ export const SettingsView: React.FC = () => {
     deepLink: string;
     code: string;
     botUsername?: string;
-  } | null>(null);
+  } | null>(() => {
+    if (!user?.id || user?.telegramChatId) return null;
+    try {
+      const saved = sessionStorage.getItem(`oass_tg_pending_${user.id}`);
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
   const [isCheckingTg, setIsCheckingTg] = useState(false);
   const twoFactorLatestRef = React.useRef({ method: twoFactorMethod });
   twoFactorLatestRef.current = { method: twoFactorMethod };
@@ -121,28 +132,58 @@ export const SettingsView: React.FC = () => {
 
   // Auto-poll Telegram verification while waiting for user to press Start in Telegram
   useEffect(() => {
-    if (!tgLinkState || user?.telegramChatId) return;
-    let attempts = 0;
-    const timer = setInterval(async () => {
-      attempts += 1;
-      if (attempts > 24) {
-        clearInterval(timer);
-        return;
+    if (!tgLinkState || user?.telegramChatId) {
+      if (user?.id && user?.telegramChatId) {
+        try {
+          sessionStorage.removeItem(`oass_tg_pending_${user.id}`);
+        } catch {}
       }
+      return;
+    }
+    let attempts = 0;
+    const pollVerify = async () => {
+      attempts += 1;
+      if (attempts > 30) return false;
       const res = await verifyTelegramConnection(tgLinkState.code);
       if (res.success && res.connected) {
-        clearInterval(timer);
         setTgLinkState(null);
-        const latest = twoFactorLatestRef.current;
-        const currentChannels = parseTwoFactorChannels(latest.method);
-        if (!currentChannels.includes('telegram')) currentChannels.push('telegram');
-        const nextMethod = serializeTwoFactorChannels(currentChannels);
+        try {
+          sessionStorage.removeItem(`oass_tg_pending_${user.id}`);
+        } catch {}
+        const nextMethod =
+          res.twoFactorMethod ||
+          serializeTwoFactorChannels(
+            Array.from(new Set([...parseTwoFactorChannels(twoFactorLatestRef.current.method), 'telegram' as const]))
+          );
+        setTwoFactorEnabled(res.twoFactorEnabled ?? true);
         setTwoFactorMethod(nextMethod);
-        await saveTwoFactorSettings(true, nextMethod);
+        playAudioEffect('chime');
+        const msg = `Telegram (@${res.telegramUsername || 'Bot'}) connected and Two-Step Verification is ON!`;
+        setTwoFactorFeedback({ type: 'success', message: msg });
+        showToast({ type: 'success', title: 'Telegram 2FA Active', message: msg });
+        return true;
       }
-    }, 2500);
-    return () => clearInterval(timer);
-  }, [tgLinkState?.code, user?.telegramChatId]);
+      return false;
+    };
+
+    const timer = setInterval(() => {
+      void pollVerify().then((done) => {
+        if (done || attempts > 30) clearInterval(timer);
+      });
+    }, 2000);
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void pollVerify();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [tgLinkState?.code, user?.telegramChatId, user?.id]);
 
   if (!user) return null;
 
@@ -209,8 +250,19 @@ export const SettingsView: React.FC = () => {
 
   const handleToggleChannel = (channel: 'email' | 'telegram') => {
     const exists = activeTwoFactorChannels.includes(channel);
-    if (channel === 'telegram' && !exists && !user.telegramChatId) {
+    if (channel === 'telegram' && !user.telegramChatId) {
       void handleStartTelegramConnect();
+      return;
+    }
+
+    // One-click activation when 2FA is currently OFF
+    if (!twoFactorEnabled) {
+      const targetChannels: Array<'email' | 'telegram'> =
+        channel === 'telegram' ? (exists ? activeTwoFactorChannels : ['telegram']) : ['email'];
+      const nextMethod = serializeTwoFactorChannels(targetChannels);
+      setTwoFactorEnabled(true);
+      setTwoFactorMethod(nextMethod);
+      void saveTwoFactorSettings(true, nextMethod);
       return;
     }
 
@@ -247,29 +299,39 @@ export const SettingsView: React.FC = () => {
       });
       return;
     }
-    setTgLinkState({
+    const pendingInfo = {
       deepLink: res.deepLink,
       code: res.code,
       botUsername: res.botUsername,
-    });
+    };
+    setTgLinkState(pendingInfo);
+    try {
+      sessionStorage.setItem(`oass_tg_pending_${user.id}`, JSON.stringify(pendingInfo));
+    } catch {}
     window.open(res.deepLink, '_blank', 'noopener,noreferrer');
   };
 
   const handleManualVerifyTelegram = async () => {
-    if (!tgLinkState) return;
     setIsCheckingTg(true);
     setTwoFactorFeedback(null);
-    const res = await verifyTelegramConnection(tgLinkState.code);
+    const res = await verifyTelegramConnection(tgLinkState?.code);
     setIsCheckingTg(false);
     if (res.success && res.connected) {
       setTgLinkState(null);
-      const nextChannels = activeTwoFactorChannels.includes('telegram')
-        ? activeTwoFactorChannels
-        : [...activeTwoFactorChannels, 'telegram' as const];
-      const nextMethod = serializeTwoFactorChannels(nextChannels);
-      setTwoFactorEnabled(true);
+      try {
+        sessionStorage.removeItem(`oass_tg_pending_${user.id}`);
+      } catch {}
+      const nextMethod =
+        res.twoFactorMethod ||
+        serializeTwoFactorChannels(
+          Array.from(new Set([...activeTwoFactorChannels, 'telegram' as const]))
+        );
+      setTwoFactorEnabled(res.twoFactorEnabled ?? true);
       setTwoFactorMethod(nextMethod);
-      await saveTwoFactorSettings(true, nextMethod);
+      playAudioEffect('chime');
+      const msg = `Telegram (@${res.telegramUsername || 'Bot'}) connected and Two-Step Verification is ON!`;
+      setTwoFactorFeedback({ type: 'success', message: msg });
+      showToast({ type: 'success', title: 'Telegram 2FA Active', message: msg });
     } else {
       setTwoFactorFeedback({
         type: 'error',
@@ -293,22 +355,6 @@ export const SettingsView: React.FC = () => {
       type: 'info',
       title: nextDark ? 'Dark Theme Activated' : 'Light Theme Activated',
       message: nextDark ? 'Dark mode enabled with high contrast palette.' : 'Light mode enabled with high readability palette.',
-    });
-  };
-
-  const handleToggleCompact = (nextCompact: boolean) => {
-    setCompactMode(nextCompact);
-    localStorage.setItem('setting_compact', String(nextCompact));
-    if (nextCompact) {
-      document.body.setAttribute('data-compact', 'true');
-    } else {
-      document.body.removeAttribute('data-compact');
-    }
-    playAudioEffect('chime');
-    showToast({
-      type: 'info',
-      title: nextCompact ? 'Compact Tables Active' : 'Standard Tables Active',
-      message: nextCompact ? 'Table padding minimized for higher information density.' : 'Default comfortable table padding restored.',
     });
   };
 
@@ -510,37 +556,6 @@ export const SettingsView: React.FC = () => {
                   />
                 </button>
               </div>
-
-              {/* Compact Mode Switch */}
-              <div className="flex items-center justify-between p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800">
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-indigo-100 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shadow-xs">
-                    <Laptop className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <p className="text-xs font-bold text-slate-900 dark:text-white">Compact Table Mode</p>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Reduce padding in assignment lists and submission matrices
-                    </p>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  id="toggle-compact-mode-btn"
-                  role="switch"
-                  aria-checked={compactMode}
-                  onClick={() => handleToggleCompact(!compactMode)}
-                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-blue-500 ${
-                    compactMode ? 'bg-indigo-600' : 'bg-slate-300 dark:bg-slate-700'
-                  }`}
-                >
-                  <span
-                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                      compactMode ? 'translate-x-5' : 'translate-x-0'
-                    }`}
-                  />
-                </button>
-              </div>
             </div>
           </div>
 
@@ -700,8 +715,13 @@ export const SettingsView: React.FC = () => {
                 disabled={isSavingTwoFactor}
                 onClick={() => {
                   const next = !twoFactorEnabled;
+                  let safeMethod = twoFactorMethod;
+                  if (next && activeTwoFactorChannels.includes('telegram') && !user.telegramChatId) {
+                    safeMethod = 'email';
+                    setTwoFactorMethod('email');
+                  }
                   setTwoFactorEnabled(next);
-                  void saveTwoFactorSettings(next, twoFactorMethod);
+                  void saveTwoFactorSettings(next, safeMethod);
                 }}
                 className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none disabled:opacity-60 ${
                   twoFactorEnabled ? 'bg-emerald-600' : 'bg-slate-300 dark:bg-slate-700'
@@ -732,147 +752,149 @@ export const SettingsView: React.FC = () => {
                 )}
               </div>
 
-              {twoFactorEnabled && (
-                <>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                      Verification Channels (Use any one or combine Email + Telegram)
-                    </p>
-                    <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300">
-                      Active: {formatMethodSummary(twoFactorMethod)}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                  Verification Channels (1-Click Activate: Email, Telegram, or Both)
+                </p>
+                {twoFactorEnabled && (
+                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300">
+                    Active: {formatMethodSummary(twoFactorMethod)}
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {/* 1. Email OTP */}
+                <button
+                  type="button"
+                  disabled={isSavingTwoFactor}
+                  onClick={() => handleToggleChannel('email')}
+                  className={`text-left p-3 rounded-xl border transition-all cursor-pointer ${
+                    twoFactorEnabled && activeTwoFactorChannels.includes('email')
+                      ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/30 ring-1 ring-blue-500/30'
+                      : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 hover:border-slate-300 dark:hover:border-slate-700'
+                  }`}
+                >
+                  <div className="flex items-center justify-between mb-1">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
+                      <Mail className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                      Email OTP
                     </span>
+                    {twoFactorEnabled && activeTwoFactorChannels.includes('email') && (
+                      <CheckCircle2 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
+                    )}
                   </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                    {user.email}
+                  </p>
+                  <p className="text-[10px] font-semibold mt-1 text-blue-600 dark:text-blue-400">
+                    {twoFactorEnabled && activeTwoFactorChannels.includes('email')
+                      ? 'Enabled (Click to turn off)'
+                      : '1-Click to Enable Email 2FA'}
+                  </p>
+                </button>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {/* 1. Email OTP */}
-                    <button
-                      type="button"
-                      disabled={isSavingTwoFactor}
-                      onClick={() => handleToggleChannel('email')}
-                      className={`text-left p-3 rounded-xl border transition-all cursor-pointer ${
-                        activeTwoFactorChannels.includes('email')
-                          ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/30 ring-1 ring-blue-500/30'
-                          : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 hover:border-slate-300 dark:hover:border-slate-700'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between mb-1">
-                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
-                          <Mail className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                          Email OTP
-                        </span>
-                        {activeTwoFactorChannels.includes('email') && (
-                          <CheckCircle2 className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0" />
-                        )}
-                      </div>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                        {user.email}
-                      </p>
-                      <p className="text-[10px] font-semibold mt-1 text-blue-600 dark:text-blue-400">
-                        {activeTwoFactorChannels.includes('email') ? 'Enabled (Click to turn off)' : 'Click to enable'}
-                      </p>
-                    </button>
+                {/* 2. Telegram OTP */}
+                <div
+                  className={`p-3 rounded-xl border transition-all ${
+                    twoFactorEnabled && activeTwoFactorChannels.includes('telegram') && user.telegramChatId
+                      ? 'border-sky-500 bg-sky-50/70 dark:bg-sky-950/30 ring-1 ring-sky-500/30'
+                      : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    disabled={isSavingTwoFactor || isCheckingTg}
+                    onClick={() => handleToggleChannel('telegram')}
+                    className="w-full text-left cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
+                        <Send className="w-3.5 h-3.5 text-sky-500" />
+                        Telegram OTP
+                      </span>
+                      {twoFactorEnabled && activeTwoFactorChannels.includes('telegram') && user.telegramChatId && (
+                        <CheckCircle2 className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      {user.telegramChatId
+                        ? `Connected: @${user.telegramUsername || 'Telegram'}`
+                        : 'Free unlimited Telegram Bot'}
+                    </p>
+                  </button>
 
-                    {/* 2. Telegram OTP */}
-                    <div
-                      className={`p-3 rounded-xl border transition-all ${
-                        activeTwoFactorChannels.includes('telegram') && user.telegramChatId
-                          ? 'border-sky-500 bg-sky-50/70 dark:bg-sky-950/30 ring-1 ring-sky-500/30'
-                          : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40'
-                      }`}
-                    >
+                  <div className="mt-1.5 flex items-center justify-between gap-2">
+                    {!user.telegramChatId ? (
                       <button
                         type="button"
-                        disabled={isSavingTwoFactor || isCheckingTg}
-                        onClick={() => handleToggleChannel('telegram')}
-                        className="w-full text-left cursor-pointer"
+                        disabled={isCheckingTg}
+                        onClick={() => void handleStartTelegramConnect()}
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
                       >
-                        <div className="flex items-center justify-between mb-1">
-                          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
-                            <Send className="w-3.5 h-3.5 text-sky-500" />
-                            Telegram OTP
-                          </span>
-                          {activeTwoFactorChannels.includes('telegram') && user.telegramChatId && (
-                            <CheckCircle2 className="w-4 h-4 text-sky-600 dark:text-sky-400 shrink-0" />
-                          )}
-                        </div>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                          {user.telegramChatId
-                            ? `Connected: @${user.telegramUsername || 'Telegram'}`
-                            : 'Free unlimited Telegram Bot'}
-                        </p>
+                        <ExternalLink className="w-3 h-3" />
+                        {isCheckingTg ? 'Opening Bot...' : 'Connect & Enable Telegram'}
                       </button>
-
-                      <div className="mt-1.5 flex items-center justify-between gap-2">
-                        {!user.telegramChatId ? (
-                          <button
-                            type="button"
-                            disabled={isCheckingTg}
-                            onClick={() => void handleStartTelegramConnect()}
-                            className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-600 dark:text-sky-400 hover:underline cursor-pointer"
-                          >
-                            <ExternalLink className="w-3 h-3" />
-                            Connect Telegram
-                          </button>
-                        ) : (
-                          <>
-                            <span className="text-[10px] font-semibold text-sky-600 dark:text-sky-400">
-                              {activeTwoFactorChannels.includes('telegram') ? 'Enabled' : 'Paused'}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                const res = await disconnectTelegramAccount();
-                                if (res.success) {
-                                  setTwoFactorMethod(res.twoFactorMethod || 'email');
-                                  setTwoFactorFeedback({
-                                    type: 'success',
-                                    message: 'Telegram disconnected from Two-Step Verification.',
-                                  });
-                                }
-                              }}
-                              className="inline-flex items-center gap-1 text-[10px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
-                            >
-                              <Unlink className="w-3 h-3" />
-                              Disconnect
-                            </button>
-                          </>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Telegram Pending Link Verification Banner */}
-                  {tgLinkState && !user.telegramChatId && (
-                    <div className="p-3 rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800/70 space-y-2">
-                      <p className="text-xs font-bold text-sky-900 dark:text-sky-200">
-                        Step 1: Tap &ldquo;Start&rdquo; in Telegram Bot (@{tgLinkState.botUsername || 'ScholarisBot'})
-                      </p>
-                      <p className="text-[11px] text-sky-800/90 dark:text-sky-300/90">
-                        After pressing <strong>Start</strong> inside Telegram, this page detects your connection automatically in a few seconds—or click Verify Connection below.
-                      </p>
-                      <div className="flex flex-wrap gap-2">
-                        <a
-                          href={tgLinkState.deepLink}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5" />
-                          Open Telegram Bot
-                        </a>
+                    ) : (
+                      <>
+                        <span className="text-[10px] font-semibold text-sky-600 dark:text-sky-400">
+                          {twoFactorEnabled && activeTwoFactorChannels.includes('telegram')
+                            ? 'Enabled'
+                            : 'Connected (Click above to enable)'}
+                        </span>
                         <button
                           type="button"
-                          disabled={isCheckingTg}
-                          onClick={() => void handleManualVerifyTelegram()}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-sky-300 dark:border-sky-700 bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-300 text-xs font-semibold cursor-pointer"
+                          onClick={async () => {
+                            const res = await disconnectTelegramAccount();
+                            if (res.success) {
+                              setTwoFactorMethod(res.twoFactorMethod || 'email');
+                              setTwoFactorFeedback({
+                                type: 'success',
+                                message: 'Telegram disconnected from Two-Step Verification.',
+                              });
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 text-[10px] font-semibold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
                         >
-                          {isCheckingTg ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
-                          Verify Connection
+                          <Unlink className="w-3 h-3" />
+                          Disconnect
                         </button>
-                      </div>
-                    </div>
-                  )}
-                </>
+                      </>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {/* Telegram Pending Link Verification Banner */}
+              {tgLinkState && !user.telegramChatId && (
+                <div className="p-3 rounded-xl bg-sky-50 dark:bg-sky-950/40 border border-sky-200 dark:border-sky-800/70 space-y-2">
+                  <p className="text-xs font-bold text-sky-900 dark:text-sky-200">
+                    Tap &ldquo;Start&rdquo; in Telegram Bot (@{tgLinkState.botUsername || 'ScholarisBot'})
+                  </p>
+                  <p className="text-[11px] text-sky-800/90 dark:text-sky-300/90">
+                    After pressing <strong>Start</strong> inside Telegram, it will automatically connect and turn ON Telegram 2FA in a moment—or tap Verify Now.
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <a
+                      href={tgLinkState.deepLink}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      Open Telegram Bot
+                    </a>
+                    <button
+                      type="button"
+                      disabled={isCheckingTg}
+                      onClick={() => void handleManualVerifyTelegram()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-sky-300 dark:border-sky-700 bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-300 text-xs font-semibold cursor-pointer"
+                    >
+                      {isCheckingTg ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                      Verify Now
+                    </button>
+                  </div>
+                </div>
               )}
 
               {twoFactorFeedback && (

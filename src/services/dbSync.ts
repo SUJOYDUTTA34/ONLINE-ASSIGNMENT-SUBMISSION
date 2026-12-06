@@ -863,6 +863,8 @@ export async function verifyTelegramConnect(
   connected?: boolean;
   telegramChatId?: string;
   telegramUsername?: string;
+  twoFactorEnabled?: boolean;
+  twoFactorMethod?: string;
   error?: string;
 }> {
   try {

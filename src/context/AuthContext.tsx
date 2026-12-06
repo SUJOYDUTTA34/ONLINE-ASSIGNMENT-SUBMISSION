@@ -106,6 +106,8 @@ interface AuthContextType {
     connected?: boolean;
     telegramChatId?: string;
     telegramUsername?: string;
+    twoFactorEnabled?: boolean;
+    twoFactorMethod?: string;
     error?: string;
   }>;
   disconnectTelegramAccount: () => Promise<{ success: boolean; message?: string }>;
@@ -443,10 +445,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (!user) return { success: false, connected: false, error: 'No active session.' };
     const res = await verifyTelegramConnect(user.id, code);
     if (res.success && res.connected && res.telegramChatId) {
+      const existingChannels = String(user.twoFactorMethod || 'email')
+        .toLowerCase()
+        .split(/[,+|\s]+/)
+        .filter((s) => s === 'email' || s === 'telegram');
+      if (!existingChannels.includes('telegram')) existingChannels.push('telegram');
+      const fallbackMethod = ['email', 'telegram'].filter((c) => existingChannels.includes(c)).join(',') || 'telegram';
+
       const updatedUser: User = {
         ...user,
         telegramChatId: res.telegramChatId,
         telegramUsername: res.telegramUsername,
+        twoFactorEnabled: res.twoFactorEnabled ?? true,
+        twoFactorMethod: res.twoFactorMethod || fallbackMethod,
       };
       storage.saveUser(updatedUser);
       setUser(updatedUser);
