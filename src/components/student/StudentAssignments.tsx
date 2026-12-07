@@ -48,22 +48,16 @@ export const StudentAssignments: React.FC<StudentAssignmentsProps> = ({
     }
   }, [initialCourseId]);
 
-  if (!user) return null;
-
-  const courses = storage.getCourses();
-  const assignments = storage
-    .getAssignments(user)
-    .filter((a) => a.status === 'published');
-
   const [studentSubmissions, setStudentSubmissions] = useState<Submission[]>(() =>
-    storage.getSubmissions().filter((s) => s.studentId === user?.id)
+    user ? storage.getSubmissions(user).filter((s) => s.studentId === user.id) : []
   );
   const [asgToDelete, setAsgToDelete] = useState<Assignment | null>(null);
   const [refreshTrigger, setRefreshTrigger] = useState(0);
 
   useEffect(() => {
+    if (!user) return;
     const syncSubmissions = () => {
-      setStudentSubmissions(storage.getSubmissions(user).filter((s) => s.studentId === user?.id));
+      setStudentSubmissions(storage.getSubmissions(user).filter((s) => s.studentId === user.id));
     };
     syncSubmissions();
     window.addEventListener('oass:db-synced', syncSubmissions);
@@ -72,7 +66,14 @@ export const StudentAssignments: React.FC<StudentAssignmentsProps> = ({
       window.removeEventListener('oass:db-synced', syncSubmissions);
       window.removeEventListener('oass:submissions-updated', syncSubmissions);
     };
-  }, [user?.id, refreshTrigger]);
+  }, [user, refreshTrigger]);
+
+  if (!user) return null;
+
+  const courses = storage.getCourses();
+  const assignments = storage
+    .getAssignments(user)
+    .filter((a) => a.status === 'published');
 
   const handleDeleteSubmission = (submissionId: string, title: string) => {
     try {

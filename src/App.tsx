@@ -72,7 +72,7 @@ class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, Er
 }
 
 const AppContent: React.FC = () => {
-  const { user, isAuthenticated, isLoading, logout } = useAuth();
+  const { user, isAuthenticated, isRestoring, logout } = useAuth();
 
   // Auth Modals
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -87,7 +87,7 @@ const AppContent: React.FC = () => {
     initVisitorTracking(user);
   }, [user?.id, user?.email]);
 
-  if (isLoading) {
+  if (isRestoring) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200">
         <div className="flex flex-col items-center gap-3">

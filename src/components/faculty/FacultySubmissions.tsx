@@ -33,24 +33,15 @@ export const FacultySubmissions: React.FC<FacultySubmissionsProps> = ({
   onClearInitialSubmission,
 }) => {
   const { user } = useAuth();
-  if (!user) return null;
+  const { showToast } = useNotifications();
 
-  const allCourses = storage.getCourses();
-  const matchedCourses = user.role === 'admin'
-    ? allCourses
-    : allCourses.filter(
-        (c) => c.facultyId === user.id || (c.facultyIds && c.facultyIds.includes(user.id))
-      );
-  const courses = matchedCourses.length > 0 ? matchedCourses : allCourses;
-  const facultyCourseIds = courses.map((c) => c.id);
-
-  const assignments = storage.getAssignments(user);
   const [submissions, setSubmissions] = useState<Submission[]>(() =>
-    storage.getSubmissions(user)
+    user ? storage.getSubmissions(user) : []
   );
   const [syncing, setSyncing] = useState(false);
 
   const reloadSubmissions = useCallback(() => {
+    if (!user) return;
     setSubmissions(storage.getSubmissions(user));
   }, [user]);
 
@@ -65,6 +56,7 @@ export const FacultySubmissions: React.FC<FacultySubmissionsProps> = ({
   }, [reloadSubmissions]);
 
   useEffect(() => {
+    if (!user) return;
     void handleSyncFromServer();
     const onSynced = () => reloadSubmissions();
     window.addEventListener('oass:db-synced', onSynced);
@@ -73,7 +65,7 @@ export const FacultySubmissions: React.FC<FacultySubmissionsProps> = ({
       window.removeEventListener('oass:db-synced', onSynced);
       window.removeEventListener('oass:submissions-updated', onSynced);
     };
-  }, [handleSyncFromServer, reloadSubmissions]);
+  }, [user, handleSyncFromServer, reloadSubmissions]);
 
   // Filters State
   const [searchQuery, setSearchQuery] = useState('');
@@ -85,9 +77,21 @@ export const FacultySubmissions: React.FC<FacultySubmissionsProps> = ({
   const [gradingSubmission, setGradingSubmission] = useState<Submission | null>(
     initialSubmissionToGrade || null
   );
-  const { showToast } = useNotifications();
   const [receiptSubmission, setReceiptSubmission] = useState<Submission | null>(null);
   const [metadataSubmission, setMetadataSubmission] = useState<Submission | null>(null);
+
+  if (!user) return null;
+
+  const allCourses = storage.getCourses();
+  const matchedCourses = user.role === 'admin'
+    ? allCourses
+    : allCourses.filter(
+        (c) => c.facultyId === user.id || (c.facultyIds && c.facultyIds.includes(user.id))
+      );
+  const courses = matchedCourses.length > 0 ? matchedCourses : allCourses;
+  const facultyCourseIds = courses.map((c) => c.id);
+
+  const assignments = storage.getAssignments(user);
 
   const handleDeleteSubmission = (submissionId: string, studentName: string, title: string) => {
     if (window.confirm(`Are you sure you want to delete the submission by ${studentName} for "${title}"?`)) {

@@ -33,18 +33,19 @@ export const StudentSubmissions: React.FC<StudentSubmissionsProps> = ({
   onOpenQuickSubmit,
 }) => {
   const { user } = useAuth();
-  if (!user) return null;
+  const { showToast } = useNotifications();
 
   const [submissions, setSubmissions] = useState<Submission[]>(() =>
-    storage.getSubmissions(user).filter((s) => s.studentId === user.id)
+    user ? storage.getSubmissions(user).filter((s) => s.studentId === user.id) : []
   );
-  const assignments = storage.getAssignments(user);
 
   const reloadStudentSubmissions = useCallback(() => {
+    if (!user) return;
     setSubmissions(storage.getSubmissions(user).filter((s) => s.studentId === user.id));
   }, [user]);
 
   useEffect(() => {
+    if (!user) return;
     reloadStudentSubmissions();
     void storage.syncFromDatabase().then(() => {
       reloadStudentSubmissions();
@@ -56,14 +57,17 @@ export const StudentSubmissions: React.FC<StudentSubmissionsProps> = ({
       window.removeEventListener('oass:db-synced', onSynced);
       window.removeEventListener('oass:submissions-updated', onSynced);
     };
-  }, [reloadStudentSubmissions]);
+  }, [user, reloadStudentSubmissions]);
 
-  const { showToast } = useNotifications();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedReceiptSubmission, setSelectedReceiptSubmission] = useState<Submission | null>(null);
   const [selectedFeedbackSubmission, setSelectedFeedbackSubmission] = useState<Submission | null>(null);
   const [selectedMetadataSubmission, setSelectedMetadataSubmission] = useState<Submission | null>(null);
   const [submissionToDelete, setSubmissionToDelete] = useState<Submission | null>(null);
+
+  if (!user) return null;
+
+  const assignments = storage.getAssignments(user);
 
   const confirmDeleteSubmission = () => {
     if (!submissionToDelete) return;

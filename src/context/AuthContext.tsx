@@ -72,6 +72,7 @@ interface AuthContextType {
   user: User | null;
   isAuthenticated: boolean;
   isLoading: boolean;
+  isRestoring: boolean;
   login: (
     email: string,
     password?: string,
@@ -135,7 +136,8 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(false);
+  const [isRestoring, setIsRestoring] = useState(true);
 
   // Restore session immediately from local cache for instant page reload across PC/mobile/tablet,
   // then pre-warm anti-bot challenges and sync database silently in the background.
@@ -160,7 +162,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               const existing =
                 fromDir ||
                 (fromSnap && fromSnap.id === verifyResult.payload.userId ? fromSnap : undefined);
-              if (existing && existing.status === 'active') {
+              if (existing && String(existing.status || 'active').toLowerCase() !== 'inactive') {
                 activeUser = existing;
                 storage.setCurrentUserId(existing.id);
                 storage.setCurrentUserSnapshot(existing);
@@ -181,7 +183,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               const candidate =
                 fromDir ||
                 (fromSnap && fromSnap.id === serverSession.user.id ? fromSnap : undefined);
-              if (candidate && candidate.status === 'active') {
+              if (candidate && String(candidate.status || 'active').toLowerCase() !== 'inactive') {
                 activeUser = candidate;
                 const freshToken = await createSessionToken(candidate, 24 * 30);
                 storeSessionToken(freshToken, true);
@@ -205,6 +207,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } finally {
         if (!cancelled) {
           if (activeUser) setUser(activeUser);
+          setIsRestoring(false);
           setIsLoading(false);
         }
       }
@@ -219,7 +222,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             if (activeUser?.id) {
               const refreshed = storage.getUserById(activeUser.id);
               if (refreshed) {
-                if (refreshed.status === 'active') {
+                if (String(refreshed.status || 'active').toLowerCase() !== 'inactive') {
                   storage.setCurrentUserSnapshot(refreshed);
                   setUser({ ...refreshed });
                 } else {
@@ -356,7 +359,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       if (serverAuth.sessionToken) {
         setServerAuthToken(serverAuth.sessionToken, rememberMe);
       }
-      storage.saveUser(foundUser, foundUser);
+      storage.saveUser(foundUser, foundUser, true);
       storage.setCurrentUserSnapshot(foundUser, rememberMe);
       void storage.syncFromDatabase();
     } else {
@@ -417,7 +420,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (res.sessionToken) {
       setServerAuthToken(res.sessionToken, true);
     }
-    storage.saveUser(foundUser, foundUser);
+    storage.saveUser(foundUser, foundUser, true);
     storage.setCurrentUserSnapshot(foundUser, true);
     void storage.syncFromDatabase();
     return finalizeAuthenticatedSession(foundUser, true);
@@ -898,6 +901,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         user,
         isAuthenticated: !!user,
         isLoading,
+        isRestoring,
         login,
         completeTwoFactorLogin,
         resendTwoFactorCode,
