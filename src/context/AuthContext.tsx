@@ -264,9 +264,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const sessionToken = await createSessionToken(foundUser, sessionHours);
     storeSessionToken(sessionToken, rememberMe);
 
-    setUser(foundUser);
     storage.setCurrentUserId(foundUser.id, rememberMe);
     storage.setCurrentUserSnapshot(foundUser, rememberMe);
+
+    // Wait briefly for DB sync so submissions/assignments are immediately populated after login
+    await Promise.race([
+      storage.syncFromDatabase().catch(() => false),
+      new Promise((resolve) => setTimeout(resolve, 1200)),
+    ]);
+
+    setUser(foundUser);
 
     recordLoginAndNotify(foundUser).then((meta) => {
       storage.addAuditLog({
@@ -367,7 +374,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
       storage.saveUser(foundUser, foundUser, true);
       storage.setCurrentUserSnapshot(foundUser, rememberMe);
-      void storage.syncFromDatabase();
     } else {
       // Offline / local fallback
       await storage.syncFromDatabase();
@@ -428,7 +434,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     storage.saveUser(foundUser, foundUser, true);
     storage.setCurrentUserSnapshot(foundUser, true);
-    void storage.syncFromDatabase();
     return finalizeAuthenticatedSession(foundUser, true);
   };
 

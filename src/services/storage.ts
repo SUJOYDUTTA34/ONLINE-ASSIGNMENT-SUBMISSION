@@ -230,12 +230,17 @@ export const storage = {
       return true;
     }
 
-    // Retry any locally queued submissions that have not yet reached the backend
+    // Retry any locally queued submissions belonging to the active user
+    const activeUid = this.getCurrentUserId();
     const pendingSubs = getItem<Submission[]>(KEYS.PENDING_SUBMISSIONS, []);
     const remainingPending: Submission[] = [];
     const serverSubIds = new Set((data.submissions || []).map((s) => s.id));
     for (const pending of pendingSubs) {
       if (serverSubIds.has(pending.id)) {
+        continue;
+      }
+      if (activeUid && pending.studentId !== activeUid) {
+        remainingPending.push(pending);
         continue;
       }
       const res = await syncSubmissionToApi(pending);
@@ -248,10 +253,13 @@ export const storage = {
     }
     setItem(KEYS.PENDING_SUBMISSIONS, remainingPending);
 
-    // Merge any still-pending local submissions so they are never lost across refresh
+    // Merge only the active user's still-pending local submissions (never leak across users)
     const mergedSubmissions = [...(data.submissions || [])];
     for (const pending of remainingPending) {
-      if (!mergedSubmissions.some((s) => s.id === pending.id)) {
+      if (
+        (!activeUid || pending.studentId === activeUid) &&
+        !mergedSubmissions.some((s) => s.id === pending.id)
+      ) {
         mergedSubmissions.unshift(pending);
       }
     }
@@ -795,7 +803,6 @@ export const storage = {
     try {
       if (typeof localStorage !== 'undefined') {
         localStorage.removeItem(KEYS.SUBMISSIONS);
-        localStorage.removeItem(KEYS.PENDING_SUBMISSIONS);
         localStorage.removeItem(KEYS.AUDIT_LOGS);
         localStorage.removeItem(KEYS.NOTIFICATIONS);
         localStorage.removeItem(KEYS.CURRENT_USER_SNAPSHOT);
@@ -1346,7 +1353,9 @@ export const storage = {
       assignments.unshift(sanitizedAssignment);
     }
     setItem(KEYS.ASSIGNMENTS, assignments);
-    syncToApi('/assignments', 'POST', sanitizedAssignment);
+    if (resolvedCreator.role === 'admin' || resolvedCreator.role === 'faculty') {
+      syncToApi('/assignments', 'POST', sanitizedAssignment);
+    }
 
     this.addAuditLog({
       userId: resolvedCreator.id,

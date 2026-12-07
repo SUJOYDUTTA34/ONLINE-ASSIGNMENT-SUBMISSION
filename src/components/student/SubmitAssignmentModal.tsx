@@ -115,6 +115,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
   const [statusText, setStatusText] = useState('Uploading...');
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
+  const [syncWarning, setSyncWarning] = useState<string | null>(null);
   const [submittedFile, setSubmittedFile] = useState<{
     name: string;
     size: string;
@@ -434,6 +435,10 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
       const syncResult = await storage.syncSubmissionToServer(submission);
       if (!syncResult.success) {
         console.warn('[SubmitAssignmentModal] Submission queued for background sync:', syncResult.error);
+        setSyncWarning(
+          syncResult.error ||
+            'Saved in your browser only — could not reach the server database. Make sure you are running http://localhost:3000 and signed in.'
+        );
         showToast({
           type: 'warning',
           title: 'Saved Locally (Pending Server Sync)',
@@ -441,6 +446,8 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
             syncResult.error ||
             'Could not reach the server database right now. Sign in again or keep this tab open to sync so Admin/Teachers can view it.',
         });
+      } else {
+        setSyncWarning(null);
       }
 
       targetProgressRef.current = 100;
@@ -576,6 +583,16 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
                     Your coursework has been recorded with a digital verifiable receipt and securely stored.
                   </p>
                 </div>
+
+                {syncWarning && (
+                  <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs text-left flex items-start gap-2">
+                    <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
+                    <div>
+                      <p className="font-semibold">Pending Server / MySQL Sync</p>
+                      <p className="text-[11px] opacity-90 mt-0.5">{syncWarning}</p>
+                    </div>
+                  </div>
+                )}
 
                 {/* Receipt Details Card */}
                 <div className="p-4 sm:p-5 rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-900/50 text-left space-y-3 shadow-xs">

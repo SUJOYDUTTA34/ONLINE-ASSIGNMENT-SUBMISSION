@@ -122,7 +122,7 @@ export const StudentAssignments: React.FC<StudentAssignmentsProps> = ({
     dueDate.setDate(dueDate.getDate() + 30);
 
     const newAsg: Assignment = {
-      id: `asg-${Date.now()}`,
+      id: `asg-cw-${course.id}`,
       courseId: course.id,
       courseCode: course.code || course.courseCode || 'COURSE',
       courseName: course.title || course.courseName || 'Coursework',

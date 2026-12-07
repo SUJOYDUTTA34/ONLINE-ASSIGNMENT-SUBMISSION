@@ -178,7 +178,9 @@ async function startServer() {
 
         const submissionMeta = {
           id: body.submissionId || `sub-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`,
-          receiptId: body.receiptId || `REC-${Date.now().toString(36).toUpperCase()}`,
+          receiptId:
+            body.receiptId ||
+            `REC-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(2).toString("hex").toUpperCase()}`,
           version: Number(body.version) || 1,
         };
 

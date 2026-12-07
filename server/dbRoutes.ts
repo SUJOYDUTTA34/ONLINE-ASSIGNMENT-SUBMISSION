@@ -2238,6 +2238,61 @@ export function createDbRouter(): express.Router {
       conn = await getDbPool().getConnection();
       await conn.beginTransaction();
 
+      // Ensure parent course & assignment rows exist (e.g., student-initialized coursework submissions)
+      let resolvedCourseId = String(s.courseId || "").trim();
+      const [courseById]: any = await conn.query(
+        "SELECT id FROM courses WHERE id = ? LIMIT 1",
+        [resolvedCourseId]
+      );
+      if (courseById.length === 0 && s.courseCode) {
+        const [courseByCode]: any = await conn.query(
+          "SELECT id FROM courses WHERE course_code = ? LIMIT 1",
+          [String(s.courseCode).trim()]
+        );
+        if (courseByCode.length > 0) {
+          resolvedCourseId = courseByCode[0].id;
+        }
+      }
+
+      const [asgExists]: any = await conn.query(
+        "SELECT id, course_id FROM assignments WHERE id = ? LIMIT 1",
+        [s.assignmentId]
+      );
+      if (asgExists.length > 0) {
+        resolvedCourseId = resolvedCourseId || asgExists[0].course_id;
+      } else if (resolvedCourseId) {
+        const [ciRows]: any = await conn.query(
+          "SELECT faculty_id FROM course_instructors WHERE course_id = ? LIMIT 1",
+          [resolvedCourseId]
+        );
+        let resolvedFacId = ciRows[0]?.faculty_id;
+        if (!resolvedFacId) {
+          const [facFallback]: any = await conn.query(
+            "SELECT id FROM users WHERE role IN ('faculty', 'admin') ORDER BY FIELD(role, 'faculty', 'admin') LIMIT 1"
+          );
+          resolvedFacId = facFallback[0]?.id || effectiveStudentId;
+        }
+        const safeAsgTitle =
+          String(s.assignmentTitle || "").trim() ||
+          `${s.courseCode || "COURSE"} — Coursework & Assignment Submission`;
+        await conn.query(
+          `INSERT IGNORE INTO assignments (
+            id, course_id, faculty_id, title, description, instructions, max_marks,
+            published_at, due_at, allow_late_submission, late_penalty_percent_per_day,
+            allow_resubmission, max_resubmissions, allowed_file_types, max_file_size_mb, status, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, 100, NOW(), DATE_ADD(NOW(), INTERVAL 30 DAY), 1, 5, 1, 5, ?, 100, 'published', NOW())`,
+          [
+            s.assignmentId,
+            resolvedCourseId,
+            resolvedFacId,
+            safeAsgTitle.slice(0, 255),
+            `Coursework & assignment submission for ${s.courseName || s.courseCode || "Course"}.`,
+            "Upload your completed coursework document or archive up to 100 MB.",
+            JSON.stringify(["all", "pdf", "docx", "zip", "xlsx", "pptx"]),
+          ]
+        );
+      }
+
       await conn.query(
         `INSERT INTO submissions (
           id, assignment_id, course_id, student_id, receipt_id, version,
@@ -2250,7 +2305,7 @@ export function createDbRouter(): express.Router {
         [
           s.id,
           s.assignmentId,
-          s.courseId,
+          resolvedCourseId || s.courseId,
           effectiveStudentId,
           s.receiptId,
           s.version || 1,
