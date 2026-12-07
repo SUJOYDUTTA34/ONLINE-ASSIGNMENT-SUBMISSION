@@ -149,7 +149,9 @@ export const SettingsView: React.FC = () => {
       if (res.success && res.connected) {
         setTgLinkState(null);
         try {
-          sessionStorage.removeItem(`oass_tg_pending_${user.id}`);
+          if (user?.id) {
+            sessionStorage.removeItem(`oass_tg_pending_${user.id}`);
+          }
         } catch {}
         const nextMethod =
           res.twoFactorMethod ||

@@ -110,7 +110,7 @@ interface AuthContextType {
     twoFactorMethod?: string;
     error?: string;
   }>;
-  disconnectTelegramAccount: () => Promise<{ success: boolean; message?: string }>;
+  disconnectTelegramAccount: () => Promise<{ success: boolean; twoFactorMethod?: string; message?: string }>;
   loginWithGoogle: () => Promise<{ success: boolean; message?: string }>;
   register: (data: Partial<User> & { password?: string }) => Promise<{ success: boolean; message?: string }>;
   logout: () => void;
@@ -212,7 +212,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               window.dispatchEvent(new CustomEvent('oass:db-synced'));
             }
           })
-          .catch(() => {});
+          .catch(() => { });
       }, 150);
     }
 
@@ -450,7 +450,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         .split(/[,+|\s]+/)
         .filter((s) => s === 'email' || s === 'telegram');
       if (!existingChannels.includes('telegram')) existingChannels.push('telegram');
-      const fallbackMethod = ['email', 'telegram'].filter((c) => existingChannels.includes(c)).join(',') || 'telegram';
+      const fallbackMethod = (['email', 'telegram'] as const).filter((c) => existingChannels.includes(c)).join(',') || 'telegram';
 
       const updatedUser: User = {
         ...user,
@@ -479,7 +479,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
     storage.saveUser(updatedUser);
     setUser(updatedUser);
-    return { success: true };
+    return { success: true, twoFactorMethod: updatedUser.twoFactorMethod };
   };
 
   const loginWithGoogle = async () => {
@@ -522,8 +522,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         role === 'admin'
           ? 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80'
           : role === 'faculty'
-          ? 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80'
-          : 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80',
+            ? 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80'
+            : 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80',
       status: 'active',
       phone: data.phone || '+91 98765 43210',
       departmentId: dept.id,
