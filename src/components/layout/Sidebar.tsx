@@ -23,6 +23,7 @@ import {
   X,
   GraduationCap,
   Mail,
+  Globe,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -87,6 +88,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'notifications', label: 'Notifications', icon: Bell },
     { id: 'contact-authority', label: 'Contact Authority', icon: Mail },
     { id: 'profile', label: 'Admin Profile', icon: UserIcon },
+    { id: 'visitor-logs', label: 'Visitor Logs', icon: Globe },
     { id: 'settings', label: 'System Settings', icon: Settings },
   ];
 

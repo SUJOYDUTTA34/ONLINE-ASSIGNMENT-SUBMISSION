@@ -1178,6 +1178,9 @@ export function sendFacultyPermissionEmail(params: {
 
 const VISITOR_LOG_ID_KEY = 'oass_visitor_log_id_v1';
 const VISITOR_GPS_DENIED_KEY = 'oass_visitor_gps_denied_v1';
+const VISITOR_STARTED_AT_KEY = 'oass_visitor_started_at_v1';
+
+let visitorCleanupFn: (() => void) | null = null;
 
 function getOrCreateVisitId(): string {
   try {
@@ -1191,6 +1194,84 @@ function getOrCreateVisitId(): string {
   }
 }
 
+function getOrCreateVisitStartMs(): number {
+  try {
+    const raw = sessionStorage.getItem(VISITOR_STARTED_AT_KEY);
+    if (raw) {
+      const parsed = Number(raw);
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    }
+    const now = Date.now();
+    sessionStorage.setItem(VISITOR_STARTED_AT_KEY, String(now));
+    return now;
+  } catch {
+    return Date.now();
+  }
+}
+
+function getElapsedVisitSeconds(): number {
+  const start = getOrCreateVisitStartMs();
+  return Math.max(0, Math.round((Date.now() - start) / 1000));
+}
+
+export interface VisitorLogRecord {
+  id: string;
+  user_id?: string | null;
+  user_name?: string | null;
+  user_email?: string | null;
+  user_role?: string;
+  ip_address: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  accuracy_meters?: number | null;
+  geolocation?: string;
+  google_maps_url?: string | null;
+  location_source?: string;
+  page_url?: string | null;
+  timezone?: string | null;
+  user_agent?: string | null;
+  browser_name?: string;
+  visited_at_ist?: string;
+  updated_at_ist?: string;
+  visited_at?: string;
+  last_seen_at?: string;
+  duration_seconds?: number;
+}
+
+export async function fetchVisitorLogsFromServer(): Promise<{
+  success: boolean;
+  visitors: VisitorLogRecord[];
+  mode?: string;
+  error?: string;
+}> {
+  try {
+    const res = await fetchWithTimeout(
+      getApiUrl('/api/db/visitor-logs'),
+      { headers: getAuthHeaders() },
+      12000
+    );
+    const json = await safeJsonResponse(res);
+    if (!json || !res.ok) {
+      return {
+        success: false,
+        visitors: [],
+        error: json?.error || `Failed to load visitor logs (HTTP ${res.status}).`,
+      };
+    }
+    return {
+      success: true,
+      visitors: Array.isArray(json.visitors) ? json.visitors : [],
+      mode: json.mode,
+    };
+  } catch (err: any) {
+    return {
+      success: false,
+      visitors: [],
+      error: err?.message || 'Network error fetching visitor logs.',
+    };
+  }
+}
+
 export async function recordVisitorLocation(params?: {
   userId?: string;
   userName?: string;
@@ -1199,14 +1280,23 @@ export async function recordVisitorLocation(params?: {
   latitude?: number;
   longitude?: number;
   accuracyMeters?: number;
+  durationSeconds?: number;
+  isHeartbeat?: boolean;
+  keepalive?: boolean;
 }): Promise<void> {
   if (typeof fetch === 'undefined' || typeof window === 'undefined') return;
   try {
     const visitId = getOrCreateVisitId();
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
+    const durationSeconds =
+      typeof params?.durationSeconds === 'number'
+        ? params.durationSeconds
+        : getElapsedVisitSeconds();
+
     await fetch(getApiUrl('/api/db/visitor-logs'), {
       method: 'POST',
       headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      keepalive: Boolean(params?.keepalive),
       body: JSON.stringify({
         visitId,
         userId: params?.userId,
@@ -1216,6 +1306,8 @@ export async function recordVisitorLocation(params?: {
         latitude: params?.latitude,
         longitude: params?.longitude,
         accuracyMeters: params?.accuracyMeters,
+        durationSeconds,
+        isHeartbeat: Boolean(params?.isHeartbeat),
         timezone,
         pageUrl: window.location.pathname || '/',
       }),
@@ -1230,6 +1322,11 @@ export function initVisitorTracking(
 ): void {
   if (typeof window === 'undefined') return;
 
+  if (visitorCleanupFn) {
+    visitorCleanupFn();
+    visitorCleanupFn = null;
+  }
+
   const userPayload = user
     ? {
         userId: user.id,
@@ -1239,10 +1336,45 @@ export function initVisitorTracking(
       }
     : undefined;
 
-  // 1. Immediately capture visitor IP, IP geolocation & visit timestamp
+  // 1. Immediately capture visitor IP, browser, IP geolocation, Google Maps URL & visit start time
+  getOrCreateVisitStartMs();
   void recordVisitorLocation(userPayload);
 
-  // 2. Request accurate GPS coordinates (prompts browser permission if not explicitly denied)
+  // 2. Periodic heartbeat & exit flush so visit duration stays accurate
+  const sendHeartbeat = (keepalive = false) => {
+    void recordVisitorLocation({
+      ...userPayload,
+      durationSeconds: getElapsedVisitSeconds(),
+      isHeartbeat: true,
+      keepalive,
+    });
+  };
+
+  const intervalId = window.setInterval(() => {
+    if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+      sendHeartbeat(false);
+    }
+  }, 15000);
+
+  const handleVisibilityChange = () => {
+    if (document.visibilityState === 'hidden') {
+      sendHeartbeat(true);
+    }
+  };
+  const handlePageHide = () => {
+    sendHeartbeat(true);
+  };
+
+  document.addEventListener('visibilitychange', handleVisibilityChange);
+  window.addEventListener('pagehide', handlePageHide);
+
+  visitorCleanupFn = () => {
+    window.clearInterval(intervalId);
+    document.removeEventListener('visibilitychange', handleVisibilityChange);
+    window.removeEventListener('pagehide', handlePageHide);
+  };
+
+  // 3. Request accurate GPS coordinates (prompts browser permission if not explicitly denied)
   if (typeof navigator === 'undefined' || !('geolocation' in navigator)) return;
 
   const requestGps = () => {
@@ -1256,6 +1388,7 @@ export function initVisitorTracking(
           latitude: position.coords.latitude,
           longitude: position.coords.longitude,
           accuracyMeters: position.coords.accuracy,
+          durationSeconds: getElapsedVisitSeconds(),
         });
       },
       (err) => {

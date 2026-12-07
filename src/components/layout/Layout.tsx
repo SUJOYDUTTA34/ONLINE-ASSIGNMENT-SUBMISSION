@@ -29,6 +29,7 @@ import { UserManagement } from '../admin/UserManagement';
 import { CourseManagement } from '../admin/CourseManagement';
 import { DepartmentManagement } from '../admin/DepartmentManagement';
 import { AuditLogsView } from '../admin/AuditLogsView';
+import { VisitorLogsView } from '../admin/VisitorLogsView';
 import { SystemReportsView } from '../admin/SystemReportsView';
 
 // Common Views

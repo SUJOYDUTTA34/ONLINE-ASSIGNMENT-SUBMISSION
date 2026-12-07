@@ -336,9 +336,24 @@ export function createDbRouter(): express.Router {
           user_agent TEXT NULL,
           visited_at_ist VARCHAR(64) NOT NULL,
           updated_at_ist VARCHAR(64) NULL,
+          duration_seconds INT NOT NULL DEFAULT 0,
           visited_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
       `);
+
+      try {
+        const [durCol]: any = await db.query(
+          `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
+           WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'visitor_location_logs' AND COLUMN_NAME = 'duration_seconds' LIMIT 1`
+        );
+        if (!durCol || durCol.length === 0) {
+          await db.query(
+            `ALTER TABLE visitor_location_logs ADD COLUMN duration_seconds INT NOT NULL DEFAULT 0`
+          );
+        }
+      } catch {
+        // Non-fatal if column already exists or DDL is restricted
+      }
 
       // Initial backfill of user_two_factor_status & user_password_hashes for existing users
       const [existingUsers]: any = await db.query(
@@ -6004,28 +6019,60 @@ export function createDbRouter(): express.Router {
     return null;
   }
 
+  function parseBrowserLabel(uaInput: string): string {
+    const ua = String(uaInput || "").trim();
+    if (!ua) return "Unknown Browser";
+
+    let browser = "Web Browser";
+    const edgeMatch = ua.match(/Edg(?:e|A|iOS)?\/(\d+)/i);
+    const oprMatch = ua.match(/(?:OPR|Opera)\/(\d+)/i);
+    const samsungMatch = ua.match(/SamsungBrowser\/(\d+)/i);
+    const firefoxMatch = ua.match(/(?:Firefox|FxiOS)\/(\d+)/i);
+    const chromeMatch = ua.match(/(?:Chrome|CriOS)\/(\d+)/i);
+    const safariMatch = ua.match(/Version\/(\d+(?:\.\d+)?).*Safari/i);
+
+    if (edgeMatch) browser = `Edge ${edgeMatch[1]}`;
+    else if (oprMatch) browser = `Opera ${oprMatch[1]}`;
+    else if (samsungMatch) browser = `Samsung Internet ${samsungMatch[1]}`;
+    else if (firefoxMatch) browser = `Firefox ${firefoxMatch[1]}`;
+    else if (chromeMatch && !/Edg|OPR/i.test(ua)) {
+      browser = ua.includes("Brave") ? `Brave ${chromeMatch[1]}` : `Chrome ${chromeMatch[1]}`;
+    } else if (safariMatch) browser = `Safari ${safariMatch[1]}`;
+    else if (/Safari/i.test(ua)) browser = "Safari";
+
+    let os = "";
+    if (/Android/i.test(ua)) os = "Android";
+    else if (/iPhone|iPad|iPod/i.test(ua)) os = "iOS";
+    else if (/Windows NT/i.test(ua)) os = "Windows";
+    else if (/Mac OS X|Macintosh/i.test(ua)) os = "macOS";
+    else if (/Linux/i.test(ua)) os = "Linux";
+
+    return os ? `${browser} (${os})` : browser;
+  }
+
   router.post("/visitor-logs", async (req, res) => {
     try {
       const {
         visitId,
-        userId,
-        userName,
-        userEmail,
-        userRole,
         latitude,
         longitude,
         accuracyMeters,
         timezone,
         pageUrl,
+        durationSeconds,
+        isHeartbeat,
       } = req.body || {};
 
       const id =
         String(visitId || "").trim().slice(0, 80) ||
         `vis-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
       const ipAddress = extractClientIp(req);
-      const geo = await lookupIpLocation(req, ipAddress);
-      const resolvedTz = String(timezone || geo.timezone || "Asia/Kolkata").slice(0, 100);
       const userAgent = String(req.headers["user-agent"] || "Web Browser");
+      const browserName = parseBrowserLabel(userAgent);
+      const parsedDuration = Number(durationSeconds);
+      const clientDurationSec = Number.isFinite(parsedDuration)
+        ? Math.max(0, Math.min(86400, Math.round(parsedDuration)))
+        : 0;
 
       const parsedLat = latitude !== undefined && latitude !== null && latitude !== "" ? Number(latitude) : NaN;
       const parsedLng = longitude !== undefined && longitude !== null && longitude !== "" ? Number(longitude) : NaN;
@@ -6037,6 +6084,27 @@ export function createDbRouter(): express.Router {
         parsedLng >= -180 &&
         parsedLng <= 180;
 
+      const now = new Date();
+      const nowIso = now.toISOString();
+      const nowIst = formatIstFull(now);
+      const authUser = req.authUser;
+      const cleanUserId = authUser ? authUser.id.slice(0, 64) : null;
+      const cleanUserName = authUser ? authUser.name.slice(0, 150) : null;
+      const cleanUserEmail = authUser ? authUser.email.slice(0, 180) : null;
+      const cleanUserRole = authUser ? authUser.role.slice(0, 32) : "visitor";
+      const cleanPageUrl = pageUrl ? String(pageUrl).slice(0, 255) : null;
+
+      // Skip external IP lookup on repeat duration heartbeats when location isn't changing
+      const store = getLocalStore();
+      const existingLocalIdx = store.visitorLogs.findIndex((v) => v.id === id);
+      const shouldResolveGeo = !isHeartbeat || hasGps || existingLocalIdx < 0;
+
+      let geo: { location?: string; timezone?: string; latitude?: number | null; longitude?: number | null } = {};
+      if (shouldResolveGeo) {
+        geo = await lookupIpLocation(req, ipAddress);
+      }
+
+      const resolvedTz = String(timezone || geo.timezone || "Asia/Kolkata").slice(0, 100);
       const finalLat = hasGps
         ? Number(parsedLat.toFixed(7))
         : geo.latitude !== undefined && geo.latitude !== null
@@ -6066,15 +6134,6 @@ export function createDbRouter(): express.Router {
           ? `https://www.google.com/maps?q=${finalLat},${finalLng}`
           : null;
 
-      const now = new Date();
-      const nowIst = formatIstFull(now);
-      const authUser = req.authUser;
-      const cleanUserId = authUser ? authUser.id.slice(0, 64) : null;
-      const cleanUserName = authUser ? authUser.name.slice(0, 150) : null;
-      const cleanUserEmail = authUser ? authUser.email.slice(0, 180) : null;
-      const cleanUserRole = authUser ? authUser.role.slice(0, 32) : "visitor";
-      const cleanPageUrl = pageUrl ? String(pageUrl).slice(0, 255) : null;
-
       let savedToDb = false;
       let dbError: string | undefined;
 
@@ -6084,13 +6143,77 @@ export function createDbRouter(): express.Router {
         mysqlReady = probe.connected;
       }
 
+      const upsertLocalVisitor = () => {
+        if (existingLocalIdx < 0) {
+          store.visitorLogs.unshift({
+            id,
+            user_id: cleanUserId,
+            user_name: cleanUserName,
+            user_email: cleanUserEmail,
+            user_role: cleanUserRole,
+            ip_address: ipAddress,
+            latitude: finalLat,
+            longitude: finalLng,
+            accuracy_meters: accuracyVal,
+            geolocation: geolocationLabel,
+            google_maps_url: googleMapsUrl,
+            location_source: locationSource,
+            page_url: cleanPageUrl,
+            timezone: resolvedTz,
+            user_agent: userAgent,
+            browser_name: browserName,
+            visited_at_ist: nowIst,
+            updated_at_ist: nowIst,
+            visited_at: nowIso,
+            last_seen_at: nowIso,
+            duration_seconds: clientDurationSec,
+          });
+          if (store.visitorLogs.length > 500) {
+            store.visitorLogs = store.visitorLogs.slice(0, 500);
+          }
+        } else {
+          const ex = store.visitorLogs[existingLocalIdx];
+          const shouldOverwriteLoc = hasGps || (ex.location_source !== "gps" && finalLat !== null);
+          const elapsedFromStart = Math.max(
+            0,
+            Math.round((now.getTime() - new Date(ex.visited_at).getTime()) / 1000)
+          );
+          store.visitorLogs[existingLocalIdx] = {
+            ...ex,
+            user_id: cleanUserId ?? ex.user_id,
+            user_name: cleanUserName ?? ex.user_name,
+            user_email: cleanUserEmail ?? ex.user_email,
+            user_role: cleanUserRole !== "visitor" ? cleanUserRole : ex.user_role || "visitor",
+            ip_address: ipAddress,
+            latitude: shouldOverwriteLoc ? finalLat : ex.latitude,
+            longitude: shouldOverwriteLoc ? finalLng : ex.longitude,
+            accuracy_meters: hasGps ? accuracyVal : ex.accuracy_meters,
+            geolocation: shouldOverwriteLoc ? geolocationLabel : ex.geolocation,
+            google_maps_url: shouldOverwriteLoc ? googleMapsUrl : ex.google_maps_url,
+            location_source: shouldOverwriteLoc ? locationSource : ex.location_source,
+            page_url: cleanPageUrl ?? ex.page_url,
+            timezone: resolvedTz || ex.timezone,
+            user_agent: userAgent || ex.user_agent,
+            browser_name: browserName || ex.browser_name,
+            updated_at_ist: nowIst,
+            last_seen_at: nowIso,
+            duration_seconds: Math.max(ex.duration_seconds || 0, clientDurationSec, elapsedFromStart),
+          };
+        }
+        saveLocalStore();
+      };
+
+      // Always keep localStore updated as fast fallback / offline mirror
+      upsertLocalVisitor();
+
       if (mysqlReady) {
         try {
           await ensureExtendedAuditTables();
           const db = getDbPool();
           const [existingRows]: any = await db.query(
             `SELECT id, user_id, user_name, user_email, user_role,
-                    latitude, longitude, accuracy_meters, geolocation, google_maps_url, location_source, page_url
+                    latitude, longitude, accuracy_meters, geolocation, google_maps_url, location_source, page_url,
+                    visited_at, duration_seconds
              FROM visitor_location_logs WHERE id = ? LIMIT 1`,
             [id]
           );
@@ -6100,8 +6223,8 @@ export function createDbRouter(): express.Router {
               `INSERT INTO visitor_location_logs (
                 id, user_id, user_name, user_email, user_role, ip_address,
                 latitude, longitude, accuracy_meters, geolocation, google_maps_url,
-                location_source, page_url, timezone, user_agent, visited_at_ist, updated_at_ist, visited_at
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                location_source, page_url, timezone, user_agent, visited_at_ist, updated_at_ist, duration_seconds, visited_at
+              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
               [
                 id,
                 cleanUserId,
@@ -6120,17 +6243,18 @@ export function createDbRouter(): express.Router {
                 userAgent,
                 nowIst,
                 nowIst,
+                clientDurationSec,
                 toMysqlDatetime(now),
               ]
             );
           } else {
             const existing = existingRows[0];
             const shouldOverwriteLocation =
-              locationSource === "gps" || existing.location_source !== "gps";
+              hasGps || (existing.location_source !== "gps" && finalLat !== null);
             const nextLat = shouldOverwriteLocation ? finalLat : existing.latitude;
             const nextLng = shouldOverwriteLocation ? finalLng : existing.longitude;
             const nextAccuracy =
-              locationSource === "gps" ? accuracyVal : existing.accuracy_meters;
+              hasGps ? accuracyVal : existing.accuracy_meters;
             const nextGeo = shouldOverwriteLocation
               ? geolocationLabel
               : existing.geolocation;
@@ -6140,13 +6264,17 @@ export function createDbRouter(): express.Router {
             const nextSource = shouldOverwriteLocation
               ? locationSource
               : existing.location_source;
+            const elapsedDb = existing.visited_at
+              ? Math.max(0, Math.round((now.getTime() - new Date(existing.visited_at).getTime()) / 1000))
+              : 0;
+            const nextDuration = Math.max(Number(existing.duration_seconds || 0), clientDurationSec, elapsedDb);
 
             await db.query(
               `UPDATE visitor_location_logs
                SET user_id = ?, user_name = ?, user_email = ?, user_role = ?,
                    ip_address = ?, latitude = ?, longitude = ?, accuracy_meters = ?,
                    geolocation = ?, google_maps_url = ?, location_source = ?,
-                   page_url = ?, timezone = ?, updated_at_ist = ?
+                   page_url = ?, timezone = ?, updated_at_ist = ?, duration_seconds = ?
                WHERE id = ?`,
               [
                 cleanUserId ?? existing.user_id ?? null,
@@ -6163,6 +6291,7 @@ export function createDbRouter(): express.Router {
                 cleanPageUrl ?? existing.page_url ?? null,
                 resolvedTz,
                 nowIst,
+                nextDuration,
                 id,
               ]
             );
@@ -6174,18 +6303,21 @@ export function createDbRouter(): express.Router {
         }
       }
 
+      const storedRecord = store.visitorLogs.find((v) => v.id === id);
       return res.json({
         success: true,
         savedToDb,
         ...(dbError ? { dbError } : {}),
         visitId: id,
         ipAddress,
-        latitude: finalLat,
-        longitude: finalLng,
-        geolocation: geolocationLabel,
-        googleMapsUrl,
-        locationSource,
-        visitedAtIst: nowIst,
+        latitude: storedRecord?.latitude ?? finalLat,
+        longitude: storedRecord?.longitude ?? finalLng,
+        geolocation: storedRecord?.geolocation ?? geolocationLabel,
+        googleMapsUrl: storedRecord?.google_maps_url ?? googleMapsUrl,
+        locationSource: storedRecord?.location_source ?? locationSource,
+        browserName,
+        durationSeconds: storedRecord?.duration_seconds ?? clientDurationSec,
+        visitedAtIst: storedRecord?.visited_at_ist ?? nowIst,
       });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err?.message || "Failed to log visitor." });
@@ -6193,13 +6325,21 @@ export function createDbRouter(): express.Router {
   });
 
   router.get("/visitor-logs", requireRole("admin"), async (_req, res) => {
+    const store = getLocalStore();
     let mysqlReady = await isMysqlAvailable();
     if (!mysqlReady) {
       const probe = await testDbConnection();
       mysqlReady = probe.connected;
     }
     if (!mysqlReady) {
-      return res.json({ success: true, mode: "mysql-unavailable", visitors: [] });
+      const visitors = [...(store.visitorLogs || [])]
+        .sort((a, b) => new Date(b.visited_at).getTime() - new Date(a.visited_at).getTime())
+        .slice(0, 200)
+        .map((v) => ({
+          ...v,
+          browser_name: v.browser_name || parseBrowserLabel(v.user_agent),
+        }));
+      return res.json({ success: true, mode: "local-store", count: visitors.length, visitors });
     }
     try {
       await ensureExtendedAuditTables();
@@ -6207,9 +6347,27 @@ export function createDbRouter(): express.Router {
       const [rows]: any = await db.query(
         "SELECT * FROM visitor_location_logs ORDER BY visited_at DESC LIMIT 200"
       );
-      return res.json({ success: true, count: rows.length, visitors: rows });
+      const visitors = (rows || []).map((r: any) => ({
+        ...r,
+        browser_name: r.browser_name || parseBrowserLabel(r.user_agent),
+        duration_seconds: Number(r.duration_seconds || 0),
+      }));
+      return res.json({ success: true, mode: "mysql", count: visitors.length, visitors });
     } catch (err: any) {
-      return res.status(500).json({ success: false, error: err?.message || "Failed to fetch visitor logs." });
+      const visitors = [...(store.visitorLogs || [])]
+        .sort((a, b) => new Date(b.visited_at).getTime() - new Date(a.visited_at).getTime())
+        .slice(0, 200)
+        .map((v) => ({
+          ...v,
+          browser_name: v.browser_name || parseBrowserLabel(v.user_agent),
+        }));
+      return res.json({
+        success: true,
+        mode: "local-store-fallback",
+        count: visitors.length,
+        visitors,
+        warning: err?.message,
+      });
     }
   });
 

@@ -47,6 +47,30 @@ export interface LocalDeletedAccount {
   deletedAt: string;
 }
 
+export interface LocalVisitorLog {
+  id: string;
+  user_id: string | null;
+  user_name: string | null;
+  user_email: string | null;
+  user_role: string;
+  ip_address: string;
+  latitude: number | null;
+  longitude: number | null;
+  accuracy_meters: number | null;
+  geolocation: string;
+  google_maps_url: string | null;
+  location_source: string;
+  page_url: string | null;
+  timezone: string | null;
+  user_agent: string;
+  browser_name: string;
+  visited_at_ist: string;
+  updated_at_ist: string;
+  visited_at: string;
+  last_seen_at: string;
+  duration_seconds: number;
+}
+
 export interface LocalDbData {
   departments: any[];
   users: any[];
@@ -59,6 +83,7 @@ export interface LocalDbData {
   loginSessions: LocalLoginSession[];
   accountDeletionRequests: LocalDeletionRequest[];
   deletedAccounts: LocalDeletedAccount[];
+  visitorLogs: LocalVisitorLog[];
 }
 
 const STORE_FILE_PATH = path.join(path.dirname(SECURE_STORAGE_DIR), "local_db_store.json");
@@ -400,6 +425,7 @@ function getInitialSeedData(): LocalDbData {
     loginSessions: [],
     accountDeletionRequests: [],
     deletedAccounts: [],
+    visitorLogs: [],
   };
 }
 
@@ -433,6 +459,7 @@ export function getLocalStore(): LocalDbData {
         loginSessions: Array.isArray(parsed.loginSessions) ? parsed.loginSessions : [],
         accountDeletionRequests: Array.isArray(parsed.accountDeletionRequests) ? parsed.accountDeletionRequests : [],
         deletedAccounts: Array.isArray(parsed.deletedAccounts) ? parsed.deletedAccounts : [],
+        visitorLogs: Array.isArray(parsed.visitorLogs) ? parsed.visitorLogs : [],
       };
       return cachedStore;
     } catch {
