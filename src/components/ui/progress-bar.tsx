@@ -59,7 +59,8 @@ export const ProgressBar = React.forwardRef<HTMLDivElement, ProgressBarProps>(
     ref
   ) => {
     const clampedValue = Math.min(Math.max(value, min), max);
-    const percentage = Math.round(((clampedValue - min) / (max - min)) * 100);
+    const exactPercentage = ((clampedValue - min) / (max - min)) * 100;
+    const percentage = Math.round(exactPercentage);
 
     const effectiveStatus: ProgressBarStatus =
       status || (percentage >= 100 ? 'complete' : percentage > 0 ? 'in-progress' : 'pending');
@@ -89,7 +90,7 @@ export const ProgressBar = React.forwardRef<HTMLDivElement, ProgressBarProps>(
               {label && <span>{label}</span>}
             </div>
             {showValue && !indeterminate && (
-              <span className="font-mono text-xs font-semibold text-neutral-600 dark:text-neutral-400">
+              <span className="font-mono tabular-nums text-xs font-semibold text-neutral-600 dark:text-neutral-400">
                 {formattedValue}
               </span>
             )}
@@ -121,11 +122,11 @@ export const ProgressBar = React.forwardRef<HTMLDivElement, ProgressBarProps>(
             /* Determinate Fill */
             <div
               className={cn(
-                'relative h-full rounded-full transition-all duration-300 ease-out',
+                'relative h-full rounded-full transition-[width] duration-100 ease-linear will-change-[width]',
                 variantClasses[variant],
                 indicatorClassName
               )}
-              style={{ width: `${percentage}%` }}
+              style={{ width: `${exactPercentage}%` }}
             >
               {/* Optional animated shimmer highlight */}
               {shimmer && percentage > 0 && percentage < 100 && (

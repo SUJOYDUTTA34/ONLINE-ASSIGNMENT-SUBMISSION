@@ -1,4 +1,4 @@
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo, useEffect } from 'react';
 import { Assignment, Submission } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
@@ -85,7 +85,33 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
 
   // Upload Progress & Submitting State
   const [uploadProgress, setUploadProgress] = useState(0);
+  const targetProgressRef = useRef(0);
   const [isUploading, setIsUploading] = useState(false);
+
+  // Smooth 60fps progress tween so 0 -> 100% animates fluidly without abrupt jumps
+  useEffect(() => {
+    if (!isUploading) {
+      targetProgressRef.current = 0;
+      return;
+    }
+    let rafId = 0;
+    let lastTime = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+      setUploadProgress((prev) => {
+        const target = targetProgressRef.current;
+        if (prev >= target) return prev;
+        const diff = target - prev;
+        const step = Math.max(diff * Math.min(1, dt * 8), dt * 28);
+        const next = Math.min(target, prev + step);
+        return target === 100 && target - next < 0.4 ? 100 : next;
+      });
+      rafId = requestAnimationFrame(tick);
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [isUploading]);
   const [statusText, setStatusText] = useState('Uploading...');
   const [showConfirmDialog, setShowConfirmDialog] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
@@ -157,11 +183,15 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
     if (validateFile(selected)) {
       setFile(selected);
       setSelectedExistingId(null);
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        setFileDataUrl(e.target?.result as string);
-      };
-      reader.readAsDataURL(selected);
+      if (selected.size <= 120 * 1024) {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          setFileDataUrl(e.target?.result as string);
+        };
+        reader.readAsDataURL(selected);
+      } else {
+        setFileDataUrl(null);
+      }
     } else {
       setFile(null);
       setFileDataUrl(null);
@@ -258,9 +288,10 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
   const executeFinalSubmission = async () => {
     if (!assignment || !user) return;
     setShowConfirmDialog(false);
+    setUploadProgress(0);
+    targetProgressRef.current = 18;
     setIsUploading(true);
     setStatusText('Preparing coursework payload...');
-    setUploadProgress(20);
 
     try {
       // Determine effective file payload
@@ -294,7 +325,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
       let serverSubmissionId: string | undefined = undefined;
       let serverReceiptId: string | undefined = undefined;
 
-      setUploadProgress(40);
+      targetProgressRef.current = 32;
       setStatusText('Validating security integrity & verifying file hash...');
 
       const formData = new FormData();
@@ -315,19 +346,40 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
       formData.append('maxFileSizeMb', String(assignment.maxFileSizeMb || 100));
       formData.append('allowedTypes', JSON.stringify(assignment.allowedFileTypes || []));
 
-      setUploadProgress(65);
+      targetProgressRef.current = 42;
       setStatusText('Streaming file payload to secure vault storage...');
 
       try {
-        const response = await fetch(getApiUrl(`/api/assignments/${assignment.id}/submit`), {
-          method: 'POST',
-          headers: getAuthHeaders(),
-          body: formData,
+        const resData = await new Promise<any>((resolve, reject) => {
+          const xhr = new XMLHttpRequest();
+          xhr.open('POST', getApiUrl(`/api/assignments/${assignment.id}/submit`), true);
+          const authHeaders = getAuthHeaders();
+          Object.entries(authHeaders).forEach(([k, v]) => {
+            if (v) xhr.setRequestHeader(k, v);
+          });
+          xhr.upload.onprogress = (ev) => {
+            if (ev.lengthComputable && ev.total > 0) {
+              const ratio = ev.loaded / ev.total;
+              targetProgressRef.current = Math.max(targetProgressRef.current, Math.round(42 + ratio * 38));
+            }
+          };
+          xhr.onload = () => {
+            const contentType = xhr.getResponseHeader('content-type') || '';
+            if (xhr.status >= 200 && xhr.status < 300 && contentType.includes('application/json')) {
+              try {
+                resolve(JSON.parse(xhr.responseText || '{}'));
+              } catch {
+                resolve({});
+              }
+            } else {
+              resolve(null);
+            }
+          };
+          xhr.onerror = () => reject(new Error('Network error uploading file payload'));
+          xhr.send(formData);
         });
 
-        const contentType = response.headers.get('content-type') || '';
-        if (response.ok && contentType.includes('application/json')) {
-          const resData = await response.json().catch(() => ({}));
+        if (resData) {
           if (resData.fileKey || resData.storedFilename) {
             storedFilename = resData.fileKey || resData.storedFilename;
           }
@@ -345,7 +397,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
         console.warn('Backend vault sync bypassed, recording to local persistence:', uploadNetErr);
       }
 
-      setUploadProgress(85);
+      targetProgressRef.current = 86;
       setStatusText('Recording audit log and digital verifiable receipt...');
 
       const submission = storage.saveSubmission(
@@ -377,13 +429,16 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
         user
       );
 
-      setUploadProgress(92);
+      targetProgressRef.current = 94;
       setStatusText('Syncing submission record with institutional database...');
       const syncResult = await storage.syncSubmissionToServer(submission);
       if (!syncResult.success) {
         console.warn('[SubmitAssignmentModal] Submission queued for background sync:', syncResult.error);
       }
 
+      targetProgressRef.current = 100;
+      setStatusText('Submission verified!');
+      await new Promise((r) => setTimeout(r, 420));
       setUploadProgress(100);
       setSubmittedFile({
         name: effectiveFile.name,
@@ -648,7 +703,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
                 <div className="max-w-xs mx-auto pt-3">
                   <ProgressBar
                     value={uploadProgress}
-                    label={`${uploadProgress}% complete`}
+                    label={`${Math.round(uploadProgress)}% complete`}
                     showValue
                     variant="primary"
                     shimmer

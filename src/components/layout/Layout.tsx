@@ -367,9 +367,9 @@ export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding }) => {
         isOpen={!!submitModalAssignment}
         onClose={() => setSubmitModalAssignment(null)}
         onSubmitted={() => {
-          setSubmitModalAssignment(null);
           setSyncTick((t) => t + 1);
         }}
+        onViewSubmissionsTab={() => handleTabChange('submissions')}
       />
 
       <AssignmentDetailsModal

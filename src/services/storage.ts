@@ -1542,8 +1542,14 @@ export const storage = {
     const submissionId = (submissionData as any).id || (submissionData as any).submissionId || `sub-${Date.now()}-${secureRandomHex(3)}`;
     const receiptId = (submissionData as any).receiptId || `REC-${new Date().getFullYear()}-${secureRandomInt(10000, 100000)}`;
 
+    // Never store large base64 fileData in localStorage (files live in private_storage vault)
+    const { fileData: rawFileData, ...restSubmissionData } = submissionData as any;
+    const compactFileData =
+      typeof rawFileData === 'string' && rawFileData.length <= 150_000 ? rawFileData : undefined;
+
     const newSubmission: Submission = {
-      ...submissionData,
+      ...restSubmissionData,
+      ...(compactFileData ? { fileData: compactFileData } : {}),
       fileName: sanitizeFileName(submissionData.fileName),
       comments: submissionData.comments ? sanitizeTextInput(submissionData.comments) : undefined,
       studentId: activeStudent.id, // Strictly bind to authenticated student ID
@@ -1560,12 +1566,21 @@ export const storage = {
     };
 
     allSubmissions.unshift(newSubmission);
-    setItem(KEYS.SUBMISSIONS, allSubmissions);
+    // Strip fileData from older cached entries if needed so localStorage never overflows quota
+    const trimmedSubmissions = allSubmissions.map((item, idx) => {
+      if (idx > 0 && (item as any).fileData) {
+        const { fileData: _fd, ...withoutData } = item as any;
+        return withoutData as Submission;
+      }
+      return item;
+    });
+    setItem(KEYS.SUBMISSIONS, trimmedSubmissions);
 
-    // Queue submission until confirmed synced to backend
+    // Queue lightweight copy (without fileData) until confirmed synced to backend
+    const { fileData: _pendingFd, ...pendingCompact } = newSubmission as any;
     const pendingSubs = getItem<Submission[]>(KEYS.PENDING_SUBMISSIONS, []);
     setItem(KEYS.PENDING_SUBMISSIONS, [
-      newSubmission,
+      pendingCompact as Submission,
       ...pendingSubs.filter((p) => p.id !== newSubmission.id),
     ]);
 
@@ -1606,7 +1621,8 @@ export const storage = {
   },
 
   async syncSubmissionToServer(submission: Submission): Promise<{ success: boolean; error?: string }> {
-    const res = await syncSubmissionToApi(submission);
+    const { fileData: _fd, ...payloadWithoutBlob } = submission as any;
+    const res = await syncSubmissionToApi(payloadWithoutBlob);
     if (res.success) {
       const pendingSubs = getItem<Submission[]>(KEYS.PENDING_SUBMISSIONS, []);
       setItem(

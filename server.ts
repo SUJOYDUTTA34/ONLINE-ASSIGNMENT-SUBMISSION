@@ -1,5 +1,6 @@
 import "dotenv/config";
 import express from "express";
+import crypto from "crypto";
 import path from "path";
 import { createServer as createViteServer } from "vite";
 import nodemailer from "nodemailer";
@@ -176,7 +177,7 @@ async function startServer() {
         };
 
         const submissionMeta = {
-          id: body.submissionId || `sub-${Date.now().toString().slice(-6)}`,
+          id: body.submissionId || `sub-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`,
           receiptId: body.receiptId || `REC-${Date.now().toString(36).toUpperCase()}`,
           version: Number(body.version) || 1,
         };

@@ -2198,9 +2198,10 @@ export function createDbRouter(): express.Router {
       const store = getLocalStore();
       const idx = store.submissions.findIndex((item) => item.id === s.id);
       const existing = idx >= 0 ? store.submissions[idx] : null;
+      const { fileData: _ignoredFileData, ...safeSubmissionBody } = s;
       const record = {
         ...(existing || {}),
-        ...s,
+        ...safeSubmissionBody,
         studentId: effectiveStudentId,
         submittedAt: toIsoString(s.submittedAt || existing?.submittedAt),
         status: s.status || "submitted",
