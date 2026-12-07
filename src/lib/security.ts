@@ -943,3 +943,24 @@ export function generateStrongPassword(length = 15): string {
   return chars.join('');
 }
 
+/**
+ * Generates a unique institutional ID for Student (STU-YYYY-XXXX),
+ * Faculty/Teacher (FAC-YYYY-XXXX), or Admin (ADM-YYYY-XXXX).
+ */
+export function generateInstitutionalId(
+  role: 'student' | 'faculty' | 'admin',
+  existingIds: Iterable<string> = []
+): string {
+  const prefix = role === 'student' ? 'STU' : role === 'admin' ? 'ADM' : 'FAC';
+  const year = new Date().getFullYear();
+  const taken = new Set(Array.from(existingIds, (id) => String(id || '').toUpperCase()));
+  for (let attempt = 0; attempt < 25; attempt++) {
+    const num = secureRandomInt(1000, 10000);
+    const candidate = `${prefix}-${year}-${num}`;
+    if (!taken.has(candidate)) {
+      return candidate;
+    }
+  }
+  return `${prefix}-${year}-${Date.now().toString().slice(-5)}`;
+}
+

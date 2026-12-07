@@ -667,10 +667,18 @@ export function createDbRouter(): express.Router {
         const { phone: _p, address: _a, alternateEmail: _ae, telegramChatId: _tc, telegramUsername: _tu, ...publicProfile } = u;
         return publicProfile;
       });
+      const facultyAssignmentIds = new Set(
+        (payload.assignments || [])
+          .filter((a: any) => a.facultyId === authUser.id)
+          .map((a: any) => a.id)
+      );
       const scopedSubmissions =
-        facultyCourseIds.size > 0
+        facultyCourseIds.size > 0 || facultyAssignmentIds.size > 0
           ? (payload.submissions || []).filter(
-              (s: any) => facultyCourseIds.has(s.courseId) || s.grade?.facultyId === authUser.id
+              (s: any) =>
+                facultyCourseIds.has(s.courseId) ||
+                facultyAssignmentIds.has(s.assignmentId) ||
+                s.grade?.facultyId === authUser.id
             )
           : payload.submissions || [];
       const scopedNotifications = (payload.notifications || []).filter(
@@ -1249,6 +1257,12 @@ export function createDbRouter(): express.Router {
       u.role === "admin" ? "admin" : u.role === "faculty" ? "faculty" : "student";
     const requestedStatus: "active" | "inactive" =
       u.status === "inactive" ? "inactive" : "active";
+    const fallbackInstitutionalId = () => {
+      const prefix = requestedRole === "student" ? "STU" : requestedRole === "admin" ? "ADM" : "FAC";
+      return `${prefix}-${new Date().getFullYear()}-${crypto.randomInt(1000, 10000)}`;
+    };
+    const resolvedInstitutionalId =
+      String(u.studentIdNumber || u.employeeIdNumber || "").trim() || fallbackInstitutionalId();
 
     const isSessionAdmin = req.authUser?.role === "admin";
     const isSelfOrAdmin = Boolean(
@@ -1325,10 +1339,10 @@ export function createDbRouter(): express.Router {
             u.departmentName ||
             store.departments.find((d) => d.id === deptId)?.name ||
             "Computer Science Department",
-          studentIdNumber: u.studentIdNumber || u.employeeIdNumber,
+          studentIdNumber: resolvedInstitutionalId,
           employeeIdNumber:
             requestedRole !== "student"
-              ? u.employeeIdNumber || u.studentIdNumber
+              ? resolvedInstitutionalId
               : undefined,
           joinedDate: toIsoString(u.joinedDate),
           createdAt: toIsoString(u.createdAt || u.joinedDate),
@@ -1457,7 +1471,7 @@ export function createDbRouter(): express.Router {
             requestedRole,
             requestedStatus,
             deptId,
-            u.studentIdNumber || u.employeeIdNumber || null,
+            resolvedInstitutionalId,
             u.semester ?? null,
             u.program || null,
             u.designation || null,

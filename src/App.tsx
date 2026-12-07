@@ -1,12 +1,21 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { NotificationProvider } from './context/NotificationContext';
 import { initVisitorTracking } from './services/dbSync';
 import { LandingPage } from './components/public/LandingPage';
-import { AuthModal } from './components/public/AuthModal';
-import { ForgotPasswordModal } from './components/public/ForgotPasswordModal';
-import { Layout } from './components/layout/Layout';
 import { GraduationCap, ArrowRight, Eye } from 'lucide-react';
+
+const AuthModal = lazy(() =>
+  import('./components/public/AuthModal').then((m) => ({ default: m.AuthModal }))
+);
+const ForgotPasswordModal = lazy(() =>
+  import('./components/public/ForgotPasswordModal').then((m) => ({ default: m.ForgotPasswordModal }))
+);
+const Layout = lazy(() =>
+  import('./components/layout/Layout').then((m) => ({ default: m.Layout }))
+);
+
+const VIEW_LANDING_KEY = 'oass_view_landing_v1';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -80,11 +89,37 @@ const AppContent: React.FC = () => {
   const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false);
 
   // Allow authenticated users to view the marketing landing page if they wish
-  const [viewLandingWhenAuth, setViewLandingWhenAuth] = useState(false);
+  const [viewLandingWhenAuth, setViewLandingWhenAuthState] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem(VIEW_LANDING_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
 
-  // Track visitor IP, GPS/IP coordinates, geolocation & Google Maps link into MySQL
+  const setViewLandingWhenAuth = (val: boolean) => {
+    setViewLandingWhenAuthState(val);
+    try {
+      if (val) {
+        sessionStorage.setItem(VIEW_LANDING_KEY, '1');
+      } else {
+        sessionStorage.removeItem(VIEW_LANDING_KEY);
+      }
+    } catch {}
+  };
+
+  // Track visitor IP, GPS/IP coordinates, geolocation & Google Maps link into MySQL (deferred so first paint is instant)
   useEffect(() => {
-    initVisitorTracking(user);
+    const timer = window.setTimeout(() => {
+      initVisitorTracking(user);
+    }, 300);
+    const preloadTimer = window.setTimeout(() => {
+      void import('./components/public/AuthModal');
+    }, 600);
+    return () => {
+      window.clearTimeout(timer);
+      window.clearTimeout(preloadTimer);
+    };
   }, [user?.id, user?.email]);
 
   if (isRestoring) {
@@ -114,18 +149,27 @@ const AppContent: React.FC = () => {
   if (isAuthenticated && user && !viewLandingWhenAuth) {
     return (
       <div className="relative min-h-screen">
-        <Layout
-          onLogoutToLanding={() => {
-            logout();
-            setViewLandingWhenAuth(false);
-          }}
-        />
+        <Suspense
+          fallback={
+            <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
+              <div className="w-8 h-8 rounded-full border-3 border-blue-600 border-t-transparent animate-spin" />
+            </div>
+          }
+        >
+          <Layout
+            onLogoutToLanding={() => {
+              logout();
+              setViewLandingWhenAuth(false);
+            }}
+            onGoHome={() => setViewLandingWhenAuth(true)}
+          />
+        </Suspense>
 
         {/* Floating preview button to view public university landing page */}
         <div className="fixed bottom-4 left-4 z-40">
           <button
             onClick={() => setViewLandingWhenAuth(true)}
-            className="px-3 py-1.5 rounded-full bg-slate-900/90 hover:bg-slate-800 text-white dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-semibold shadow-lg border border-slate-700 flex items-center gap-1.5 backdrop-blur-xs transition-all hover:scale-105"
+            className="px-3 py-1.5 rounded-full bg-slate-900/90 hover:bg-slate-800 text-white dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-semibold shadow-lg border border-slate-700 flex items-center gap-1.5 backdrop-blur-xs transition-all hover:scale-105 cursor-pointer"
             title="Preview public university landing page"
           >
             <Eye className="w-3.5 h-3.5 text-blue-400" />
@@ -136,6 +180,13 @@ const AppContent: React.FC = () => {
     );
   }
 
+  const portalLabel =
+    user?.role === 'admin'
+      ? 'Admin Portal'
+      : user?.role === 'faculty'
+      ? 'Teacher Portal'
+      : 'Student Portal';
+
   // Public Landing Page View (Unauthenticated OR user chose to view landing page)
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors">
@@ -143,16 +194,19 @@ const AppContent: React.FC = () => {
       {isAuthenticated && user && (
         <div className="sticky top-0 z-50 bg-blue-600 text-white text-xs font-semibold py-2 px-4 shadow-md flex items-center justify-between">
           <div className="flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-emerald-300 animate-pulse" />
             <GraduationCap className="w-4 h-4" />
             <span>
               Signed in as <strong>{user.name}</strong> ({user.role.toUpperCase()})
             </span>
           </div>
           <button
+            id="return-to-portal-banner-btn"
+            type="button"
             onClick={() => setViewLandingWhenAuth(false)}
-            className="px-3 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-white flex items-center gap-1 transition-all"
+            className="px-3 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-white flex items-center gap-1 transition-all cursor-pointer"
           >
-            <span>Return to Workspace</span>
+            <span>Return to {portalLabel}</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -162,29 +216,38 @@ const AppContent: React.FC = () => {
       <LandingPage
         onOpenLogin={handleOpenLogin}
         onOpenRegister={handleOpenRegister}
+        onReturnToPortal={() => setViewLandingWhenAuth(false)}
       />
 
       {/* Authentication Modal */}
-      <AuthModal
-        isOpen={authModalOpen}
-        onClose={() => setAuthModalOpen(false)}
-        initialMode={authModalMode}
-        onOpenForgotPassword={() => {
-          setAuthModalOpen(false);
-          setForgotPasswordOpen(true);
-        }}
-      />
+      {authModalOpen && (
+        <Suspense fallback={null}>
+          <AuthModal
+            isOpen={authModalOpen}
+            onClose={() => setAuthModalOpen(false)}
+            initialMode={authModalMode}
+            onOpenForgotPassword={() => {
+              setAuthModalOpen(false);
+              setForgotPasswordOpen(true);
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Password Reset Modal */}
-      <ForgotPasswordModal
-        isOpen={forgotPasswordOpen}
-        onClose={() => setForgotPasswordOpen(false)}
-        onBackToLogin={() => {
-          setForgotPasswordOpen(false);
-          setAuthModalMode('login');
-          setAuthModalOpen(true);
-        }}
-      />
+      {forgotPasswordOpen && (
+        <Suspense fallback={null}>
+          <ForgotPasswordModal
+            isOpen={forgotPasswordOpen}
+            onClose={() => setForgotPasswordOpen(false)}
+            onBackToLogin={() => {
+              setForgotPasswordOpen(false);
+              setAuthModalMode('login');
+              setAuthModalOpen(true);
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

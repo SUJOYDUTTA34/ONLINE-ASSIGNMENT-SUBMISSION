@@ -42,9 +42,10 @@ import { Assignment, Submission } from '../../types';
 
 interface LayoutProps {
   onLogoutToLanding: () => void;
+  onGoHome?: () => void;
 }
 
-export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding }) => {
+export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding, onGoHome }) => {
   const { user } = useAuth();
   const tabStorageKey = user ? `oass_active_tab_${user.id}` : '';
   const [activeTab, setActiveTab] = useState<string>(() => {
@@ -319,6 +320,7 @@ export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding }) => {
         activeTab={activeTab}
         setActiveTab={handleTabChange}
         onToggleMobileSidebar={() => setMobileOpen(!mobileOpen)}
+        onGoHome={onGoHome}
       />
 
       <div className="flex-1 flex w-full max-w-[1600px] mx-auto px-2 sm:px-4 lg:px-6 py-4 gap-6">
@@ -328,6 +330,7 @@ export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding }) => {
           setActiveTab={handleTabChange}
           mobileOpen={mobileOpen}
           setMobileOpen={setMobileOpen}
+          onGoHome={onGoHome}
         />
 
         {/* Main Content Area */}

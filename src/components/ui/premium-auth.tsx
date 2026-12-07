@@ -6,7 +6,7 @@ import { PasswordStrength } from '@/components/ui/password-strength';
 import { ShinyButton } from '@/components/ui/shiny-button';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { HumanVerificationBox, HumanProofValue } from '../common/HumanVerificationBox';
-import { generateStrongPassword } from '../../lib/security';
+import { generateStrongPassword, generateInstitutionalId } from '../../lib/security';
 import webpageLogo from '../../assets/images/webpage_logo_1791176307030.jpg';
 import {
   Mail,
@@ -109,6 +109,20 @@ export const AuthForm: React.FC<AuthFormProps> = ({
   const [loading, setLoading] = useState(false);
 
   const departments = storage.getDepartments();
+
+  const createUniqueRoleId = (targetRole: 'student' | 'faculty') => {
+    const taken = storage
+      .getUsers()
+      .flatMap((u) => [u.studentIdNumber || '', u.employeeIdNumber || ''])
+      .filter(Boolean);
+    return generateInstitutionalId(targetRole, taken);
+  };
+
+  useEffect(() => {
+    if (mode === 'register' && !identifier.trim()) {
+      setIdentifier(createUniqueRoleId(registerRoleTab === 'student' ? 'student' : 'faculty'));
+    }
+  }, [mode, registerRoleTab]);
 
   useEffect(() => {
     if (twoFactorCooldown <= 0) return;
@@ -256,10 +270,6 @@ export const AuthForm: React.FC<AuthFormProps> = ({
       setError('Full name and email address are required.');
       return;
     }
-    if (!identifier.trim()) {
-      setError(registerRoleTab === 'student' ? 'Student ID is required.' : 'Teacher/Admin ID is required.');
-      return;
-    }
     if (!dob.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(dob.trim())) {
       setError('Please enter a valid Date of Birth in YYYY-MM-DD format.');
       return;
@@ -274,7 +284,10 @@ export const AuthForm: React.FC<AuthFormProps> = ({
     }
 
     const effectiveRole = registerRoleTab === 'student' ? 'student' : 'faculty';
-    const effectiveId = identifier.trim();
+    const effectiveId = identifier.trim() || createUniqueRoleId(effectiveRole);
+    if (!identifier.trim()) {
+      setIdentifier(effectiveId);
+    }
 
     setLoading(true);
     const res = await register({
@@ -813,7 +826,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
               type="button"
               onClick={() => {
                 setRegisterRoleTab('student');
-                setIdentifier('');
+                setIdentifier(createUniqueRoleId('student'));
               }}
               className={`py-1.5 px-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                 registerRoleTab === 'student'
@@ -828,7 +841,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
               type="button"
               onClick={() => {
                 setRegisterRoleTab('faculty_admin');
-                setIdentifier('');
+                setIdentifier(createUniqueRoleId('faculty'));
               }}
               className={`py-1.5 px-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
                 registerRoleTab === 'faculty_admin'
@@ -881,11 +894,16 @@ export const AuthForm: React.FC<AuthFormProps> = ({
               </div>
             </div>
 
-            {/* Student ID / Teacher ID */}
+            {/* Student ID / Teacher ID (Auto-Generated) */}
             <div>
-              <label className="block text-[9px] font-bold uppercase tracking-wider text-neutral-500 mb-0.5">
-                {registerRoleTab === 'student' ? 'Student ID *' : 'Teacher ID *'}
-              </label>
+              <div className="flex items-center justify-between mb-0.5">
+                <label className="block text-[9px] font-bold uppercase tracking-wider text-neutral-500">
+                  {registerRoleTab === 'student' ? 'Student ID' : 'Teacher ID'}
+                </label>
+                <span className="text-[9px] font-semibold px-1.5 py-0.2 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
+                  Auto-Generated
+                </span>
+              </div>
               <div className="flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 rounded-xl px-2.5 py-1.5">
                 <GraduationCap className="w-3.5 h-3.5 text-neutral-400 mr-1.5 shrink-0" />
                 <input
@@ -895,10 +913,19 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                   autoComplete="off"
                   value={identifier}
                   onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder={registerRoleTab === 'student' ? 'CS-2024-001' : 'FAC-101'}
+                  placeholder={registerRoleTab === 'student' ? 'STU-2026-0001' : 'FAC-2026-0001'}
                   className="bg-transparent text-xs text-neutral-900 dark:text-white w-full outline-none font-mono"
-                  required
                 />
+                <button
+                  type="button"
+                  onClick={() =>
+                    setIdentifier(createUniqueRoleId(registerRoleTab === 'student' ? 'student' : 'faculty'))
+                  }
+                  title="Generate new ID"
+                  className="text-neutral-400 hover:text-blue-600 dark:hover:text-blue-400 ml-1 shrink-0 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                </button>
               </div>
             </div>
 

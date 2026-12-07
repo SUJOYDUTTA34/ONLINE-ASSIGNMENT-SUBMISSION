@@ -434,6 +434,13 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
       const syncResult = await storage.syncSubmissionToServer(submission);
       if (!syncResult.success) {
         console.warn('[SubmitAssignmentModal] Submission queued for background sync:', syncResult.error);
+        showToast({
+          type: 'warning',
+          title: 'Saved Locally (Pending Server Sync)',
+          message:
+            syncResult.error ||
+            'Could not reach the server database right now. Sign in again or keep this tab open to sync so Admin/Teachers can view it.',
+        });
       }
 
       targetProgressRef.current = 100;

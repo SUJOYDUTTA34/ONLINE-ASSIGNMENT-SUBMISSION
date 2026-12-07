@@ -142,24 +142,15 @@ export const storage = {
       setItem(KEYS.SUBMISSIONS, cleanSubs);
     }
 
-    // Clean up legacy demo admins, demo students, and dummy profiles
+    // Clean up only obsolete dummy profiles (never strip active DB admin/student accounts)
     const removedLegacyIds = new Set([
-      'user-stu-1',
       'user-stu-2',
       'user-stu-3',
       'user-stu-4',
-      'user-stu-sumi',
-      'user-admin-1',
-      'user-admin-sudipto',
-      'user-admin-sujoy',
     ]);
     const removedLegacyEmails = new Set([
       'sarah.jenkins@campus.edu',
       'marcus.brody@campus.edu',
-      'admin@campus.edu',
-      'sudiptodutta38@gmail.com',
-      'sujoydutta346@gmail.com',
-      'sumi.das@campus.edu',
     ]);
 
     let cleanUsers = getItem<User[]>(KEYS.USERS, INITIAL_USERS).filter(
@@ -197,7 +188,7 @@ export const storage = {
       setItem(KEYS.COURSES, cleanedCourses);
     }
 
-    const legacyAsgIds = ['asg-1', 'asg-2', 'asg-3', 'asg-4', 'asg-5', 'asg-6', 'asg-dbms-1', 'asg-python-1'];
+    const legacyAsgIds = ['asg-1', 'asg-2', 'asg-3', 'asg-4', 'asg-5', 'asg-6'];
     const storedAsgs = getItem<Assignment[]>(KEYS.ASSIGNMENTS, INITIAL_ASSIGNMENTS);
     const cleanedAsgs = storedAsgs.filter(
       (a) =>
@@ -1152,7 +1143,9 @@ export const storage = {
     }
     setItem(KEYS.COURSES, courses);
 
-    syncToApi('/courses', 'POST', course);
+    if (!isSystemAction) {
+      syncToApi('/courses', 'POST', course);
+    }
     return course;
   },
 
@@ -1439,9 +1432,16 @@ export const storage = {
       const facultyCourses = this.getCourses().filter(
         (c) => c.facultyId === active.id || c.facultyIds?.includes(active.id)
       );
-      if (facultyCourses.length === 0) return list;
       const courseIds = new Set(facultyCourses.map((c) => c.id));
-      const matched = list.filter((s) => courseIds.has(s.courseId));
+      const assignmentIds = new Set(
+        this.getAssignments(active)
+          .filter((a) => a.facultyId === active.id)
+          .map((a) => a.id)
+      );
+      if (courseIds.size === 0 && assignmentIds.size === 0) return list;
+      const matched = list.filter(
+        (s) => courseIds.has(s.courseId) || assignmentIds.has(s.assignmentId) || s.grade?.facultyId === active.id
+      );
       return matched.length > 0 ? matched : list;
     }
 

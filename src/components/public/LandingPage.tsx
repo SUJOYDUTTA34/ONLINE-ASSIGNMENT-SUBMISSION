@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useAuth } from '../../context/AuthContext';
 import { storage } from '../../services/storage';
@@ -36,17 +36,30 @@ import {
 interface LandingPageProps {
   onOpenLogin: () => void;
   onOpenRegister: () => void;
+  onReturnToPortal?: () => void;
 }
 
-export const LandingPage: React.FC<LandingPageProps> = ({ onOpenLogin, onOpenRegister }) => {
+export const LandingPage: React.FC<LandingPageProps> = ({
+  onOpenLogin,
+  onOpenRegister,
+  onReturnToPortal,
+}) => {
+  const { user, isAuthenticated } = useAuth();
   const [howItWorksRole, setHowItWorksRole] = useState<'student' | 'faculty'>('student');
   const [liveTab, setLiveTab] = useState<'courses' | 'submissions' | 'feedback'>('courses');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  const stats = storage.getSystemStats();
-  const coursesList = storage.getCourses();
-  const assignmentsList = storage.getAssignments();
-  const submissionsList = storage.getSubmissions();
+  const portalLabel =
+    user?.role === 'admin'
+      ? 'Admin Portal'
+      : user?.role === 'faculty'
+      ? 'Teacher Portal'
+      : 'Student Portal';
+
+  const stats = useMemo(() => storage.getSystemStats(), []);
+  const coursesList = useMemo(() => storage.getCourses(), []);
+  const assignmentsList = useMemo(() => storage.getAssignments(), []);
+  const submissionsList = useMemo(() => storage.getSubmissions(), []);
 
   const studentSteps = [
     { num: '01', title: 'Sign In to Portal', desc: 'Secure single-sign-on using institutional student ID and academic credentials.' },
@@ -174,29 +187,49 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenLogin, onOpenReg
               variant="button"
               className="h-8 w-8 sm:h-9 sm:w-9"
             />
-            <ShinyButton
-              id="landing-login-btn"
-              type="button"
-              variant="outline"
-              size="compact"
-              onClick={onOpenLogin}
-              icon={<LogIn className="w-3.5 h-3.5" />}
-              className="hidden sm:inline-flex px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs whitespace-nowrap"
-            >
-              Sign In
-            </ShinyButton>
-            <ShinyButton
-              id="landing-get-started-btn"
-              type="button"
-              variant="primary"
-              size="compact"
-              onClick={onOpenRegister}
-              icon={<UserPlus className="w-3.5 h-3.5" />}
-              className="hidden sm:inline-flex px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs whitespace-nowrap"
-            >
-              <span className="hidden sm:inline">Create Account</span>
-              <span className="sm:hidden">Register</span>
-            </ShinyButton>
+            {isAuthenticated && user ? (
+              <ShinyButton
+                id="landing-return-portal-nav-btn"
+                type="button"
+                variant="primary"
+                size="compact"
+                onClick={onReturnToPortal}
+                icon={<ArrowRight className="w-3.5 h-3.5" />}
+                className="px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs whitespace-nowrap"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                  <span className="hidden sm:inline">{user.name.split(' ')[0]} ·</span>
+                  <span>{portalLabel}</span>
+                </span>
+              </ShinyButton>
+            ) : (
+              <>
+                <ShinyButton
+                  id="landing-login-btn"
+                  type="button"
+                  variant="outline"
+                  size="compact"
+                  onClick={onOpenLogin}
+                  icon={<LogIn className="w-3.5 h-3.5" />}
+                  className="hidden sm:inline-flex px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs whitespace-nowrap"
+                >
+                  Sign In
+                </ShinyButton>
+                <ShinyButton
+                  id="landing-get-started-btn"
+                  type="button"
+                  variant="primary"
+                  size="compact"
+                  onClick={onOpenRegister}
+                  icon={<UserPlus className="w-3.5 h-3.5" />}
+                  className="hidden sm:inline-flex px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs whitespace-nowrap"
+                >
+                  <span className="hidden sm:inline">Create Account</span>
+                  <span className="sm:hidden">Register</span>
+                </ShinyButton>
+              </>
+            )}
 
             {/* Mobile / Tablet Hamburger Toggle */}
             <button
@@ -257,28 +290,44 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenLogin, onOpenReg
 
               {/* Mobile Auth Action Buttons */}
               <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-col gap-2 sm:hidden">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    onOpenLogin();
-                  }}
-                  className="w-full py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center justify-center gap-2"
-                >
-                  <LogIn className="w-4 h-4" />
-                  Sign In
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileMenuOpen(false);
-                    onOpenRegister();
-                  }}
-                  className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white flex items-center justify-center gap-2 shadow-sm"
-                >
-                  <UserPlus className="w-4 h-4" />
-                  Create Account
-                </button>
+                {isAuthenticated && user ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      if (onReturnToPortal) onReturnToPortal();
+                    }}
+                    className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white flex items-center justify-center gap-2 shadow-sm"
+                  >
+                    <ArrowRight className="w-4 h-4" />
+                    Open {portalLabel} ({user.name})
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        onOpenLogin();
+                      }}
+                      className="w-full py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center justify-center gap-2"
+                    >
+                      <LogIn className="w-4 h-4" />
+                      Sign In
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        onOpenRegister();
+                      }}
+                      className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white flex items-center justify-center gap-2 shadow-sm"
+                    >
+                      <UserPlus className="w-4 h-4" />
+                      Create Account
+                    </button>
+                  </>
+                )}
               </div>
             </motion.div>
           )}
@@ -346,27 +395,42 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenLogin, onOpenReg
               transition={{ delay: 0.35, duration: 0.5 }}
               className="mt-8 flex flex-col sm:flex-row items-center justify-center gap-3 sm:gap-4 w-full max-w-sm sm:max-w-none mx-auto"
             >
-              <ShinyButton
-                id="hero-student-portal-btn"
-                variant="emerald"
-                size="responsive"
-                onClick={onOpenRegister}
-                icon={<GraduationCap className="w-4 h-4" />}
-                className="w-full sm:w-auto"
-              >
-                Student Registration
-              </ShinyButton>
+              {isAuthenticated && user ? (
+                <ShinyButton
+                  id="hero-return-portal-btn"
+                  variant="emerald"
+                  size="responsive"
+                  onClick={onReturnToPortal}
+                  icon={<ArrowRight className="w-4 h-4" />}
+                  className="w-full sm:w-auto"
+                >
+                  Go to My {portalLabel} ({user.name})
+                </ShinyButton>
+              ) : (
+                <>
+                  <ShinyButton
+                    id="hero-student-portal-btn"
+                    variant="emerald"
+                    size="responsive"
+                    onClick={onOpenRegister}
+                    icon={<GraduationCap className="w-4 h-4" />}
+                    className="w-full sm:w-auto"
+                  >
+                    Student Registration
+                  </ShinyButton>
 
-              <ShinyButton
-                id="hero-faculty-portal-btn"
-                variant="primary"
-                size="responsive"
-                onClick={onOpenLogin}
-                icon={<BookOpen className="w-4 h-4" />}
-                className="w-full sm:w-auto"
-              >
-                Faculty Sign In
-              </ShinyButton>
+                  <ShinyButton
+                    id="hero-faculty-portal-btn"
+                    variant="primary"
+                    size="responsive"
+                    onClick={onOpenLogin}
+                    icon={<BookOpen className="w-4 h-4" />}
+                    className="w-full sm:w-auto"
+                  >
+                    Faculty Sign In
+                  </ShinyButton>
+                </>
+              )}
             </motion.div>
           </motion.div>
 

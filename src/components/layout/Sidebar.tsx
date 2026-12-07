@@ -31,6 +31,7 @@ interface SidebarProps {
   setActiveTab: (tab: string) => void;
   mobileOpen: boolean;
   setMobileOpen: (open: boolean) => void;
+  onGoHome?: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -38,6 +39,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   setActiveTab,
   mobileOpen,
   setMobileOpen,
+  onGoHome,
 }) => {
   const { user, logout } = useAuth();
 
@@ -103,8 +105,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <div className="flex flex-col h-full bg-slate-900 text-slate-300">
       {/* Sidebar Header */}
       <div className="p-4 border-b border-slate-800 flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg overflow-hidden border border-slate-700 bg-white flex items-center justify-center p-0.5">
+        <button
+          id="sidebar-scholaris-home-btn"
+          type="button"
+          onClick={() => {
+            setMobileOpen(false);
+            if (onGoHome) onGoHome();
+          }}
+          title="Go to Scholaris Home Page (stay signed in)"
+          className="flex items-center gap-2.5 text-left rounded-lg p-1 -m-1 hover:bg-slate-800/80 transition-colors cursor-pointer group"
+        >
+          <div className="w-8 h-8 rounded-lg overflow-hidden border border-slate-700 bg-white flex items-center justify-center p-0.5 group-hover:scale-105 transition-transform">
             <img
               src={webpageLogo}
               alt="Scholaris Logo"
@@ -113,14 +124,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
             />
           </div>
           <div>
-            <p className="text-xs font-semibold text-white tracking-wide uppercase">
-              {user.role} Portal
+            <p className="text-xs font-semibold text-white tracking-wide uppercase group-hover:text-blue-400 transition-colors">
+              Scholaris • {user.role}
             </p>
             <p className="text-[11px] text-slate-400 truncate max-w-[140px]">
               {user.departmentName || 'Academic System'}
             </p>
           </div>
-        </div>
+        </button>
 
         {/* Mobile close button */}
         <button

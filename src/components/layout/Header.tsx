@@ -27,9 +27,14 @@ interface HeaderProps {
   activeTab: string;
   setActiveTab: (tab: string) => void;
   onOpenQuickSubmit?: () => void;
+  onGoHome?: () => void;
 }
 
-export const Header: React.FC<HeaderProps> = ({ onToggleMobileSidebar, setActiveTab }) => {
+export const Header: React.FC<HeaderProps> = ({
+  onToggleMobileSidebar,
+  setActiveTab,
+  onGoHome,
+}) => {
   const { user, logout } = useAuth();
   const { notifications, unreadCount, markAsRead, markAllAsRead } = useNotifications();
 
@@ -92,8 +97,14 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileSidebar, setActive
             <Menu className="w-5 h-5" />
           </button>
 
-          <div className="flex items-center gap-2.5">
-            <div className="relative w-9 h-9 rounded-xl overflow-hidden shadow-xs border border-slate-200/80 dark:border-slate-700 bg-white flex items-center justify-center p-0.5">
+          <button
+            id="header-scholaris-home-btn"
+            type="button"
+            onClick={onGoHome}
+            title="Go to Scholaris Home Page (stay signed in)"
+            className="flex items-center gap-2.5 text-left rounded-xl p-1 -ml-1 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 transition-colors cursor-pointer group focus:outline-none focus:ring-2 focus:ring-blue-500"
+          >
+            <div className="relative w-9 h-9 rounded-xl overflow-hidden shadow-xs border border-slate-200/80 dark:border-slate-700 bg-white flex items-center justify-center p-0.5 group-hover:scale-105 transition-transform">
               <img
                 src={webpageLogo}
                 alt="Scholaris Crest"
@@ -102,17 +113,17 @@ export const Header: React.FC<HeaderProps> = ({ onToggleMobileSidebar, setActive
               />
             </div>
             <div className="hidden sm:block">
-              <h1 className="text-base font-bold tracking-tight text-slate-900 dark:text-white leading-none flex items-center gap-1.5 font-serif">
+              <h1 className="text-base font-bold tracking-tight text-slate-900 dark:text-white leading-none flex items-center gap-1.5 font-serif group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
                 Scholaris
                 <span className="text-[9px] font-sans font-semibold px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300">
                   {currentRoleConfig.portalName}
                 </span>
               </h1>
               <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
-                Online Assignment Submission System
+                Online Assignment Submission System • Home
               </p>
             </div>
-          </div>
+          </button>
         </div>
 
         {/* Center/Right Controls */}

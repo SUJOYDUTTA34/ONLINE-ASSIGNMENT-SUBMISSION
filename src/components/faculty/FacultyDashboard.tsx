@@ -36,8 +36,13 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
   );
   const facultyCourseIds = courses.map((c) => c.id);
 
-  const assignments = storage.getAssignments().filter((a) => facultyCourseIds.includes(a.courseId));
-  const submissions = storage.getSubmissions().filter((s) => facultyCourseIds.includes(s.courseId));
+  const assignments = storage
+    .getAssignments(user)
+    .filter((a) => facultyCourseIds.includes(a.courseId) || a.facultyId === user.id);
+  const facultyAssignmentIds = new Set(assignments.map((a) => a.id));
+  const submissions = storage
+    .getSubmissions(user)
+    .filter((s) => facultyCourseIds.includes(s.courseId) || facultyAssignmentIds.has(s.assignmentId));
 
   const totalCourses = courses.length;
   const activeAssignments = assignments.filter((a) => a.status === 'published').length;

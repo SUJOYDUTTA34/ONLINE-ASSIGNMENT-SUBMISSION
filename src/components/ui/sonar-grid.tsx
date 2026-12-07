@@ -72,29 +72,69 @@ export const SonarGrid: React.FC<SonarGridProps> = ({
       },
     ];
 
-    let dpr = window.devicePixelRatio || 1;
+    let dpr = Math.min(window.devicePixelRatio || 1, 2);
     let width = 0;
     let height = 0;
+    let isVisible = true;
+    const offscreenCanvas = document.createElement('canvas');
+    const offscreenCtx = offscreenCanvas.getContext('2d');
+    let cachedDark: boolean | null = null;
+
+    const rebuildStaticGrid = (dark: boolean) => {
+      if (!offscreenCtx || width === 0 || height === 0) return;
+      cachedDark = dark;
+      offscreenCanvas.width = Math.max(1, Math.floor(width * dpr));
+      offscreenCanvas.height = Math.max(1, Math.floor(height * dpr));
+      offscreenCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      offscreenCtx.clearRect(0, 0, width, height);
+      offscreenCtx.fillStyle =
+        dotColor || (dark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.10)');
+
+      const cols = Math.ceil(width / spacing) + 1;
+      const rows = Math.ceil(height / spacing) + 1;
+      offscreenCtx.beginPath();
+      for (let c = 0; c < cols; c++) {
+        const dotX = c * spacing;
+        for (let r = 0; r < rows; r++) {
+          const dotY = r * spacing;
+          offscreenCtx.moveTo(dotX + dotSize, dotY);
+          offscreenCtx.arc(dotX, dotY, dotSize, 0, Math.PI * 2);
+        }
+      }
+      offscreenCtx.fill();
+    };
 
     const resize = () => {
       if (!container || !canvas) return;
       const bRect = container.getBoundingClientRect();
       width = bRect.width;
       height = bRect.height;
-      dpr = window.devicePixelRatio || 1;
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-      canvas.width = width * dpr;
-      canvas.height = height * dpr;
+      canvas.width = Math.max(1, Math.floor(width * dpr));
+      canvas.height = Math.max(1, Math.floor(height * dpr));
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
 
-      ctx.scale(dpr, dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      rebuildStaticGrid(document.documentElement.classList.contains('dark'));
     };
 
     const resizeObserver = new ResizeObserver(() => {
       resize();
     });
     resizeObserver.observe(container);
+
+    const intersectionObserver =
+      typeof IntersectionObserver !== 'undefined'
+        ? new IntersectionObserver(
+            (entries) => {
+              isVisible = entries[0]?.isIntersecting ?? true;
+            },
+            { threshold: 0.01 }
+          )
+        : null;
+    if (intersectionObserver) intersectionObserver.observe(container);
     resize();
 
     const addRing = (x: number, y: number, customMaxRadius?: number) => {
@@ -142,15 +182,22 @@ export const SonarGrid: React.FC<SonarGridProps> = ({
       document.documentElement.classList.contains('dark');
 
     const render = () => {
-      if (!ctx || width === 0 || height === 0) {
+      if (!ctx || width === 0 || height === 0 || !isVisible || document.visibilityState === 'hidden') {
         animationFrameRef.current = requestAnimationFrame(render);
         return;
       }
 
-      ctx.clearRect(0, 0, width, height);
-
       const dark = isDarkMode();
-      const defaultDotColor = dotColor || (dark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(15, 23, 42, 0.10)');
+      if (cachedDark !== dark) {
+        rebuildStaticGrid(dark);
+      }
+
+      ctx.clearRect(0, 0, width, height);
+      // Draw cached static dot grid in a single blit
+      if (offscreenCanvas.width > 0 && offscreenCanvas.height > 0) {
+        ctx.drawImage(offscreenCanvas, 0, 0, width, height);
+      }
+
       const activeRingBaseColor = ringColor || (dark ? 'rgba(96, 165, 250, ' : 'rgba(37, 99, 235, ');
 
       // Ambient sonar pings
@@ -179,46 +226,38 @@ export const SonarGrid: React.FC<SonarGridProps> = ({
         }
       }
 
-      // Draw Base Grid of Dots + illuminated wave effects
-      const cols = Math.ceil(width / spacing) + 1;
-      const rows = Math.ceil(height / spacing) + 1;
+      // Only illuminate dots within active rings' bounding boxes
+      if (rings.length > 0) {
+        const maxCols = Math.ceil(width / spacing);
+        const maxRows = Math.ceil(height / spacing);
+        const ringThickness = 36;
 
-      for (let c = 0; c < cols; c++) {
-        for (let r = 0; r < rows; r++) {
-          const dotX = c * spacing;
-          const dotY = r * spacing;
+        for (const ring of rings) {
+          const outer = ring.radius + ringThickness;
+          const minC = Math.max(0, Math.floor((ring.x - outer) / spacing));
+          const maxC = Math.min(maxCols, Math.ceil((ring.x + outer) / spacing));
+          const minR = Math.max(0, Math.floor((ring.y - outer) / spacing));
+          const maxR = Math.min(maxRows, Math.ceil((ring.y + outer) / spacing));
 
-          let dotAlphaBonus = 0;
-          let dotRadiusBonus = 0;
-          let isIlluminated = false;
-
-          // Check if any expanding ring is intersecting this dot
-          for (const ring of rings) {
+          for (let c = minC; c <= maxC; c++) {
+            const dotX = c * spacing;
             const dx = dotX - ring.x;
-            const dy = dotY - ring.y;
-            const dist = Math.sqrt(dx * dx + dy * dy);
-            const distFromRingEdge = Math.abs(dist - ring.radius);
-
-            // Ring thickness influence
-            const ringThickness = 36;
-            if (distFromRingEdge < ringThickness) {
-              const intensity = (1 - distFromRingEdge / ringThickness) * ring.opacity;
-              dotAlphaBonus = Math.max(dotAlphaBonus, intensity);
-              dotRadiusBonus = Math.max(dotRadiusBonus, intensity * 1.8);
-              isIlluminated = true;
+            for (let r = minR; r <= maxR; r++) {
+              const dotY = r * spacing;
+              const dy = dotY - ring.y;
+              const dist = Math.sqrt(dx * dx + dy * dy);
+              const distFromRingEdge = Math.abs(dist - ring.radius);
+              if (distFromRingEdge < ringThickness) {
+                const intensity = (1 - distFromRingEdge / ringThickness) * ring.opacity;
+                if (intensity > 0.05) {
+                  ctx.beginPath();
+                  ctx.arc(dotX, dotY, dotSize + intensity * 1.8, 0, Math.PI * 2);
+                  ctx.fillStyle = `${activeRingBaseColor}${Math.min(0.9, 0.15 + intensity * 0.75)})`;
+                  ctx.fill();
+                }
+              }
             }
           }
-
-          ctx.beginPath();
-          const currentRadius = dotSize + dotRadiusBonus;
-          ctx.arc(dotX, dotY, currentRadius, 0, Math.PI * 2);
-
-          if (isIlluminated && dotAlphaBonus > 0.05) {
-            ctx.fillStyle = `${activeRingBaseColor}${Math.min(0.9, 0.15 + dotAlphaBonus * 0.75)})`;
-          } else {
-            ctx.fillStyle = defaultDotColor;
-          }
-          ctx.fill();
         }
       }
 
@@ -250,6 +289,7 @@ export const SonarGrid: React.FC<SonarGridProps> = ({
         cancelAnimationFrame(animationFrameRef.current);
       }
       resizeObserver.disconnect();
+      if (intersectionObserver) intersectionObserver.disconnect();
       if (enableClick) {
         container.removeEventListener('click', handleClick);
       }

@@ -59,6 +59,9 @@ export const ALLOWED_EXTENSIONS = new Set([
   "java",
   "cpp",
   "c",
+  "sql",
+  "md",
+  "json",
   "png",
   "jpg",
   "jpeg",
@@ -104,6 +107,9 @@ export const EXTENSION_MIME_MAP: Record<string, string[]> = {
   java: ["text/x-java-source", "text/plain"],
   cpp: ["text/x-c", "text/x-c++", "text/plain"],
   c: ["text/x-c", "text/plain"],
+  sql: ["application/sql", "text/plain", "application/octet-stream"],
+  md: ["text/markdown", "text/plain"],
+  json: ["application/json", "text/plain"],
 };
 
 // In-memory cache for high-performance lookup

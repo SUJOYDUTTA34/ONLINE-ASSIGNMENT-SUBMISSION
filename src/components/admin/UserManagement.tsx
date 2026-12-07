@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { generateInstitutionalId } from '../../lib/security';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
@@ -124,13 +125,18 @@ export const UserManagement: React.FC<UserManagementProps> = ({
     }
   }, [isAddModalOpen]);
 
+  const generateIdForRole = (targetRole: UserRole) => {
+    const taken = users.flatMap((u) => [u.studentIdNumber || '', u.employeeIdNumber || '']);
+    return generateInstitutionalId(targetRole, taken);
+  };
+
   const resetForm = () => {
     setEditingUser(null);
     setName('');
     setEmail('');
     setRole('student');
     setDepartmentId(departments[0]?.id || '');
-    setIdNumber('');
+    setIdNumber(generateIdForRole('student'));
     setPhone('');
     setSemester(1);
     setProgram('');
@@ -176,8 +182,8 @@ export const UserManagement: React.FC<UserManagementProps> = ({
         status,
         semester: role === 'student' ? Number(semester) : undefined,
         program: program.trim() || (role === 'student' ? 'Computer Science' : 'Faculty'),
-        studentIdNumber: role === 'student' ? (idNumber || `STU-${Date.now().toString().slice(-4)}`) : undefined,
-        employeeIdNumber: role !== 'student' ? (idNumber || `FAC-${Date.now().toString().slice(-4)}`) : undefined,
+        studentIdNumber: role === 'student' ? (idNumber.trim() || generateIdForRole('student')) : undefined,
+        employeeIdNumber: role !== 'student' ? (idNumber.trim() || generateIdForRole(role)) : undefined,
       };
 
       if (password.trim()) {
@@ -707,7 +713,12 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                     <button
                       key={r}
                       type="button"
-                      onClick={() => setRole(r)}
+                      onClick={() => {
+                        setRole(r);
+                        if (!editingUser) {
+                          setIdNumber(generateIdForRole(r));
+                        }
+                      }}
                       className={`py-2 px-3 rounded-xl border text-xs font-semibold capitalize transition-all ${
                         role === r
                           ? 'border-purple-600 bg-purple-50 dark:bg-purple-950/40 text-purple-700 dark:text-purple-300 ring-2 ring-purple-600/20'
