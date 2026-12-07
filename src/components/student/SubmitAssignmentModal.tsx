@@ -377,6 +377,13 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
         user
       );
 
+      setUploadProgress(92);
+      setStatusText('Syncing submission record with institutional database...');
+      const syncResult = await storage.syncSubmissionToServer(submission);
+      if (!syncResult.success) {
+        console.warn('[SubmitAssignmentModal] Submission queued for background sync:', syncResult.error);
+      }
+
       setUploadProgress(100);
       setSubmittedFile({
         name: effectiveFile.name,

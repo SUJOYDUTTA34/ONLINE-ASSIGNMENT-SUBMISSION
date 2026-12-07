@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { storage } from '../../services/storage';
 import { getAuthenticatedFileUrl } from '../../services/dbSync';
@@ -19,6 +19,7 @@ import {
   FileText,
   Trash2,
   ShieldCheck,
+  RefreshCw,
 } from 'lucide-react';
 import { useNotifications } from '../../context/NotificationContext';
 
@@ -47,6 +48,32 @@ export const FacultySubmissions: React.FC<FacultySubmissionsProps> = ({
   const [submissions, setSubmissions] = useState<Submission[]>(() =>
     storage.getSubmissions(user)
   );
+  const [syncing, setSyncing] = useState(false);
+
+  const reloadSubmissions = useCallback(() => {
+    setSubmissions(storage.getSubmissions(user));
+  }, [user]);
+
+  const handleSyncFromServer = useCallback(async () => {
+    setSyncing(true);
+    try {
+      await storage.syncFromDatabase();
+      reloadSubmissions();
+    } finally {
+      setSyncing(false);
+    }
+  }, [reloadSubmissions]);
+
+  useEffect(() => {
+    void handleSyncFromServer();
+    const onSynced = () => reloadSubmissions();
+    window.addEventListener('oass:db-synced', onSynced);
+    window.addEventListener('oass:submissions-updated', onSynced);
+    return () => {
+      window.removeEventListener('oass:db-synced', onSynced);
+      window.removeEventListener('oass:submissions-updated', onSynced);
+    };
+  }, [handleSyncFromServer, reloadSubmissions]);
 
   // Filters State
   const [searchQuery, setSearchQuery] = useState('');
@@ -167,6 +194,15 @@ export const FacultySubmissions: React.FC<FacultySubmissionsProps> = ({
           </p>
         </div>
         <div className="flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleSyncFromServer}
+            disabled={syncing}
+            className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 shadow-xs disabled:opacity-60 cursor-pointer"
+          >
+            <RefreshCw className={`w-4 h-4 text-blue-600 ${syncing ? 'animate-spin' : ''}`} />
+            {syncing ? 'Syncing...' : 'Refresh'}
+          </button>
           <button
             onClick={handleExportCsv}
             className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 shadow-xs"

@@ -19,6 +19,8 @@ import {
   warmupBackendConnection,
   registerUserOnServer,
   setServerAuthToken,
+  getServerAuthToken,
+  fetchServerSessionStatus,
   resetVisitorSession,
 } from '../services/dbSync';
 import { verifyPassword, getStoredCredentialHash, setStoredCredentialHash } from '../lib/security';
@@ -153,24 +155,50 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           try {
             const verifyResult = await verifySessionToken(sessionToken);
             if (verifyResult.valid && verifyResult.payload) {
-              const existing = storage.getUserById(verifyResult.payload.userId);
+              const fromDir = storage.getUserById(verifyResult.payload.userId);
+              const fromSnap = storage.getCurrentUserSnapshot();
+              const existing =
+                fromDir ||
+                (fromSnap && fromSnap.id === verifyResult.payload.userId ? fromSnap : undefined);
               if (existing && existing.status === 'active') {
                 activeUser = existing;
                 storage.setCurrentUserId(existing.id);
+                storage.setCurrentUserSnapshot(existing);
               }
             }
           } catch {
-            // Invalid or unreadable token; treat as unauthenticated
+            // Invalid or unreadable token; will check server session fallback below
           }
-          if (!activeUser) {
-            removeSessionToken();
-            setServerAuthToken(null);
-            storage.setCurrentUserId('');
+        }
+
+        // Fallback: if local token was missing/expired but server Bearer token is still valid, restore from server session
+        if (!activeUser && getServerAuthToken()) {
+          try {
+            const serverSession = await fetchServerSessionStatus();
+            if (serverSession.authenticated && serverSession.user?.id) {
+              const fromDir = storage.getUserById(serverSession.user.id);
+              const fromSnap = storage.getCurrentUserSnapshot();
+              const candidate =
+                fromDir ||
+                (fromSnap && fromSnap.id === serverSession.user.id ? fromSnap : undefined);
+              if (candidate && candidate.status === 'active') {
+                activeUser = candidate;
+                const freshToken = await createSessionToken(candidate, 24 * 30);
+                storeSessionToken(freshToken, true);
+                storage.setCurrentUserId(candidate.id, true);
+                storage.setCurrentUserSnapshot(candidate, true);
+              }
+            }
+          } catch {
+            // Server unreachable
           }
-        } else {
-          // Never restore a session solely from unverified local/session user ID
-          storage.setCurrentUserId('');
+        }
+
+        if (!activeUser) {
+          removeSessionToken();
           setServerAuthToken(null);
+          storage.setCurrentUserId('');
+          storage.setCurrentUserSnapshot(null);
         }
       } catch (err) {
         console.warn('[AuthContext] Session restore notice:', err);
@@ -190,12 +218,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             if (!synced || cancelled) return;
             if (activeUser?.id) {
               const refreshed = storage.getUserById(activeUser.id);
-              if (refreshed && refreshed.status === 'active') {
-                setUser({ ...refreshed });
+              if (refreshed) {
+                if (refreshed.status === 'active') {
+                  storage.setCurrentUserSnapshot(refreshed);
+                  setUser({ ...refreshed });
+                } else {
+                  removeSessionToken();
+                  setServerAuthToken(null);
+                  storage.setCurrentUserId('');
+                  storage.setCurrentUserSnapshot(null);
+                  setUser(null);
+                }
               }
-            }
-            if (typeof window !== 'undefined') {
-              window.dispatchEvent(new CustomEvent('oass:db-synced'));
             }
           })
           .catch(() => { });
@@ -208,17 +242,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
-  const finalizeAuthenticatedSession = async (foundUser: User): Promise<LoginResult> => {
+  const finalizeAuthenticatedSession = async (
+    foundUser: User,
+    rememberMe = true
+  ): Promise<LoginResult> => {
     if (foundUser.status === 'inactive') {
       setIsLoading(false);
       return { success: false, message: 'Your account has been deactivated by the system administrator.' };
     }
 
-    const sessionToken = await createSessionToken(foundUser, 2);
-    storeSessionToken(sessionToken);
+    const sessionHours = rememberMe ? 24 * 30 : 24;
+    const sessionToken = await createSessionToken(foundUser, sessionHours);
+    storeSessionToken(sessionToken, rememberMe);
 
     setUser(foundUser);
-    storage.setCurrentUserId(foundUser.id);
+    storage.setCurrentUserId(foundUser.id, rememberMe);
+    storage.setCurrentUserSnapshot(foundUser, rememberMe);
 
     recordLoginAndNotify(foundUser).then((meta) => {
       storage.addAuditLog({
@@ -242,7 +281,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const login = async (
     email: string,
     password?: string,
-    _rememberMe?: boolean,
+    rememberMe = true,
     humanProof?: HumanProofPayload,
     preferredRole?: 'student' | 'admin_or_faculty'
   ): Promise<LoginResult> => {
@@ -315,9 +354,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       foundUser = serverAuth.user as User;
       if (serverAuth.sessionToken) {
-        setServerAuthToken(serverAuth.sessionToken);
+        setServerAuthToken(serverAuth.sessionToken, rememberMe);
       }
       storage.saveUser(foundUser, foundUser);
+      storage.setCurrentUserSnapshot(foundUser, rememberMe);
       void storage.syncFromDatabase();
     } else {
       // Offline / local fallback
@@ -359,7 +399,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
 
-    return finalizeAuthenticatedSession(foundUser);
+    return finalizeAuthenticatedSession(foundUser, rememberMe);
   };
 
   const completeTwoFactorLogin = async (challengeId: string, code: string): Promise<LoginResult> => {
@@ -375,11 +415,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     const foundUser = res.user as User;
     if (res.sessionToken) {
-      setServerAuthToken(res.sessionToken);
+      setServerAuthToken(res.sessionToken, true);
     }
     storage.saveUser(foundUser, foundUser);
+    storage.setCurrentUserSnapshot(foundUser, true);
     void storage.syncFromDatabase();
-    return finalizeAuthenticatedSession(foundUser);
+    return finalizeAuthenticatedSession(foundUser, true);
   };
 
   const resendTwoFactorCode = async (challengeId: string, method?: string) => {
@@ -559,13 +600,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     storage.saveUser(newUser, undefined, true);
+    if (serverReg.sessionToken) {
+      setServerAuthToken(serverReg.sessionToken, true);
+    }
 
-    // Issue signed session token in secure storage
-    const token = await createSessionToken(newUser, 2);
-    storeSessionToken(token);
+    // Issue signed session token in persistent storage
+    const token = await createSessionToken(newUser, 24 * 30);
+    storeSessionToken(token, true);
 
     setUser(newUser);
-    storage.setCurrentUserId(newUser.id);
+    storage.setCurrentUserId(newUser.id, true);
+    storage.setCurrentUserSnapshot(newUser, true);
     sendAccountCreatedEmail({
       email: newUser.email,
       name: newUser.name,
@@ -628,6 +673,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setServerAuthToken(null);
     setUser(null);
     storage.setCurrentUserId('');
+    storage.setCurrentUserSnapshot(null);
     storage.clearSensitiveCaches();
     resetVisitorSession();
   };
@@ -665,6 +711,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ...updatedData,
     };
     storage.saveUser(updated);
+    storage.setCurrentUserSnapshot(updated);
     setUser(updated);
 
     storage.addAuditLog({
@@ -839,6 +886,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setServerAuthToken(null);
       setUser(null);
       storage.setCurrentUserId('');
+      storage.setCurrentUserSnapshot(null);
       storage.clearSensitiveCaches();
     }
     return result;

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { storage } from '../../services/storage';
 import { getAuthenticatedFileUrl } from '../../services/dbSync';
@@ -36,9 +36,27 @@ export const StudentSubmissions: React.FC<StudentSubmissionsProps> = ({
   if (!user) return null;
 
   const [submissions, setSubmissions] = useState<Submission[]>(() =>
-    storage.getSubmissions().filter((s) => s.studentId === user.id)
+    storage.getSubmissions(user).filter((s) => s.studentId === user.id)
   );
-  const assignments = storage.getAssignments();
+  const assignments = storage.getAssignments(user);
+
+  const reloadStudentSubmissions = useCallback(() => {
+    setSubmissions(storage.getSubmissions(user).filter((s) => s.studentId === user.id));
+  }, [user]);
+
+  useEffect(() => {
+    reloadStudentSubmissions();
+    void storage.syncFromDatabase().then(() => {
+      reloadStudentSubmissions();
+    });
+    const onSynced = () => reloadStudentSubmissions();
+    window.addEventListener('oass:db-synced', onSynced);
+    window.addEventListener('oass:submissions-updated', onSynced);
+    return () => {
+      window.removeEventListener('oass:db-synced', onSynced);
+      window.removeEventListener('oass:submissions-updated', onSynced);
+    };
+  }, [reloadStudentSubmissions]);
 
   const { showToast } = useNotifications();
   const [searchQuery, setSearchQuery] = useState('');

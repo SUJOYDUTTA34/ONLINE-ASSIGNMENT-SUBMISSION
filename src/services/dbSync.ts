@@ -44,19 +44,30 @@ export function getApiUrl(path: string): string {
 const SERVER_AUTH_TOKEN_KEY = 'oass_server_auth_token_v1';
 let inMemoryServerAuthToken: string | null = null;
 
-export function setServerAuthToken(token: string | null | undefined): void {
+export function setServerAuthToken(token: string | null | undefined, persist = true): void {
   try {
     if (typeof window === 'undefined') return;
-    try {
-      localStorage.removeItem(SERVER_AUTH_TOKEN_KEY);
-    } catch {}
     if (token && token.trim()) {
       const cleaned = token.trim();
       inMemoryServerAuthToken = cleaned;
-      sessionStorage.setItem(SERVER_AUTH_TOKEN_KEY, cleaned);
+      try {
+        sessionStorage.setItem(SERVER_AUTH_TOKEN_KEY, cleaned);
+      } catch {}
+      try {
+        if (persist) {
+          localStorage.setItem(SERVER_AUTH_TOKEN_KEY, cleaned);
+        } else {
+          localStorage.removeItem(SERVER_AUTH_TOKEN_KEY);
+        }
+      } catch {}
     } else {
       inMemoryServerAuthToken = null;
-      sessionStorage.removeItem(SERVER_AUTH_TOKEN_KEY);
+      try {
+        sessionStorage.removeItem(SERVER_AUTH_TOKEN_KEY);
+      } catch {}
+      try {
+        localStorage.removeItem(SERVER_AUTH_TOKEN_KEY);
+      } catch {}
     }
   } catch {
     inMemoryServerAuthToken = token && token.trim() ? token.trim() : null;
@@ -66,7 +77,16 @@ export function setServerAuthToken(token: string | null | undefined): void {
 export function getServerAuthToken(): string | null {
   try {
     if (typeof window === 'undefined') return null;
-    return sessionStorage.getItem(SERVER_AUTH_TOKEN_KEY) || inMemoryServerAuthToken || null;
+    const fromSession = sessionStorage.getItem(SERVER_AUTH_TOKEN_KEY);
+    if (fromSession) return fromSession;
+    const fromLocal = localStorage.getItem(SERVER_AUTH_TOKEN_KEY);
+    if (fromLocal) {
+      try {
+        sessionStorage.setItem(SERVER_AUTH_TOKEN_KEY, fromLocal);
+      } catch {}
+      return fromLocal;
+    }
+    return inMemoryServerAuthToken || null;
   } catch {
     return inMemoryServerAuthToken;
   }
@@ -138,11 +158,16 @@ async function fetchWithTimeout(
   }
 }
 
+export interface BootstrapResponse {
+  authenticated: boolean;
+  data: BootstrapPayload;
+}
+
 /**
- * Fetches all database entities from the Express/MySQL backend.
+ * Fetches all database entities from the Express/MySQL backend along with auth status.
  * Returns null if the backend or MySQL is unavailable so localStorage fallback continues smoothly.
  */
-export async function fetchBootstrapFromApi(): Promise<BootstrapPayload | null> {
+export async function fetchBootstrapResponseFromApi(): Promise<BootstrapResponse | null> {
   try {
     const res = await fetchWithTimeout(
       getApiUrl('/api/db/bootstrap'),
@@ -155,9 +180,78 @@ export async function fetchBootstrapFromApi(): Promise<BootstrapPayload | null> 
     if (!res.ok) return null;
     const json = await res.json();
     if (!json?.success || !json?.data) return null;
-    return json.data as BootstrapPayload;
+    return {
+      authenticated: Boolean(json.authenticated),
+      data: json.data as BootstrapPayload,
+    };
   } catch {
     return null;
+  }
+}
+
+export async function fetchBootstrapFromApi(): Promise<BootstrapPayload | null> {
+  const res = await fetchBootstrapResponseFromApi();
+  return res ? res.data : null;
+}
+
+/**
+ * Verifies the stored server Bearer token against GET /api/db/auth/session.
+ */
+export async function fetchServerSessionStatus(): Promise<{
+  authenticated: boolean;
+  user?: { id: string; role: string; email: string; name: string };
+}> {
+  const token = getServerAuthToken();
+  if (!token) return { authenticated: false };
+  try {
+    const res = await fetchWithTimeout(
+      getApiUrl('/api/db/auth/session'),
+      {
+        method: 'GET',
+        headers: getAuthHeaders({ Accept: 'application/json' }),
+      },
+      8000
+    );
+    if (!res.ok) return { authenticated: false };
+    const json = await res.json();
+    if (json?.success && json?.user) {
+      return { authenticated: true, user: json.user };
+    }
+    return { authenticated: false };
+  } catch {
+    return { authenticated: false };
+  }
+}
+
+/**
+ * Awaited submission sync to the backend database API.
+ */
+export async function syncSubmissionToApi(
+  submission: unknown
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const res = await fetchWithTimeout(
+      getApiUrl('/api/db/submissions'),
+      {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(submission),
+      },
+      15000
+    );
+    const json = await res.json().catch(() => null);
+    if (!res.ok || !json?.success) {
+      return {
+        success: false,
+        error: json?.error || `Server sync failed (HTTP ${res.status})`,
+      };
+    }
+    return { success: true };
+  } catch (err: any) {
+    return {
+      success: false,
+      error: err?.message || 'Network error syncing submission.',
+    };
   }
 }
 

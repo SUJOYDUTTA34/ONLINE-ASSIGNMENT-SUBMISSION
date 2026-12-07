@@ -124,31 +124,52 @@ function base64UrlDecode(str: string): string {
   return atob(base64);
 }
 
-// Ephemeral per-tab HMAC secret for session verification (never persisted in localStorage)
+// Persistent per-device HMAC secret for session verification across refreshes and tabs
 const SESSION_SECRET_KEY = 'oass_crypto_session_master_key_v1';
 let ephemeralSessionMasterKey: string | null = null;
 function getSessionMasterKey(): string {
   try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem(SESSION_SECRET_KEY);
+    if (typeof sessionStorage !== 'undefined') {
+      const fromSession = sessionStorage.getItem(SESSION_SECRET_KEY);
+      if (fromSession) {
+        ephemeralSessionMasterKey = fromSession;
+        try {
+          if (typeof localStorage !== 'undefined' && !localStorage.getItem(SESSION_SECRET_KEY)) {
+            localStorage.setItem(SESSION_SECRET_KEY, fromSession);
+          }
+        } catch {}
+        return fromSession;
+      }
     }
   } catch {}
   try {
-    if (typeof sessionStorage !== 'undefined') {
-      let key = sessionStorage.getItem(SESSION_SECRET_KEY);
-      if (!key) {
-        const rand = crypto.getRandomValues(new Uint8Array(32));
-        key = bufferToHex(rand.buffer);
-        sessionStorage.setItem(SESSION_SECRET_KEY, key);
+    if (typeof localStorage !== 'undefined') {
+      const fromLocal = localStorage.getItem(SESSION_SECRET_KEY);
+      if (fromLocal) {
+        ephemeralSessionMasterKey = fromLocal;
+        try {
+          if (typeof sessionStorage !== 'undefined') {
+            sessionStorage.setItem(SESSION_SECRET_KEY, fromLocal);
+          }
+        } catch {}
+        return fromLocal;
       }
-      ephemeralSessionMasterKey = key;
-      return key;
     }
   } catch {}
   if (!ephemeralSessionMasterKey) {
     const rand = crypto.getRandomValues(new Uint8Array(32));
     ephemeralSessionMasterKey = bufferToHex(rand.buffer);
   }
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(SESSION_SECRET_KEY, ephemeralSessionMasterKey);
+    }
+  } catch {}
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(SESSION_SECRET_KEY, ephemeralSessionMasterKey);
+    }
+  } catch {}
   return ephemeralSessionMasterKey;
 }
 
@@ -261,11 +282,13 @@ const REVOKED_TOKENS_KEY = 'oass_revoked_session_tokens_v1';
 
 export function getRevokedTokens(): string[] {
   try {
-    try {
-      if (typeof localStorage !== 'undefined') localStorage.removeItem(REVOKED_TOKENS_KEY);
-    } catch {}
-    const val = sessionStorage.getItem(REVOKED_TOKENS_KEY);
-    return val ? JSON.parse(val) : [];
+    const fromSession = typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(REVOKED_TOKENS_KEY) : null;
+    const fromLocal = typeof localStorage !== 'undefined' ? localStorage.getItem(REVOKED_TOKENS_KEY) : null;
+    const merged = [
+      ...(fromSession ? (JSON.parse(fromSession) as string[]) : []),
+      ...(fromLocal ? (JSON.parse(fromLocal) as string[]) : []),
+    ];
+    return Array.from(new Set(merged));
   } catch {
     return [];
   }
@@ -279,7 +302,13 @@ export function revokeSessionToken(token: string): void {
       const revoked = getRevokedTokens();
       if (!revoked.includes(payload.jti)) {
         revoked.push(payload.jti);
-        sessionStorage.setItem(REVOKED_TOKENS_KEY, JSON.stringify(revoked.slice(-100))); // Keep last 100
+        const serialized = JSON.stringify(revoked.slice(-100)); // Keep last 100
+        try {
+          sessionStorage.setItem(REVOKED_TOKENS_KEY, serialized);
+        } catch {}
+        try {
+          localStorage.setItem(REVOKED_TOKENS_KEY, serialized);
+        } catch {}
       }
     }
   } catch (err) {
@@ -287,7 +316,24 @@ export function revokeSessionToken(token: string): void {
   }
 }
 
+function fallbackHmacHex(message: string, secretHex: string): string {
+  const input = `${secretHex}:${message}:${secretHex}`;
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  for (let i = 0; i < input.length; i++) {
+    const c = input.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= (c + i) & 0xff;
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  return `${(h1 >>> 0).toString(16).padStart(8, '0')}${(h2 >>> 0).toString(16).padStart(8, '0')}`;
+}
+
 async function signMessage(message: string, secretHex: string): Promise<string> {
+  if (typeof crypto === 'undefined' || !crypto.subtle) {
+    return fallbackHmacHex(message, secretHex);
+  }
   const enc = new TextEncoder();
   const secretBytes = hexToBuffer(secretHex);
   const key = await crypto.subtle.importKey(
@@ -666,30 +712,51 @@ export function clearCookie(name: string): void {
 }
 
 /**
- * Session storage isolation:
- * Strictly ephemeral (sessionStorage + in-memory fallback); never stored in persistent localStorage.
+ * Session storage persistence:
+ * Persists across page refreshes and tabs (localStorage + sessionStorage) until explicit logout.
  */
 let ephemeralClientSessionToken: string | null = null;
 
-export function storeSessionToken(token: string): void {
+export function storeSessionToken(token: string, persist = true): void {
   ephemeralClientSessionToken = token;
   try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.removeItem(SESSION_TOKEN_STORAGE_KEY);
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(SESSION_TOKEN_STORAGE_KEY, token);
     }
-  } catch {}
-  try {
-    sessionStorage.setItem(SESSION_TOKEN_STORAGE_KEY, token);
   } catch {
     // In-memory fallback already set
   }
+  try {
+    if (typeof localStorage !== 'undefined') {
+      if (persist) {
+        localStorage.setItem(SESSION_TOKEN_STORAGE_KEY, token);
+      } else {
+        localStorage.removeItem(SESSION_TOKEN_STORAGE_KEY);
+      }
+    }
+  } catch {}
   clearCookie(SESSION_TOKEN_STORAGE_KEY);
 }
 
 export function retrieveSessionToken(): string | null {
   try {
-    const fromSession = sessionStorage.getItem(SESSION_TOKEN_STORAGE_KEY);
-    if (fromSession) return fromSession;
+    if (typeof sessionStorage !== 'undefined') {
+      const fromSession = sessionStorage.getItem(SESSION_TOKEN_STORAGE_KEY);
+      if (fromSession) return fromSession;
+    }
+  } catch {}
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const fromLocal = localStorage.getItem(SESSION_TOKEN_STORAGE_KEY);
+      if (fromLocal) {
+        try {
+          if (typeof sessionStorage !== 'undefined') {
+            sessionStorage.setItem(SESSION_TOKEN_STORAGE_KEY, fromLocal);
+          }
+        } catch {}
+        return fromLocal;
+      }
+    }
   } catch {}
   return ephemeralClientSessionToken;
 }

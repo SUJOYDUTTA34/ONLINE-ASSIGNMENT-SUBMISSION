@@ -62,8 +62,17 @@ export const StudentAssignments: React.FC<StudentAssignmentsProps> = ({
   const [refreshTrigger, setRefreshTrigger] = useState(0);
 
   useEffect(() => {
-    setStudentSubmissions(storage.getSubmissions().filter((s) => s.studentId === user?.id));
-  }, [user?.id]);
+    const syncSubmissions = () => {
+      setStudentSubmissions(storage.getSubmissions(user).filter((s) => s.studentId === user?.id));
+    };
+    syncSubmissions();
+    window.addEventListener('oass:db-synced', syncSubmissions);
+    window.addEventListener('oass:submissions-updated', syncSubmissions);
+    return () => {
+      window.removeEventListener('oass:db-synced', syncSubmissions);
+      window.removeEventListener('oass:submissions-updated', syncSubmissions);
+    };
+  }, [user?.id, refreshTrigger]);
 
   const handleDeleteSubmission = (submissionId: string, title: string) => {
     try {

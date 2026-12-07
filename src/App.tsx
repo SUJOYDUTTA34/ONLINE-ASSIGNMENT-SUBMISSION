@@ -72,7 +72,7 @@ class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, Er
 }
 
 const AppContent: React.FC = () => {
-  const { user, isAuthenticated, logout } = useAuth();
+  const { user, isAuthenticated, isLoading, logout } = useAuth();
 
   // Auth Modals
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -86,6 +86,19 @@ const AppContent: React.FC = () => {
   useEffect(() => {
     initVisitorTracking(user);
   }, [user?.id, user?.email]);
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-9 h-9 rounded-full border-3 border-blue-600 border-t-transparent animate-spin" />
+          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+            Restoring your portal session...
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   const handleOpenLogin = () => {
     setAuthModalMode('login');

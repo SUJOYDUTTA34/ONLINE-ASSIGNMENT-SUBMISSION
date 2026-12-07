@@ -1,5 +1,7 @@
 import crypto from "crypto";
 import express from "express";
+import fs from "fs";
+import path from "path";
 
 export type SessionRole = "student" | "faculty" | "admin";
 
@@ -21,9 +23,34 @@ declare global {
   }
 }
 
-const SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 const FALLBACK_RUNTIME_SECRET = crypto.randomBytes(32).toString("hex");
+const PERSISTED_SECRET_PATH = path.resolve(process.cwd(), "private_storage", ".session_secret");
+let cachedPersistedSecret: string | null = null;
 let warnedMissingSecret = false;
+
+function getOrCreatePersistedSecret(): string {
+  if (cachedPersistedSecret) return cachedPersistedSecret;
+  try {
+    const dir = path.dirname(PERSISTED_SECRET_PATH);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    if (fs.existsSync(PERSISTED_SECRET_PATH)) {
+      const existing = fs.readFileSync(PERSISTED_SECRET_PATH, "utf8").trim();
+      if (existing.length >= 32) {
+        cachedPersistedSecret = existing;
+        return existing;
+      }
+    }
+    const generated = crypto.randomBytes(32).toString("hex");
+    fs.writeFileSync(PERSISTED_SECRET_PATH, generated, { encoding: "utf8", mode: 0o600 });
+    cachedPersistedSecret = generated;
+    return generated;
+  } catch {
+    return FALLBACK_RUNTIME_SECRET;
+  }
+}
 
 function getSessionSecret(): string {
   const configured =
@@ -47,10 +74,10 @@ function getSessionSecret(): string {
   if (process.env.NODE_ENV === "production" && !warnedMissingSecret) {
     warnedMissingSecret = true;
     console.warn(
-      "[AuthSession] Warning: SESSION_SECRET is not set; using ephemeral per-process secret."
+      "[AuthSession] Warning: SESSION_SECRET is not set; using persisted private_storage secret."
     );
   }
-  return FALLBACK_RUNTIME_SECRET;
+  return getOrCreatePersistedSecret();
 }
 
 const revokedTokenIds = new Map<string, number>();

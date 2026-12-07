@@ -36,9 +36,10 @@ import {
   secureRandomInt,
 } from '../lib/security';
 import {
-  fetchBootstrapFromApi,
+  fetchBootstrapResponseFromApi,
   getApiUrl,
   getAuthHeaders,
+  syncSubmissionToApi,
   syncToApi,
   sendAccountCreatedEmail,
   completeAccountDeletionOnServer,
@@ -54,6 +55,8 @@ const KEYS = {
   AUDIT_LOGS: 'oass_audit_logs_v1',
   EMAIL_TEMPLATES: 'oass_email_templates_v1',
   CURRENT_USER_ID: 'oass_current_user_id_v1',
+  CURRENT_USER_SNAPSHOT: 'oass_current_user_snapshot_v1',
+  PENDING_SUBMISSIONS: 'oass_pending_sync_submissions_v1',
 };
 
 function getItem<T>(key: string, fallback: T): T {
@@ -221,17 +224,64 @@ export const storage = {
    * Hydrates the client cache from the Express/MySQL backend when available.
    */
   async syncFromDatabase(): Promise<boolean> {
-    const data = await fetchBootstrapFromApi();
-    if (!data) return false;
+    const response = await fetchBootstrapResponseFromApi();
+    if (!response) return false;
 
+    const { authenticated, data } = response;
     if (data.departments.length > 0) setItem(KEYS.DEPARTMENTS, data.departments);
-    setItem(KEYS.USERS, data.users.length > 0 ? data.users : INITIAL_USERS);
     if (data.courses.length > 0) setItem(KEYS.COURSES, data.courses);
+
+    // Never overwrite user/assignment/submission caches with empty unauthenticated public payload
+    if (!authenticated) {
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('oass:db-synced'));
+      }
+      return true;
+    }
+
+    // Retry any locally queued submissions that have not yet reached the backend
+    const pendingSubs = getItem<Submission[]>(KEYS.PENDING_SUBMISSIONS, []);
+    const remainingPending: Submission[] = [];
+    const serverSubIds = new Set((data.submissions || []).map((s) => s.id));
+    for (const pending of pendingSubs) {
+      if (serverSubIds.has(pending.id)) {
+        continue;
+      }
+      const res = await syncSubmissionToApi(pending);
+      if (res.success) {
+        serverSubIds.add(pending.id);
+        data.submissions = [pending, ...(data.submissions || [])];
+      } else {
+        remainingPending.push(pending);
+      }
+    }
+    setItem(KEYS.PENDING_SUBMISSIONS, remainingPending);
+
+    // Merge any still-pending local submissions so they are never lost across refresh
+    const mergedSubmissions = [...(data.submissions || [])];
+    for (const pending of remainingPending) {
+      if (!mergedSubmissions.some((s) => s.id === pending.id)) {
+        mergedSubmissions.unshift(pending);
+      }
+    }
+
+    // Preserve active user record if missing from server user list
+    const snapshot = this.getCurrentUserSnapshot();
+    const mergedUsers = data.users.length > 0 ? [...data.users] : [...INITIAL_USERS];
+    if (snapshot && !mergedUsers.some((u) => u.id === snapshot.id)) {
+      mergedUsers.unshift(snapshot);
+    }
+
+    setItem(KEYS.USERS, mergedUsers);
     setItem(KEYS.ASSIGNMENTS, data.assignments);
-    setItem(KEYS.SUBMISSIONS, data.submissions);
+    setItem(KEYS.SUBMISSIONS, mergedSubmissions);
     setItem(KEYS.NOTIFICATIONS, data.notifications);
     setItem(KEYS.AUDIT_LOGS, data.auditLogs);
     if (data.emailTemplates.length > 0) setItem(KEYS.EMAIL_TEMPLATES, data.emailTemplates);
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('oass:db-synced'));
+    }
     return true;
   },
 
@@ -256,7 +306,10 @@ export const storage = {
     if (!uid) return undefined;
     const users = getItem<User[]>(KEYS.USERS, INITIAL_USERS);
     const found = users.find((u) => u.id === uid);
-    return found ? hydrateUserCustomPhotos(found) : undefined;
+    if (found) return hydrateUserCustomPhotos(found);
+    const snapshot = this.getCurrentUserSnapshot();
+    if (snapshot && snapshot.id === uid) return hydrateUserCustomPhotos(snapshot);
+    return undefined;
   },
 
   // Users (Role-aware Least Privilege Field-Level Filtering)
@@ -672,29 +725,76 @@ export const storage = {
     return { success: true, message: 'Personal data and account successfully purged.' };
   },
 
-  // Current session user (ephemeral per-tab in sessionStorage, never persistent localStorage)
+  // Current session user (persists across page refreshes & tabs until explicit logout)
   getCurrentUserId(): string {
     try {
-      if (typeof localStorage !== 'undefined') {
-        localStorage.removeItem(KEYS.CURRENT_USER_ID);
-      }
       if (typeof sessionStorage !== 'undefined') {
-        return sessionStorage.getItem(KEYS.CURRENT_USER_ID) || '';
+        const fromSession = sessionStorage.getItem(KEYS.CURRENT_USER_ID);
+        if (fromSession) return fromSession;
+      }
+      if (typeof localStorage !== 'undefined') {
+        const fromLocal = localStorage.getItem(KEYS.CURRENT_USER_ID);
+        if (fromLocal) {
+          if (typeof sessionStorage !== 'undefined') {
+            sessionStorage.setItem(KEYS.CURRENT_USER_ID, fromLocal);
+          }
+          return fromLocal;
+        }
       }
     } catch {}
     return '';
   },
 
-  setCurrentUserId(id: string): void {
+  setCurrentUserId(id: string, persist = true): void {
     try {
-      if (typeof localStorage !== 'undefined') {
-        localStorage.removeItem(KEYS.CURRENT_USER_ID);
-      }
       if (typeof sessionStorage !== 'undefined') {
         if (id) {
           sessionStorage.setItem(KEYS.CURRENT_USER_ID, id);
         } else {
           sessionStorage.removeItem(KEYS.CURRENT_USER_ID);
+        }
+      }
+      if (typeof localStorage !== 'undefined') {
+        if (id && persist) {
+          localStorage.setItem(KEYS.CURRENT_USER_ID, id);
+        } else {
+          localStorage.removeItem(KEYS.CURRENT_USER_ID);
+        }
+      }
+    } catch {}
+  },
+
+  getCurrentUserSnapshot(): User | undefined {
+    try {
+      const raw =
+        (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(KEYS.CURRENT_USER_SNAPSHOT)) ||
+        (typeof localStorage !== 'undefined' && localStorage.getItem(KEYS.CURRENT_USER_SNAPSHOT)) ||
+        '';
+      if (!raw) return undefined;
+      const parsed = JSON.parse(raw) as User;
+      return parsed?.id ? hydrateUserCustomPhotos(parsed) : undefined;
+    } catch {
+      return undefined;
+    }
+  },
+
+  setCurrentUserSnapshot(user: User | null, persist = true): void {
+    try {
+      if (!user) {
+        if (typeof sessionStorage !== 'undefined') sessionStorage.removeItem(KEYS.CURRENT_USER_SNAPSHOT);
+        if (typeof localStorage !== 'undefined') localStorage.removeItem(KEYS.CURRENT_USER_SNAPSHOT);
+        return;
+      }
+      const { password: _p, ...safeSnapshot } = user as User & { password?: string };
+      const serialized = JSON.stringify(safeSnapshot);
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem(KEYS.CURRENT_USER_SNAPSHOT, serialized);
+      }
+      if (typeof localStorage !== 'undefined') {
+        if (persist) {
+          localStorage.setItem(KEYS.CURRENT_USER_SNAPSHOT, serialized);
+        } else {
+          localStorage.removeItem(KEYS.CURRENT_USER_SNAPSHOT);
         }
       }
     } catch {}
@@ -704,11 +804,14 @@ export const storage = {
     try {
       if (typeof localStorage !== 'undefined') {
         localStorage.removeItem(KEYS.SUBMISSIONS);
+        localStorage.removeItem(KEYS.PENDING_SUBMISSIONS);
         localStorage.removeItem(KEYS.AUDIT_LOGS);
         localStorage.removeItem(KEYS.NOTIFICATIONS);
+        localStorage.removeItem(KEYS.CURRENT_USER_SNAPSHOT);
         localStorage.removeItem('oass_deleted_users_v1');
       }
       if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.removeItem(KEYS.CURRENT_USER_SNAPSHOT);
         sessionStorage.removeItem('oass_deleted_users_v1');
       }
     } catch {}
@@ -1458,7 +1561,17 @@ export const storage = {
 
     allSubmissions.unshift(newSubmission);
     setItem(KEYS.SUBMISSIONS, allSubmissions);
-    syncToApi('/submissions', 'POST', newSubmission);
+
+    // Queue submission until confirmed synced to backend
+    const pendingSubs = getItem<Submission[]>(KEYS.PENDING_SUBMISSIONS, []);
+    setItem(KEYS.PENDING_SUBMISSIONS, [
+      newSubmission,
+      ...pendingSubs.filter((p) => p.id !== newSubmission.id),
+    ]);
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('oass:submissions-updated'));
+    }
 
     this.addAuditLog({
       userId: activeStudent.id,
@@ -1490,6 +1603,18 @@ export const storage = {
     });
 
     return newSubmission;
+  },
+
+  async syncSubmissionToServer(submission: Submission): Promise<{ success: boolean; error?: string }> {
+    const res = await syncSubmissionToApi(submission);
+    if (res.success) {
+      const pendingSubs = getItem<Submission[]>(KEYS.PENDING_SUBMISSIONS, []);
+      setItem(
+        KEYS.PENDING_SUBMISSIONS,
+        pendingSubs.filter((p) => p.id !== submission.id)
+      );
+    }
+    return res;
   },
 
   saveSubmissionDirect(submission: Submission): Submission {

@@ -739,9 +739,11 @@ export function createDbRouter(): express.Router {
 
   // Full bootstrap read (role-scoped when authenticated; minimal non-PII public catalog unauthenticated)
   router.get("/bootstrap", async (req, res) => {
+    const isAuthenticated = Boolean(req.authUser);
     if (!(await isMysqlAvailable())) {
       return res.json({
         success: true,
+        authenticated: isAuthenticated,
         mode: "local-store",
         data: scopeBootstrapPayload(getSanitizedBootstrapFromLocalStore(), req.authUser),
       });
@@ -1094,6 +1096,7 @@ export function createDbRouter(): express.Router {
 
       return res.json({
         success: true,
+        authenticated: Boolean(req.authUser),
         mode: "mysql",
         data: scopeBootstrapPayload(
           {
@@ -1113,6 +1116,7 @@ export function createDbRouter(): express.Router {
       markMysqlUnavailable();
       return res.json({
         success: true,
+        authenticated: Boolean(req.authUser),
         mode: "local-store",
         data: scopeBootstrapPayload(getSanitizedBootstrapFromLocalStore(), req.authUser),
       });
@@ -2262,8 +2266,13 @@ export function createDbRouter(): express.Router {
           file_size_bytes, mime_type, extension, sha256_hash, upload_time
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON DUPLICATE KEY UPDATE
+          file_key = VALUES(file_key),
           original_filename = VALUES(original_filename),
-          file_size_bytes = VALUES(file_size_bytes)`,
+          stored_filename = VALUES(stored_filename),
+          file_size_bytes = VALUES(file_size_bytes),
+          mime_type = VALUES(mime_type),
+          extension = VALUES(extension),
+          sha256_hash = VALUES(sha256_hash)`,
         [
           meta?.id || `sf-${s.id}`,
           s.id,
@@ -2280,15 +2289,30 @@ export function createDbRouter(): express.Router {
 
       await conn.commit();
       return res.json({ success: true });
-    } catch {
+    } catch (err: any) {
       if (conn) {
         try {
           await conn.rollback();
         } catch {}
       }
-      markMysqlUnavailable();
-      upsertLocal();
-      return res.json({ success: true });
+      const errCode = String(err?.code || "");
+      const isConnectionErr =
+        errCode === "ECONNREFUSED" ||
+        errCode === "ETIMEDOUT" ||
+        errCode === "ENOTFOUND" ||
+        errCode === "PROTOCOL_CONNECTION_LOST" ||
+        errCode === "ER_ACCESS_DENIED_ERROR" ||
+        errCode === "ECONNRESET";
+      console.error("[MySQL] POST /submissions error:", err?.code || err?.message || err);
+      if (isConnectionErr) {
+        markMysqlUnavailable();
+        upsertLocal();
+        return res.json({ success: true, mode: "local-store" });
+      }
+      return res.status(500).json({
+        success: false,
+        error: err?.message || "Failed to save submission to database.",
+      });
     } finally {
       if (conn) conn.release();
     }

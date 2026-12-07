@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useAuth } from '../../context/AuthContext';
 import { storage } from '../../services/storage';
@@ -46,8 +46,35 @@ interface LayoutProps {
 
 export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding }) => {
   const { user } = useAuth();
-  const [activeTab, setActiveTab] = useState('dashboard');
+  const tabStorageKey = user ? `oass_active_tab_${user.id}` : '';
+  const [activeTab, setActiveTab] = useState<string>(() => {
+    if (!tabStorageKey) return 'dashboard';
+    try {
+      return sessionStorage.getItem(tabStorageKey) || 'dashboard';
+    } catch {
+      return 'dashboard';
+    }
+  });
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [, setSyncTick] = useState(0);
+
+  useEffect(() => {
+    if (!tabStorageKey) return;
+    try {
+      const saved = sessionStorage.getItem(tabStorageKey);
+      if (saved) setActiveTab(saved);
+    } catch {}
+  }, [tabStorageKey]);
+
+  useEffect(() => {
+    const onSynced = () => setSyncTick((t) => t + 1);
+    window.addEventListener('oass:db-synced', onSynced);
+    window.addEventListener('oass:submissions-updated', onSynced);
+    return () => {
+      window.removeEventListener('oass:db-synced', onSynced);
+      window.removeEventListener('oass:submissions-updated', onSynced);
+    };
+  }, []);
 
   // Student Modals
   const [submitModalAssignment, setSubmitModalAssignment] = useState<Assignment | null>(null);
@@ -82,6 +109,11 @@ export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding }) => {
       return;
     }
     setActiveTab(tab);
+    if (tabStorageKey) {
+      try {
+        sessionStorage.setItem(tabStorageKey, tab);
+      } catch {}
+    }
     setMobileOpen(false);
   };
 
@@ -336,6 +368,7 @@ export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding }) => {
         onClose={() => setSubmitModalAssignment(null)}
         onSubmitted={() => {
           setSubmitModalAssignment(null);
+          setSyncTick((t) => t + 1);
         }}
       />
 
