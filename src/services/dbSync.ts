@@ -1182,6 +1182,17 @@ const VISITOR_STARTED_AT_KEY = 'oass_visitor_started_at_v1';
 
 let visitorCleanupFn: (() => void) | null = null;
 
+export function resetVisitorSession(): void {
+  if (visitorCleanupFn) {
+    visitorCleanupFn();
+    visitorCleanupFn = null;
+  }
+  try {
+    sessionStorage.removeItem(VISITOR_LOG_ID_KEY);
+    sessionStorage.removeItem(VISITOR_STARTED_AT_KEY);
+  } catch {}
+}
+
 function getOrCreateVisitId(): string {
   try {
     const existing = sessionStorage.getItem(VISITOR_LOG_ID_KEY);

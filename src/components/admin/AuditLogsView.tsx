@@ -1,8 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { storage } from '../../services/storage';
+import { fetchVisitorLogsFromServer, VisitorLogRecord } from '../../services/dbSync';
+import { VisitorCompactTable } from './VisitorLogsView';
 import { AuditLog } from '../../types';
 import { useNotifications } from '../../context/NotificationContext';
-import {
+import { Globe, RefreshCw,
   ScrollText,
   Search,
   Filter,
@@ -18,6 +20,19 @@ export const AuditLogsView: React.FC = () => {
   const { showToast } = useNotifications();
   const [logs] = useState<AuditLog[]>(() => storage.getAuditLogs());
   const [deletedUsers, setDeletedUsers] = useState<any[]>(() => storage.getDeletedUsers());
+  const [visitorLogs, setVisitorLogs] = useState<VisitorLogRecord[]>([]);
+  const [loadingVisitors, setLoadingVisitors] = useState(true);
+
+  const loadVisitorsForAudit = async () => {
+    setLoadingVisitors(true);
+    const res = await fetchVisitorLogsFromServer();
+    if (res.success) setVisitorLogs(res.visitors);
+    setLoadingVisitors(false);
+  };
+
+  useEffect(() => {
+    void loadVisitorsForAudit();
+  }, []);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedAction, setSelectedAction] = useState('ALL');
@@ -307,6 +322,32 @@ export const AuditLogsView: React.FC = () => {
             </tbody>
           </table>
         </div>
+      </div>
+
+      {/* Compact Visitor Location, Browser, Duration & Google Maps Section */}
+      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">
+        <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Globe className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                Website Visitor Telemetry &amp; Google Maps Logs
+              </h2>
+              <p className="text-[11px] text-slate-400">
+                All visitor IPs, latitude/longitude, Google Maps links, browsers, visit times, and stay durations
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadVisitorsForAudit()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loadingVisitors ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+        </div>
+        <VisitorCompactTable visitors={visitorLogs} loading={loadingVisitors} maxRows={25} />
       </div>
     </div>
   );

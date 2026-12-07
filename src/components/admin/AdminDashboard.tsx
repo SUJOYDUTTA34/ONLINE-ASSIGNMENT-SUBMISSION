@@ -5,9 +5,12 @@ import { storage } from '../../services/storage';
 import {
   fetchAccountDeletionRequests,
   fetchLoginSessions,
+  fetchVisitorLogsFromServer,
   AccountDeletionRequestRecord,
   LoginSessionRecord,
+  VisitorLogRecord,
 } from '../../services/dbSync';
+import { VisitorCompactTable } from './VisitorLogsView';
 import {
   Users,
   UserPlus,
@@ -55,18 +58,23 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [syncing, setSyncing] = useState(false);
   const [pendingDeletions, setPendingDeletions] = useState<AccountDeletionRequestRecord[]>([]);
   const [loginSessions, setLoginSessions] = useState<LoginSessionRecord[]>([]);
+  const [visitorLogs, setVisitorLogs] = useState<VisitorLogRecord[]>([]);
   const [, setRefreshTick] = useState(0);
 
   const loadLiveAdminFeeds = useCallback(async () => {
     setSyncing(true);
     try {
       await storage.syncFromDatabase();
-      const [reqs, sessions] = await Promise.all([
+      const [reqs, sessions, visRes] = await Promise.all([
         fetchAccountDeletionRequests(),
         fetchLoginSessions(),
+        fetchVisitorLogsFromServer(),
       ]);
       setPendingDeletions(reqs.filter((r) => r.status === 'pending'));
       setLoginSessions(sessions.slice(0, 8));
+      if (visRes.success) {
+        setVisitorLogs(visRes.visitors);
+      }
       setRefreshTick((t) => t + 1);
     } finally {
       setSyncing(false);
@@ -487,6 +495,35 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             )}
           </div>
         </div>
+      </div>
+
+      {/* Live Website Visitors Compact Table (All Visitors: Guest, Student, Faculty, Admin) */}
+      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">
+        <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Globe className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+              Live Website Visitors (IP, Coordinates, Maps, Browser &amp; Duration)
+            </h2>
+          </div>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={loadLiveAdminFeeds}
+              className="text-xs text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 font-semibold cursor-pointer"
+            >
+              Refresh
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigateTab('visitor-logs')}
+              className="text-xs text-blue-600 dark:text-blue-400 font-semibold hover:underline flex items-center gap-1 cursor-pointer"
+            >
+              View All <ChevronRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+        <VisitorCompactTable visitors={visitorLogs} maxRows={8} />
       </div>
     </div>
   );

@@ -19,6 +19,7 @@ import {
   warmupBackendConnection,
   registerUserOnServer,
   setServerAuthToken,
+  resetVisitorSession,
 } from '../services/dbSync';
 import { verifyPassword, getStoredCredentialHash, setStoredCredentialHash } from '../lib/security';
 import {
@@ -619,6 +620,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(null);
     storage.setCurrentUserId('');
     storage.clearSensitiveCaches();
+    resetVisitorSession();
   };
 
   const switchDemoUser = async (_targetRole: UserRole) => {

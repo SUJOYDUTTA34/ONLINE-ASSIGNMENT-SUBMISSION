@@ -24,10 +24,10 @@ import { attachAuthSession, requireAuth, requireRole } from "./server/authSessio
 async function startServer() {
   const app = express();
   app.disable("x-powered-by");
-  const trustProxySetting: boolean | number = process.env.TRUST_PROXY_HOPS
+  const trustProxySetting: boolean | number | string = process.env.TRUST_PROXY_HOPS
     ? Math.max(0, Number(process.env.TRUST_PROXY_HOPS) || 0)
     : process.env.RENDER || process.env.TRUST_PROXY === "true"
-      ? 1
+      ? "loopback, linklocal, uniquelocal"
       : false;
   app.set("trust proxy", trustProxySetting);
   const PORT = Number(process.env.PORT) || 3000;

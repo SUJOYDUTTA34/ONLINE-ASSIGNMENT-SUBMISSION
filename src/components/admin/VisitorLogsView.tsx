@@ -17,7 +17,7 @@ import {
 } from '../../services/dbSync';
 import { useNotifications } from '../../context/NotificationContext';
 
-function formatDuration(secondsInput?: number): string {
+export function formatVisitDuration(secondsInput?: number): string {
   const total = Math.max(0, Math.round(Number(secondsInput || 0)));
   if (total < 60) return `${total}s`;
   const mins = Math.floor(total / 60);
@@ -28,56 +28,28 @@ function formatDuration(secondsInput?: number): string {
   return `${hrs}h ${remMins}m`;
 }
 
-function isSafeMapsUrl(url?: string | null): url is string {
+export function isSafeMapsUrl(url?: string | null): url is string {
   return Boolean(url && /^https:\/\/www\.google\.com\/maps\?/i.test(url.trim()));
 }
 
-export const VisitorLogsView: React.FC = () => {
+interface VisitorCompactTableProps {
+  visitors: VisitorLogRecord[];
+  loading?: boolean;
+  maxRows?: number;
+}
+
+export const VisitorCompactTable: React.FC<VisitorCompactTableProps> = ({
+  visitors,
+  loading = false,
+  maxRows,
+}) => {
   const { showToast } = useNotifications();
-  const [visitors, setVisitors] = useState<VisitorLogRecord[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [searchQuery, setSearchQuery] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const loadVisitors = async () => {
-    setLoading(true);
-    setError(null);
-    const res = await fetchVisitorLogsFromServer();
-    if (res.success) {
-      setVisitors(res.visitors);
-    } else {
-      setError(res.error || 'Could not fetch visitor logs.');
-    }
-    setLoading(false);
-  };
-
-  useEffect(() => {
-    void loadVisitors();
-  }, []);
-
-  const filteredVisitors = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return visitors;
-    return visitors.filter((v) => {
-      const hay = [
-        v.ip_address,
-        v.browser_name,
-        v.user_agent,
-        v.geolocation,
-        v.google_maps_url,
-        v.user_name,
-        v.user_email,
-        v.visited_at_ist,
-        v.latitude != null ? String(v.latitude) : '',
-        v.longitude != null ? String(v.longitude) : '',
-      ]
-        .filter(Boolean)
-        .join(' ')
-        .toLowerCase();
-      return hay.includes(q);
-    });
-  }, [visitors, searchQuery]);
+  const visibleRows = useMemo(
+    () => (typeof maxRows === 'number' ? visitors.slice(0, maxRows) : visitors),
+    [visitors, maxRows]
+  );
 
   const handleCopyUrl = async (id: string, url: string) => {
     try {
@@ -92,6 +64,210 @@ export const VisitorLogsView: React.FC = () => {
       });
     }
   };
+
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full text-left border-collapse text-xs">
+        <thead>
+          <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 text-[11px] font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+            <th className="py-2 px-2.5 whitespace-nowrap">Visited Time</th>
+            <th className="py-2 px-2.5 whitespace-nowrap">Duration</th>
+            <th className="py-2 px-2.5 whitespace-nowrap">IP Address</th>
+            <th className="py-2 px-2.5 whitespace-nowrap">Lat / Lng</th>
+            <th className="py-2 px-2.5 whitespace-nowrap">Google Maps</th>
+            <th className="py-2 px-2.5 whitespace-nowrap">Web Browser</th>
+            <th className="py-2 px-2.5 whitespace-nowrap">Visitor</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+          {loading && visibleRows.length === 0 ? (
+            <tr>
+              <td colSpan={7} className="py-8 text-center text-slate-500 dark:text-slate-400">
+                Loading visitor telemetry...
+              </td>
+            </tr>
+          ) : visibleRows.length === 0 ? (
+            <tr>
+              <td colSpan={7} className="py-8 text-center text-slate-500 dark:text-slate-400">
+                No visitor records found yet.
+              </td>
+            </tr>
+          ) : (
+            visibleRows.map((v) => {
+              const hasCoords = v.latitude != null && v.longitude != null;
+              const mapsUrl = isSafeMapsUrl(v.google_maps_url)
+                ? v.google_maps_url
+                : hasCoords
+                ? `https://www.google.com/maps?q=${v.latitude},${v.longitude}`
+                : null;
+
+              return (
+                <tr
+                  key={v.id}
+                  className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
+                >
+                  <td className="py-1.5 px-2.5 whitespace-nowrap text-slate-700 dark:text-slate-200">
+                    <div className="font-medium">{v.visited_at_ist || v.visited_at || '-'}</div>
+                    {v.updated_at_ist && v.updated_at_ist !== v.visited_at_ist && (
+                      <div className="text-[10px] text-slate-400">
+                        Last seen: {v.updated_at_ist}
+                      </div>
+                    )}
+                  </td>
+
+                  <td className="py-1.5 px-2.5 whitespace-nowrap">
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-semibold text-[11px]">
+                      <Clock className="w-3 h-3" />
+                      {formatVisitDuration(v.duration_seconds)}
+                    </span>
+                  </td>
+
+                  <td className="py-1.5 px-2.5 whitespace-nowrap font-mono text-[11px] text-slate-800 dark:text-slate-200">
+                    {v.ip_address}
+                  </td>
+
+                  <td className="py-1.5 px-2.5 whitespace-nowrap">
+                    {hasCoords ? (
+                      <div>
+                        <div className="font-mono text-[11px] text-slate-800 dark:text-slate-200 flex items-center gap-1">
+                          <span>
+                            {Number(v.latitude).toFixed(5)}, {Number(v.longitude).toFixed(5)}
+                          </span>
+                          <span
+                            className={`px-1 py-0.2 rounded text-[9px] font-bold uppercase ${
+                              v.location_source === 'gps'
+                                ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300'
+                                : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
+                            }`}
+                          >
+                            {v.location_source || 'ip'}
+                          </span>
+                        </div>
+                        {v.geolocation && (
+                          <div
+                            className="text-[10px] text-slate-400 truncate max-w-[190px]"
+                            title={v.geolocation}
+                          >
+                            {v.geolocation}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <span className="text-slate-400 text-[11px]">
+                        {v.geolocation || 'Unavailable'}
+                      </span>
+                    )}
+                  </td>
+
+                  <td className="py-1.5 px-2.5 whitespace-nowrap">
+                    {mapsUrl ? (
+                      <div className="inline-flex items-center gap-1">
+                        <a
+                          href={mapsUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 font-medium text-[11px]"
+                          title={mapsUrl}
+                        >
+                          <MapPin className="w-3 h-3" />
+                          Open Map
+                          <ExternalLink className="w-2.5 h-2.5" />
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyUrl(v.id, mapsUrl)}
+                          className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                          title={`Copy Google Maps URL: ${mapsUrl}`}
+                        >
+                          {copiedId === v.id ? (
+                            <Check className="w-3 h-3 text-emerald-500" />
+                          ) : (
+                            <Copy className="w-3 h-3" />
+                          )}
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="text-slate-400 text-[11px]">N/A</span>
+                    )}
+                  </td>
+
+                  <td className="py-1.5 px-2.5 whitespace-nowrap" title={v.user_agent || ''}>
+                    <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-200 font-medium">
+                      <Monitor className="w-3 h-3 text-slate-400 shrink-0" />
+                      <span className="truncate max-w-[160px]">
+                        {v.browser_name || 'Web Browser'}
+                      </span>
+                    </span>
+                  </td>
+
+                  <td className="py-1.5 px-2.5 whitespace-nowrap">
+                    <div className="font-medium text-slate-800 dark:text-slate-200">
+                      {v.user_name || 'Guest Visitor'}
+                    </div>
+                    <div className="text-[10px] text-slate-400 uppercase">
+                      {v.user_role || 'visitor'}
+                      {v.page_url ? ` · ${v.page_url}` : ''}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+};
+
+export const VisitorLogsView: React.FC = () => {
+  const [visitors, setVisitors] = useState<VisitorLogRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  const loadVisitors = async (silent = false) => {
+    if (!silent) setLoading(true);
+    setError(null);
+    const res = await fetchVisitorLogsFromServer();
+    if (res.success) {
+      setVisitors(res.visitors);
+    } else if (!silent) {
+      setError(res.error || 'Could not fetch visitor logs.');
+    }
+    if (!silent) setLoading(false);
+  };
+
+  useEffect(() => {
+    void loadVisitors(false);
+    const timer = window.setInterval(() => {
+      void loadVisitors(true);
+    }, 15000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const filteredVisitors = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return visitors;
+    return visitors.filter((v) => {
+      const hay = [
+        v.ip_address,
+        v.browser_name,
+        v.user_agent,
+        v.geolocation,
+        v.google_maps_url,
+        v.user_name,
+        v.user_email,
+        v.user_role,
+        v.visited_at_ist,
+        v.latitude != null ? String(v.latitude) : '',
+        v.longitude != null ? String(v.longitude) : '',
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(q);
+    });
+  }, [visitors, searchQuery]);
 
   const handleExportCsv = () => {
     const headers = [
@@ -140,7 +316,7 @@ export const VisitorLogsView: React.FC = () => {
             Visitor Telemetry &amp; Access Logs
           </h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            IP address, coordinates, Google Maps link, web browser, visit timestamp, and duration.
+            All website visitors (guest &amp; signed-in): IP, lat/lng, Google Maps link, web browser, visit time &amp; duration.
           </p>
         </div>
 
@@ -156,7 +332,7 @@ export const VisitorLogsView: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => void loadVisitors()}
+            onClick={() => void loadVisitors(false)}
             disabled={loading}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold disabled:opacity-60 cursor-pointer"
           >
@@ -192,156 +368,7 @@ export const VisitorLogsView: React.FC = () => {
 
       {/* Compact Visitor Logs Table */}
       <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs">
-            <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 text-[11px] font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">
-                <th className="py-2 px-2.5 whitespace-nowrap">Visited Time</th>
-                <th className="py-2 px-2.5 whitespace-nowrap">Duration</th>
-                <th className="py-2 px-2.5 whitespace-nowrap">IP Address</th>
-                <th className="py-2 px-2.5 whitespace-nowrap">Lat / Lng</th>
-                <th className="py-2 px-2.5 whitespace-nowrap">Google Maps</th>
-                <th className="py-2 px-2.5 whitespace-nowrap">Web Browser</th>
-                <th className="py-2 px-2.5 whitespace-nowrap">Visitor</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {loading && visitors.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-8 text-center text-slate-500 dark:text-slate-400">
-                    Loading visitor telemetry...
-                  </td>
-                </tr>
-              ) : filteredVisitors.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-8 text-center text-slate-500 dark:text-slate-400">
-                    No visitor records found.
-                  </td>
-                </tr>
-              ) : (
-                filteredVisitors.map((v) => {
-                  const hasCoords = v.latitude != null && v.longitude != null;
-                  const mapsUrl = isSafeMapsUrl(v.google_maps_url)
-                    ? v.google_maps_url
-                    : hasCoords
-                    ? `https://www.google.com/maps?q=${v.latitude},${v.longitude}`
-                    : null;
-
-                  return (
-                    <tr
-                      key={v.id}
-                      className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
-                    >
-                      <td className="py-1.5 px-2.5 whitespace-nowrap text-slate-700 dark:text-slate-200">
-                        <div className="font-medium">{v.visited_at_ist || v.visited_at || '-'}</div>
-                        {v.updated_at_ist && v.updated_at_ist !== v.visited_at_ist && (
-                          <div className="text-[10px] text-slate-400">
-                            Last seen: {v.updated_at_ist}
-                          </div>
-                        )}
-                      </td>
-
-                      <td className="py-1.5 px-2.5 whitespace-nowrap">
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 font-semibold text-[11px]">
-                          <Clock className="w-3 h-3" />
-                          {formatDuration(v.duration_seconds)}
-                        </span>
-                      </td>
-
-                      <td className="py-1.5 px-2.5 whitespace-nowrap font-mono text-[11px] text-slate-800 dark:text-slate-200">
-                        {v.ip_address}
-                      </td>
-
-                      <td className="py-1.5 px-2.5 whitespace-nowrap">
-                        {hasCoords ? (
-                          <div>
-                            <div className="font-mono text-[11px] text-slate-800 dark:text-slate-200 flex items-center gap-1">
-                              <span>
-                                {Number(v.latitude).toFixed(5)}, {Number(v.longitude).toFixed(5)}
-                              </span>
-                              <span
-                                className={`px-1 py-0.2 rounded text-[9px] font-bold uppercase ${
-                                  v.location_source === 'gps'
-                                    ? 'bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300'
-                                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'
-                                }`}
-                              >
-                                {v.location_source || 'ip'}
-                              </span>
-                            </div>
-                            {v.geolocation && (
-                              <div
-                                className="text-[10px] text-slate-400 truncate max-w-[190px]"
-                                title={v.geolocation}
-                              >
-                                {v.geolocation}
-                              </div>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="text-slate-400 text-[11px]">
-                            {v.geolocation || 'Unavailable'}
-                          </span>
-                        )}
-                      </td>
-
-                      <td className="py-1.5 px-2.5 whitespace-nowrap">
-                        {mapsUrl ? (
-                          <div className="inline-flex items-center gap-1">
-                            <a
-                              href={mapsUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 font-medium text-[11px]"
-                              title={mapsUrl}
-                            >
-                              <MapPin className="w-3 h-3" />
-                              Open Map
-                              <ExternalLink className="w-2.5 h-2.5" />
-                            </a>
-                            <button
-                              type="button"
-                              onClick={() => void handleCopyUrl(v.id, mapsUrl)}
-                              className="p-1 rounded hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
-                              title={`Copy Google Maps URL: ${mapsUrl}`}
-                            >
-                              {copiedId === v.id ? (
-                                <Check className="w-3 h-3 text-emerald-500" />
-                              ) : (
-                                <Copy className="w-3 h-3" />
-                              )}
-                            </button>
-                          </div>
-                        ) : (
-                          <span className="text-slate-400 text-[11px]">N/A</span>
-                        )}
-                      </td>
-
-                      <td className="py-1.5 px-2.5 whitespace-nowrap" title={v.user_agent || ''}>
-                        <span className="inline-flex items-center gap-1 text-slate-700 dark:text-slate-200 font-medium">
-                          <Monitor className="w-3 h-3 text-slate-400 shrink-0" />
-                          <span className="truncate max-w-[160px]">
-                            {v.browser_name || 'Web Browser'}
-                          </span>
-                        </span>
-                      </td>
-
-                      <td className="py-1.5 px-2.5 whitespace-nowrap">
-                        <div className="font-medium text-slate-800 dark:text-slate-200">
-                          {v.user_name || 'Guest Visitor'}
-                        </div>
-                        <div className="text-[10px] text-slate-400 uppercase">
-                          {v.user_role || 'visitor'}
-                          {v.page_url ? ` · ${v.page_url}` : ''}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })
-              )}
-            </tbody>
-          </table>
-        </div>
+        <VisitorCompactTable visitors={filteredVisitors} loading={loading} />
       </div>
     </div>
   );
