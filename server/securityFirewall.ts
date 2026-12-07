@@ -101,6 +101,28 @@ export function apiFirewallMiddleware(
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   res.setHeader("Permissions-Policy", "geolocation=(self), microphone=(), camera=()");
+  res.setHeader("X-Permitted-Cross-Domain-Policies", "none");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
+
+  const isBehindTrustedProxy = Boolean(
+    process.env.RENDER || process.env.TRUST_PROXY === "true" || process.env.TRUST_PROXY_HOPS
+  );
+  const isHttpsRequest =
+    req.secure || (isBehindTrustedProxy && req.headers["x-forwarded-proto"] === "https");
+  if (isHttpsRequest) {
+    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  }
+
+  // Apply global CSP for app/API responses (preserve /api/files/preview/* strict sandbox CSP)
+  if (!req.path.startsWith("/api/files/preview/") && !res.getHeader("Content-Security-Policy")) {
+    const isProd = process.env.NODE_ENV === "production";
+    const scriptSrc = isProd ? "'self' 'unsafe-inline'" : "'self' 'unsafe-inline' 'unsafe-eval'";
+    const connectSrc = isProd ? "'self' https:" : "'self' https: http: ws: wss:";
+    res.setHeader(
+      "Content-Security-Policy",
+      `default-src 'self'; script-src ${scriptSrc}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src ${connectSrc}; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'`
+    );
+  }
 
   if (!req.path.startsWith("/api")) {
     return next();

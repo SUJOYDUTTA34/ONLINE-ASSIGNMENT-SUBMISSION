@@ -8,6 +8,7 @@ import {
   fetchAccountDeletionRequests,
   createAccountDeletionRequest,
   sendPasswordChangedEmail,
+  updateUserPasswordOnServer,
   AccountDeletionRequestRecord,
 } from '../../services/dbSync';
 import { ForgotPasswordModal } from '../public/ForgotPasswordModal';
@@ -429,6 +430,24 @@ export const SettingsView: React.FC = () => {
     if (newPassword !== confirmPassword) {
       setPasswordError('New password and confirmation do not match.');
       return;
+    }
+
+    const serverRes = await updateUserPasswordOnServer(user.id, {
+      currentPassword,
+      newPassword,
+    });
+
+    if (!serverRes.success) {
+      if (serverRes.networkError) {
+        const offlineValid = await storage.verifyUserCredentials(user.id, currentPassword);
+        if (!offlineValid) {
+          setPasswordError('Current password is incorrect or cannot be verified offline.');
+          return;
+        }
+      } else {
+        setPasswordError(serverRes.error || 'Current password is incorrect.');
+        return;
+      }
     }
 
     const hashed = await hashPassword(newPassword);

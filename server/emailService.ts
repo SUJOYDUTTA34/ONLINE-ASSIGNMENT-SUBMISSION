@@ -1,5 +1,6 @@
 import express from "express";
 import nodemailer from "nodemailer";
+import net from "net";
 
 const SITE_NAME = process.env.SITE_NAME || "Scholaris — Online Assignment Portal";
 const SITE_URL =
@@ -290,22 +291,31 @@ export async function sendHtmlEmail(options: {
   };
 }
 
+function normalizeValidatedIp(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const cleaned = raw.trim().replace(/^::ffff:/, "");
+  return net.isIP(cleaned) > 0 ? cleaned : null;
+}
+
 /**
- * Extracts the real client IP behind Render / Cloudflare reverse proxies.
+ * Extracts the real client IP without trusting spoofable headers from untrusted peers.
+ * Only honors Cloudflare / proxy headers when reverse-proxy trust is enabled AND the direct socket is private/loopback.
  */
 export function extractClientIp(req: express.Request): string {
-  const cfIp = req.headers["cf-connecting-ip"];
-  if (typeof cfIp === "string" && cfIp.trim()) return cfIp.trim();
+  const socketIp = normalizeValidatedIp(req.socket?.remoteAddress) || "127.0.0.1";
+  const isBehindTrustedProxy = Boolean(
+    process.env.RENDER || process.env.TRUST_PROXY === "true" || process.env.TRUST_PROXY_HOPS
+  );
 
-  const forwarded = req.headers["x-forwarded-for"];
-  if (typeof forwarded === "string" && forwarded.trim()) {
-    return forwarded.split(",")[0].trim();
-  }
-  if (Array.isArray(forwarded) && forwarded.length > 0) {
-    return forwarded[0].split(",")[0].trim();
+  if (isBehindTrustedProxy && isPrivateIp(socketIp)) {
+    const cfIp = normalizeValidatedIp(req.headers["cf-connecting-ip"]);
+    if (cfIp) return cfIp;
+
+    const reqIp = normalizeValidatedIp(req.ip);
+    if (reqIp) return reqIp;
   }
 
-  return (req.ip || req.socket?.remoteAddress || "127.0.0.1").replace(/^::ffff:/, "");
+  return normalizeValidatedIp(req.ip) || socketIp;
 }
 
 function isPrivateIp(ip: string): boolean {

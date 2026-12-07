@@ -80,7 +80,7 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({ onNavigateToSe
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (!file.type.startsWith('image/')) {
+    if (!['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif'].includes(file.type.toLowerCase()) || !/\.(jpe?g|png|webp|gif)$/i.test(file.name)) {
       showToast({
         type: 'error',
         title: 'Invalid File',
@@ -141,7 +141,7 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({ onNavigateToSe
     const file = e.target.files?.[0];
     if (!file) return;
 
-    if (!file.type.startsWith('image/')) {
+    if (!['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif'].includes(file.type.toLowerCase()) || !/\.(jpe?g|png|webp|gif)$/i.test(file.name)) {
       showToast({
         type: 'error',
         title: 'Invalid File',

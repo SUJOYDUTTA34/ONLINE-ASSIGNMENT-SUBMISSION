@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { Submission } from '../../types';
 import { useAuth } from '../../context/AuthContext';
+import { getAuthenticatedFileUrl } from '../../services/dbSync';
 
 interface FileMetadataModalProps {
   isOpen: boolean;
@@ -35,10 +36,7 @@ export const FileMetadataModal: React.FC<FileMetadataModalProps> = ({
 
   const handleDownload = () => {
     if (fileKey && user) {
-      const url = `/api/files/download/${encodeURIComponent(fileKey)}?userId=${encodeURIComponent(
-        user.id
-      )}&userRole=${encodeURIComponent(user.role)}&userEmail=${encodeURIComponent(user.email)}`;
-      window.location.href = url;
+      window.location.href = getAuthenticatedFileUrl('download', fileKey);
     }
   };
 

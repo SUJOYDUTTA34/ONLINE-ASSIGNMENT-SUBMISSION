@@ -8,6 +8,7 @@ import {
   AuditLog,
   EmailTemplate,
 } from '../types';
+import { secureRandomHex } from '../lib/security';
 
 export interface BootstrapPayload {
   departments: Department[];
@@ -40,6 +41,86 @@ export function getApiUrl(path: string): string {
   return `${resolveApiBase()}${normalized}`;
 }
 
+const SERVER_AUTH_TOKEN_KEY = 'oass_server_auth_token_v1';
+let inMemoryServerAuthToken: string | null = null;
+
+export function setServerAuthToken(token: string | null | undefined): void {
+  try {
+    if (typeof window === 'undefined') return;
+    try {
+      localStorage.removeItem(SERVER_AUTH_TOKEN_KEY);
+    } catch {}
+    if (token && token.trim()) {
+      const cleaned = token.trim();
+      inMemoryServerAuthToken = cleaned;
+      sessionStorage.setItem(SERVER_AUTH_TOKEN_KEY, cleaned);
+    } else {
+      inMemoryServerAuthToken = null;
+      sessionStorage.removeItem(SERVER_AUTH_TOKEN_KEY);
+    }
+  } catch {
+    inMemoryServerAuthToken = token && token.trim() ? token.trim() : null;
+  }
+}
+
+export function getServerAuthToken(): string | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    return sessionStorage.getItem(SERVER_AUTH_TOKEN_KEY) || inMemoryServerAuthToken || null;
+  } catch {
+    return inMemoryServerAuthToken;
+  }
+}
+
+export function getAuthHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { ...(extra || {}) };
+  const token = getServerAuthToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
+}
+
+export function getAuthenticatedFileUrl(
+  mode: 'download' | 'preview',
+  fileKey: string
+): string {
+  const baseUrl = getApiUrl(`/api/files/${mode}/${encodeURIComponent(fileKey)}`);
+  const token = getServerAuthToken();
+  if (!token) return baseUrl;
+  const sep = baseUrl.includes('?') ? '&' : '?';
+  return `${baseUrl}${sep}token=${encodeURIComponent(token)}`;
+}
+
+export async function registerUserOnServer(
+  payload: Record<string, unknown>
+): Promise<{ success: boolean; sessionToken?: string; networkError?: boolean; error?: string }> {
+  try {
+    const res = await fetch(getApiUrl('/api/db/users'), {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(payload),
+    });
+    const json = await safeJsonResponse(res);
+    if (!json) {
+      return { success: false, error: `Unexpected server response (HTTP ${res.status}).` };
+    }
+    if (!res.ok) {
+      return { success: false, error: json.error || `Registration failed (HTTP ${res.status}).` };
+    }
+    if (json.sessionToken) {
+      setServerAuthToken(json.sessionToken);
+    }
+    return json;
+  } catch (err: any) {
+    return {
+      success: false,
+      networkError: true,
+      error: err?.message || 'Network error registering user.',
+    };
+  }
+}
+
 async function fetchWithTimeout(
   input: string,
   init: RequestInit = {},
@@ -67,7 +148,7 @@ export async function fetchBootstrapFromApi(): Promise<BootstrapPayload | null> 
       getApiUrl('/api/db/bootstrap'),
       {
         method: 'GET',
-        headers: { Accept: 'application/json' },
+        headers: getAuthHeaders({ Accept: 'application/json' }),
       },
       12000
     );
@@ -91,13 +172,25 @@ export function syncToApi(
   if (typeof fetch === 'undefined') return;
   fetch(getApiUrl(`/api/db${path}`), {
     method,
-    headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
+    headers: getAuthHeaders(
+      body !== undefined ? { 'Content-Type': 'application/json' } : undefined
+    ),
     body: body !== undefined ? JSON.stringify(body) : undefined,
   })
     .then(async (res) => {
       if (!res.ok) {
         const text = await res.text().catch(() => '');
         console.error(`[MySQL Sync Error] ${method} ${path} (${res.status}):`, text);
+        return;
+      }
+      const text = await res.text().catch(() => '');
+      if (text) {
+        try {
+          const parsed = JSON.parse(text);
+          if (parsed?.sessionToken && !getServerAuthToken()) {
+            setServerAuthToken(parsed.sessionToken);
+          }
+        } catch {}
       }
     })
     .catch((err) => {
@@ -114,13 +207,13 @@ export async function recordLoginAndNotify(user: {
   role: string;
 }): Promise<{ ipAddress?: string; location?: string } | null> {
   try {
-    const sessionId = `sess-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+    const sessionId = `sess-${Date.now()}-${secureRandomHex(4)}`;
     sessionStorage.setItem(DB_SESSION_KEY, sessionId);
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
 
     const res = await fetch(getApiUrl('/api/db/auth/login-event'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({
         sessionId,
         userId: user.id,
@@ -156,7 +249,7 @@ export function recordLogoutSession(
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
     fetch(getApiUrl('/api/db/auth/logout-event'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({
         sessionId,
         userId: info.id,
@@ -428,7 +521,6 @@ export async function confirmForgotPasswordReset(params: {
   userId?: string;
   userName?: string;
   userRole?: string;
-  passwordHash?: string;
   networkError?: boolean;
   error?: string;
 }> {
@@ -550,7 +642,7 @@ export function sendAccountCreatedEmail(params: {
   if (typeof fetch === 'undefined' || !params.email) return;
   fetch(getApiUrl('/api/db/auth/account-created-email'), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(params),
   }).catch(() => { });
 }
@@ -565,7 +657,7 @@ export function sendAccountDeletedEmail(params: {
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
   fetch(getApiUrl('/api/db/auth/account-deleted-email'), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ ...params, timezone }),
   }).catch(() => { });
 }
@@ -608,7 +700,9 @@ export async function fetchAccountDeletionRequests(params?: {
     if (params?.userId) qs.set('userId', params.userId);
     if (params?.userEmail) qs.set('userEmail', params.userEmail);
     const suffix = qs.toString() ? `?${qs.toString()}` : '';
-    const res = await fetch(getApiUrl(`/api/db/account-deletion-requests${suffix}`));
+    const res = await fetch(getApiUrl(`/api/db/account-deletion-requests${suffix}`), {
+      headers: getAuthHeaders(),
+    });
     if (!res.ok) return [];
     const json = await res.json();
     return Array.isArray(json?.requests) ? json.requests : [];
@@ -628,7 +722,7 @@ export async function createAccountDeletionRequest(params: {
   try {
     const res = await fetch(getApiUrl('/api/db/account-deletion-requests'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify(params),
     });
     return await res.json();
@@ -645,7 +739,7 @@ export async function reviewAccountDeletionRequest(
   try {
     const res = await fetch(getApiUrl(`/api/db/account-deletion-requests/${encodeURIComponent(requestId)}/review`), {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({
         decision,
         reviewedBy: reviewer.id,
@@ -660,12 +754,46 @@ export async function reviewAccountDeletionRequest(
 
 export async function fetchDeletedAccounts(): Promise<DeletedAccountRecord[]> {
   try {
-    const res = await fetch(getApiUrl('/api/db/deleted-accounts'));
+    const res = await fetch(getApiUrl('/api/db/deleted-accounts'), {
+      headers: getAuthHeaders(),
+    });
     if (!res.ok) return [];
     const json = await res.json();
     return Array.isArray(json?.deletedAccounts) ? json.deletedAccounts : [];
   } catch {
     return [];
+  }
+}
+
+export async function updateUserPasswordOnServer(
+  userId: string,
+  payload: {
+    currentPassword?: string;
+    newPassword?: string;
+    passwordHash?: string;
+    actorId?: string;
+  }
+): Promise<{ success: boolean; networkError?: boolean; error?: string }> {
+  try {
+    const res = await fetch(getApiUrl(`/api/db/users/${encodeURIComponent(userId)}/password`), {
+      method: 'PATCH',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(payload),
+    });
+    const json = await safeJsonResponse(res);
+    if (!json) {
+      return { success: false, error: `Unexpected server response (HTTP ${res.status}).` };
+    }
+    if (!res.ok) {
+      return { success: false, error: json.error || `Request failed (HTTP ${res.status}).` };
+    }
+    return json;
+  } catch (err: any) {
+    return {
+      success: false,
+      networkError: true,
+      error: err?.message || 'Network error updating password.',
+    };
   }
 }
 
@@ -678,13 +806,14 @@ export async function completeAccountDeletionOnServer(
     studentIdNumber?: string;
     departmentName?: string;
     deletedBy?: string;
+    actorId?: string;
   }
 ): Promise<{ success: boolean; error?: string }> {
   try {
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
     const res = await fetch(getApiUrl(`/api/db/users/${encodeURIComponent(userId)}/complete-deletion`), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ ...details, timezone }),
     });
     return await res.json();
@@ -713,6 +842,7 @@ export async function verifyCredentialsWithServer(
   remainingResends?: number;
   error?: string;
   user?: any;
+  sessionToken?: string;
 } | null> {
   try {
     const res = await fetchWithTimeout(
@@ -753,7 +883,7 @@ export async function verifyCredentialsWithServer(
 export async function verifyLoginTwoFactor(params: {
   challengeId: string;
   code: string;
-}): Promise<{ valid: boolean; user?: any; error?: string }> {
+}): Promise<{ valid: boolean; user?: any; sessionToken?: string; error?: string }> {
   try {
     const res = await fetch(getApiUrl('/api/db/auth/verify-login-2fa'), {
       method: 'POST',
@@ -820,7 +950,7 @@ export async function updateUserTwoFactorSettings(
       getApiUrl(`/api/db/users/${encodeURIComponent(userId)}/two-factor`),
       {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(params),
       }
     );
@@ -845,7 +975,7 @@ export async function startTelegramConnect(userId: string): Promise<{
   try {
     const res = await fetchWithTimeout(
       getApiUrl(`/api/db/users/${encodeURIComponent(userId)}/telegram/connect-start`),
-      { method: 'POST', headers: { 'Content-Type': 'application/json' } },
+      { method: 'POST', headers: getAuthHeaders({ 'Content-Type': 'application/json' }) },
       8000
     );
     const json = await safeJsonResponse(res);
@@ -872,7 +1002,7 @@ export async function verifyTelegramConnect(
       getApiUrl(`/api/db/users/${encodeURIComponent(userId)}/telegram/connect-verify`),
       {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ code }),
       },
       8000
@@ -892,7 +1022,7 @@ export async function disconnectTelegramOnServer(userId: string): Promise<{
   try {
     const res = await fetchWithTimeout(
       getApiUrl(`/api/db/users/${encodeURIComponent(userId)}/telegram/disconnect`),
-      { method: 'POST', headers: { 'Content-Type': 'application/json' } },
+      { method: 'POST', headers: getAuthHeaders({ 'Content-Type': 'application/json' }) },
       8000
     );
     const json = await safeJsonResponse(res);
@@ -919,7 +1049,9 @@ export interface LoginSessionRecord {
 
 export async function fetchLoginSessions(): Promise<LoginSessionRecord[]> {
   try {
-    const res = await fetch(getApiUrl('/api/db/login-sessions'));
+    const res = await fetch(getApiUrl('/api/db/login-sessions'), {
+      headers: getAuthHeaders(),
+    });
     if (!res.ok) return [];
     const json = await res.json();
     return Array.isArray(json?.sessions) ? json.sessions : [];
@@ -933,7 +1065,7 @@ function dispatchEmailRoute(path: string, payload: Record<string, unknown>): voi
   const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
   fetch(getApiUrl(`/api/email${path}`), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ ...payload, timezone }),
   }).catch(() => { });
 }
@@ -1051,11 +1183,11 @@ function getOrCreateVisitId(): string {
   try {
     const existing = sessionStorage.getItem(VISITOR_LOG_ID_KEY);
     if (existing) return existing;
-    const generated = `vis-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
+    const generated = `vis-${Date.now()}-${secureRandomHex(4)}`;
     sessionStorage.setItem(VISITOR_LOG_ID_KEY, generated);
     return generated;
   } catch {
-    return `vis-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
+    return `vis-${Date.now()}-${secureRandomHex(4)}`;
   }
 }
 
@@ -1074,7 +1206,7 @@ export async function recordVisitorLocation(params?: {
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
     await fetch(getApiUrl('/api/db/visitor-logs'), {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({
         visitId,
         userId: params?.userId,

@@ -3,8 +3,9 @@ import { motion, AnimatePresence } from 'motion/react';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
-import { getApiUrl } from '../../services/dbSync';
+import { getApiUrl, getAuthHeaders, getAuthenticatedFileUrl } from '../../services/dbSync';
 import { Course } from '../../types';
+import { validateUploadedFile } from '../../lib/security';
 import {
   UploadCloud,
   FileText,
@@ -26,8 +27,7 @@ interface UploadDocumentModalProps {
   preselectedCourseId?: string;
 }
 
-const ALLOWED_EXTENSIONS = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'zip', 'txt', 'png', 'jpg', 'jpeg'];
-const FORBIDDEN_EXTENSIONS = ['exe', 'sh', 'bat', 'cmd', 'msi', 'bin', 'js', 'vbs'];
+const ALLOWED_EXTENSIONS = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'zip', 'txt', 'csv', 'py', 'java', 'cpp', 'c', 'png', 'jpg', 'jpeg', 'webp'];
 
 export const UploadDocumentModal: React.FC<UploadDocumentModalProps> = ({
   isOpen,
@@ -79,9 +79,9 @@ export const UploadDocumentModal: React.FC<UploadDocumentModalProps> = ({
     }
 
     const maxMb = 100; // Generous 100MB maximum document limit
-    const maxBytes = maxMb * 1024 * 1024;
-    if (selectedFile.size > maxBytes) {
-      setError(`File size exceeds the ${maxMb} MB limit. Please select a smaller file.`);
+    const validation = validateUploadedFile(selectedFile, ALLOWED_EXTENSIONS, maxMb);
+    if (!validation.valid) {
+      setError(validation.error || 'Unsupported or unsafe file type.');
       return false;
     }
 
@@ -175,12 +175,7 @@ export const UploadDocumentModal: React.FC<UploadDocumentModalProps> = ({
         const uploadRes = await fetch(getApiUrl('/api/files/upload'), {
           method: 'POST',
           body: formData,
-          headers: {
-            'X-User-Id': user.id,
-            'X-User-Role': user.role,
-            'X-User-Email': user.email || '',
-            'X-User-Name': user.name || '',
-          },
+          headers: getAuthHeaders(),
         });
         const contentType = uploadRes.headers.get('content-type') || '';
         if (uploadRes.ok && contentType.includes('application/json')) {
@@ -198,7 +193,7 @@ export const UploadDocumentModal: React.FC<UploadDocumentModalProps> = ({
         name: docName.trim(),
         fileName: file.name,
         fileKey: serverFileKey,
-        fileUrl: serverFileKey ? getApiUrl(`/api/files/preview/${serverFileKey}`) : undefined,
+        fileUrl: serverFileKey ? getAuthenticatedFileUrl('preview', serverFileKey) : undefined,
         fileSize: `${(file.size / (1024 * 1024)).toFixed(2)} MB`,
         fileType: fileExtension.toUpperCase(),
         category,

@@ -3,6 +3,8 @@ import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
 import {
+  getApiUrl,
+  getAuthHeaders,
   sendCourseAssignedEmail,
   sendCourseOrAssignmentAnnouncementEmail,
 } from '../../services/dbSync';
@@ -78,7 +80,10 @@ export const CourseManagement: React.FC<CourseManagementProps> = ({
     if (window.confirm(`Are you sure you want to delete "${doc.name}"? This action is permanent.`)) {
       if (doc.fileKey) {
         try {
-          await fetch(`/api/files/${encodeURIComponent(doc.fileKey)}`, { method: 'DELETE' });
+          await fetch(getApiUrl(`/api/files/${encodeURIComponent(doc.fileKey)}`), {
+            method: 'DELETE',
+            headers: getAuthHeaders(),
+          });
         } catch (e) {
           console.warn('Backend file deletion sync error:', e);
         }

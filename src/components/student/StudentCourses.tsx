@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
+import { getApiUrl, getAuthHeaders, getAuthenticatedFileUrl } from '../../services/dbSync';
 import { playAudioEffect } from '../../lib/audio';
 import { Course, Assignment } from '../../types';
 import { UploadDocumentModal } from '../common/UploadDocumentModal';
@@ -124,7 +125,10 @@ export const StudentCourses: React.FC<StudentCoursesProps> = ({
     if (window.confirm(`Are you sure you want to delete document "${doc.name}"? This action is permanent.`)) {
       if (doc.fileKey) {
         try {
-          await fetch(`/api/files/${encodeURIComponent(doc.fileKey)}`, { method: 'DELETE' });
+          await fetch(getApiUrl(`/api/files/${encodeURIComponent(doc.fileKey)}`), {
+            method: 'DELETE',
+            headers: getAuthHeaders(),
+          });
         } catch (e) {
           console.warn('Backend file deletion sync error:', e);
         }
@@ -461,7 +465,9 @@ export const StudentCourses: React.FC<StudentCoursesProps> = ({
                           {((doc as any).fileKey || (doc as any).dataUrl) && (
                             <button
                               onClick={() => {
-                                const previewUrl = (doc as any).fileKey ? `/api/files/preview/${(doc as any).fileKey}` : (doc as any).dataUrl;
+                                const previewUrl = (doc as any).fileKey
+                                  ? getAuthenticatedFileUrl('preview', (doc as any).fileKey)
+                                  : (doc as any).dataUrl;
                                 if (previewUrl) window.open(previewUrl, '_blank');
                               }}
                               className="p-1.5 rounded-lg hover:bg-blue-100 dark:hover:bg-blue-950/40 text-blue-600 dark:text-blue-400 transition-colors cursor-pointer"

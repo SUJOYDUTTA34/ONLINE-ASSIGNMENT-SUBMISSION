@@ -19,33 +19,48 @@ import { createDbRouter } from "./server/dbRoutes";
 import { createEmailRouter } from "./server/emailRoutes";
 import { sendHtmlEmail, isEmailConfigured, getEmailProviderName } from "./server/emailService";
 import { apiFirewallMiddleware } from "./server/securityFirewall";
+import { attachAuthSession, requireAuth, requireRole } from "./server/authSession";
 
 async function startServer() {
   const app = express();
   app.disable("x-powered-by");
-  app.set("trust proxy", true);
+  const trustProxySetting: boolean | number = process.env.TRUST_PROXY_HOPS
+    ? Math.max(0, Number(process.env.TRUST_PROXY_HOPS) || 0)
+    : process.env.RENDER || process.env.TRUST_PROXY === "true"
+      ? 1
+      : false;
+  app.set("trust proxy", trustProxySetting);
   const PORT = Number(process.env.PORT) || 3000;
 
   app.use(express.json({ limit: "15mb" }));
 
   // CORS middleware for cross-origin frontend (e.g. Cloudflare Workers -> Render API)
-  const allowedOrigins = (
+  const isProd = process.env.NODE_ENV === "production";
+  const configuredOrigins = (
     process.env.CORS_ORIGIN || "https://online-assignment-submission.sujoydutta830.workers.dev"
   )
     .split(",")
     .map((o) => o.trim().replace(/\/+$/, ""))
-    .filter(Boolean);
+    .filter((o) => Boolean(o) && o !== "*");
+  const allowedOrigins = isProd
+    ? configuredOrigins
+    : Array.from(
+        new Set([
+          ...configuredOrigins,
+          "http://localhost:3000",
+          "http://127.0.0.1:3000",
+          "http://localhost:5173",
+          "http://127.0.0.1:5173",
+        ])
+      );
 
   app.use((req, res, next) => {
     const origin = (req.headers.origin || "").replace(/\/+$/, "");
-    if (origin && (allowedOrigins.includes("*") || allowedOrigins.includes(origin))) {
+    if (origin && allowedOrigins.includes(origin)) {
       res.setHeader("Access-Control-Allow-Origin", origin);
       res.setHeader("Vary", "Origin");
       res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
-      res.setHeader(
-        "Access-Control-Allow-Headers",
-        "Content-Type, Authorization, X-User-Id, X-User-Role, X-User-Email, X-User-Name"
-      );
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
     }
     if (req.method === "OPTIONS") {
       return res.sendStatus(204);
@@ -55,6 +70,7 @@ async function startServer() {
 
   // Backend Anti-Bot / Anti-DDoS / Security Header Firewall
   app.use(apiFirewallMiddleware);
+  app.use(attachAuthSession);
 
   // Initialize secure file storage vault outside web root
   initSecureStorage();
@@ -63,8 +79,8 @@ async function startServer() {
   app.use("/api/db", createDbRouter());
   app.use("/api/email", createEmailRouter());
 
-  // API route for sending email
-  app.post("/api/send-email", async (req, res) => {
+  // API route for sending email (restricted to authenticated faculty/admin)
+  app.post("/api/send-email", requireRole("admin", "faculty"), async (req, res) => {
     const { to, subject, text, html } = req.body;
     const result = await sendHtmlEmail({
       to,
@@ -106,6 +122,7 @@ async function startServer() {
   // 1. Secure Assignment Submission File Upload: POST /api/assignments/:assignmentId/submit
   app.post(
     "/api/assignments/:assignmentId/submit",
+    requireAuth,
     (req, res, next) => {
       upload.single("assignmentFile")(req as any, res as any, (err: any) => {
         if (err instanceof multer.MulterError) {
@@ -140,12 +157,13 @@ async function startServer() {
         const assignmentId = req.params.assignmentId;
         const body = req.body || {};
 
-        // Extract metadata inputs from body or headers
+        const authUser = req.authUser!;
+        // Extract identity strictly from verified server session token
         const userMeta = {
-          id: body.userId || (req.headers["x-user-id"] as string) || "user-unknown",
-          name: body.userName || "Student",
-          email: body.userEmail || "",
-          role: body.userRole || "student",
+          id: authUser.id,
+          name: authUser.name || body.userName || "Student",
+          email: authUser.email || body.userEmail || "",
+          role: authUser.role,
           studentIdNumber: body.studentIdNumber || "",
         };
 
@@ -225,6 +243,7 @@ async function startServer() {
   // 2. Course Materials & General File Upload: POST /api/files/upload
   app.post(
     "/api/files/upload",
+    requireRole("admin", "faculty"),
     upload.single("file") as any,
     async (req: express.Request, res: express.Response) => {
       try {
@@ -235,12 +254,13 @@ async function startServer() {
           });
         }
 
+        const authUser = req.authUser!;
         const body = req.body || {};
         const userMeta = {
-          id: (req.headers["x-user-id"] as string) || body.userId || "user-unknown",
-          name: (req.headers["x-user-name"] as string) || body.userName || "User",
-          email: (req.headers["x-user-email"] as string) || body.userEmail || "",
-          role: (req.headers["x-user-role"] as string) || body.userRole || "faculty",
+          id: authUser.id,
+          name: authUser.name || body.userName || "User",
+          email: authUser.email || body.userEmail || "",
+          role: authUser.role,
         };
 
         const courseId = body.courseId || "gen-course";
@@ -302,13 +322,21 @@ async function startServer() {
   );
 
   // Secure Authorized File Download Route
-  app.get("/api/files/download/:fileKey(*)", async (req, res) => {
+  app.get("/api/files/download/:fileKey(*)", requireAuth, async (req, res) => {
     try {
       const fileKey = req.params.fileKey;
+      const metadata = getFileMetadata(fileKey);
+      if (metadata) {
+        const authCheck = authorizeFileAccess(req.authUser, metadata);
+        if (!authCheck.authorized) {
+          return res.status(403).json({ success: false, error: authCheck.reason });
+        }
+      } else if (req.authUser?.role !== "admin" && req.authUser?.role !== "faculty") {
+        return res.status(403).json({ success: false, error: "Forbidden: Authorization required." });
+      }
 
       const resolved = resolveSecureFilePath(fileKey);
       if (resolved.valid && fs.existsSync(resolved.absolutePath)) {
-        const metadata = getFileMetadata(fileKey);
         const downloadName = metadata ? metadata.originalFilename : path.basename(fileKey);
         const mimeType = metadata ? metadata.mimeType : "application/octet-stream";
 
@@ -321,10 +349,6 @@ async function startServer() {
         return fileStream.pipe(res);
       }
 
-      if (fileKey.startsWith("http")) {
-        return res.redirect(fileKey);
-      }
-
       return res.status(404).json({ success: false, error: "File not found." });
     } catch (err) {
       console.error("[FileSecurity] Download error:", err);
@@ -333,28 +357,43 @@ async function startServer() {
   });
 
   // Secure File Preview Route
-  app.get("/api/files/preview/:fileKey(*)", async (req, res) => {
+  app.get("/api/files/preview/:fileKey(*)", requireAuth, async (req, res) => {
     try {
       const fileKey = req.params.fileKey;
+      const metadata = getFileMetadata(fileKey);
+      if (metadata) {
+        const authCheck = authorizeFileAccess(req.authUser, metadata);
+        if (!authCheck.authorized) {
+          return res.status(403).json({ success: false, error: authCheck.reason });
+        }
+      } else if (req.authUser?.role !== "admin" && req.authUser?.role !== "faculty") {
+        return res.status(403).json({ success: false, error: "Forbidden: Authorization required." });
+      }
 
       const resolved = resolveSecureFilePath(fileKey);
       if (resolved.valid && fs.existsSync(resolved.absolutePath)) {
-        const metadata = getFileMetadata(fileKey);
         const previewName = metadata ? metadata.originalFilename : path.basename(fileKey);
-        const mimeType = metadata ? metadata.mimeType : "application/pdf";
+        const rawMime = (metadata ? metadata.mimeType : "application/octet-stream").toLowerCase().trim();
+        const PREVIEW_SAFE_MIMES = new Set([
+          "application/pdf",
+          "image/png",
+          "image/jpeg",
+          "image/webp",
+          "image/gif",
+          "text/plain",
+        ]);
+        const isSafePreview = PREVIEW_SAFE_MIMES.has(rawMime);
+        const responseMime = isSafePreview ? rawMime : "application/octet-stream";
+        const disposition = isSafePreview ? "inline" : "attachment";
 
-        res.setHeader("Content-Disposition", `inline; filename="${encodeURIComponent(previewName)}"`);
-        res.setHeader("Content-Type", mimeType);
+        res.setHeader("Content-Disposition", `${disposition}; filename="${encodeURIComponent(previewName)}"`);
+        res.setHeader("Content-Type", responseMime);
         res.setHeader("X-Content-Type-Options", "nosniff");
-        res.setHeader("Content-Security-Policy", "sandbox allow-scripts allow-same-origin");
+        res.setHeader("Content-Security-Policy", "sandbox");
         res.setHeader("Cache-Control", "private, no-cache, no-store, must-revalidate");
 
         const fileStream = fs.createReadStream(resolved.absolutePath);
         return fileStream.pipe(res);
-      }
-
-      if (fileKey.startsWith("http")) {
-        return res.redirect(fileKey);
       }
 
       return res.status(404).json({ success: false, error: "File not found in local vault." });
@@ -365,15 +404,14 @@ async function startServer() {
   });
 
   // File Metadata API
-  app.get("/api/files/:fileKey/metadata", (req, res) => {
+  app.get("/api/files/:fileKey/metadata", requireAuth, (req, res) => {
     const fileKey = req.params.fileKey;
     const metadata = getFileMetadata(fileKey);
     if (!metadata) {
       return res.status(404).json({ success: false, error: "Metadata record not found." });
     }
 
-    const requester = extractRequestUser(req);
-    const authCheck = authorizeFileAccess(requester, metadata);
+    const authCheck = authorizeFileAccess(req.authUser, metadata);
     if (!authCheck.authorized) {
       return res.status(403).json({ success: false, error: authCheck.reason });
     }
@@ -382,11 +420,21 @@ async function startServer() {
   });
 
   // Delete File API
-  app.delete("/api/files/:fileKey", async (req: express.Request, res: express.Response) => {
+  app.delete("/api/files/:fileKey", requireAuth, async (req: express.Request, res: express.Response) => {
     try {
       const fileKey = req.params.fileKey;
       if (!fileKey) {
         return res.status(400).json({ success: false, message: "File key required." });
+      }
+
+      const metadata = getFileMetadata(fileKey);
+      const isPrivileged = req.authUser?.role === "admin" || req.authUser?.role === "faculty";
+      const isOwner = Boolean(metadata?.user?.id && metadata.user.id === req.authUser?.id);
+      if (!isPrivileged && !isOwner) {
+        return res.status(403).json({
+          success: false,
+          message: "Forbidden: You are not authorized to delete this file.",
+        });
       }
 
       const result = await deleteSecureFile(fileKey);
@@ -402,11 +450,7 @@ async function startServer() {
   });
 
   // All Metadata Records API
-  app.get("/api/files/metadata", (req, res) => {
-    const requester = extractRequestUser(req);
-    if (requester.role !== "admin" && requester.role !== "faculty") {
-      return res.status(403).json({ success: false, error: "Forbidden: Auditor or faculty access required." });
-    }
+  app.get("/api/files/metadata", requireRole("admin", "faculty"), (_req, res) => {
     const all = getAllFileMetadata();
     return res.json({ success: true, count: all.length, records: all });
   });

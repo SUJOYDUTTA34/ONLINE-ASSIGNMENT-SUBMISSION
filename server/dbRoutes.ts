@@ -1,6 +1,13 @@
 import express from "express";
 import crypto from "crypto";
 import {
+  AuthSessionUser,
+  issueSessionToken,
+  revokeSessionToken,
+  requireAuth,
+  requireRole,
+} from "./authSession";
+import {
   getDbPool,
   testDbConnection,
   isMysqlAvailable,
@@ -68,29 +75,47 @@ function toIsoString(val: unknown): string {
   return Number.isNaN(d.getTime()) ? new Date().toISOString() : d.toISOString();
 }
 
+function timingSafeEqualHex(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length || a.length % 2 !== 0) return false;
+  try {
+    const bufA = Buffer.from(a, "hex");
+    const bufB = Buffer.from(b, "hex");
+    if (bufA.length !== bufB.length || bufA.length === 0) return false;
+    return crypto.timingSafeEqual(bufA, bufB);
+  } catch {
+    return false;
+  }
+}
+
 function verifyPasswordHash(plainPassword: string, storedHash: string): boolean {
-  const cleanPass = String(plainPassword).trim();
-  const hashStr = String(storedHash || "");
-  if (!hashStr) return false;
+  const cleanPass = String(plainPassword || "").trim();
+  const hashStr = String(storedHash || "").trim();
+  if (!cleanPass || !hashStr) return false;
 
   if (hashStr.startsWith("pbkdf2:")) {
     const parts = hashStr.split(":");
     if (parts.length === 4) {
       const iterations = parseInt(parts[1], 10);
+      if (!Number.isFinite(iterations) || iterations < 10000 || iterations > 2_000_000) {
+        return false;
+      }
       const saltBuf = Buffer.from(parts[2], "hex");
       const expectedHex = parts[3];
+      if (saltBuf.length === 0 || !/^[a-f0-9]+$/i.test(expectedHex)) return false;
       const derived = crypto.pbkdf2Sync(cleanPass, saltBuf, iterations, 32, "sha256").toString("hex");
-      return derived === expectedHex;
+      return timingSafeEqualHex(derived.toLowerCase(), expectedHex.toLowerCase());
     }
     return false;
   }
 
+  // Legacy SHA-256 verification for existing accounts (migrated to PBKDF2 upon valid sign-in).
+  // Plaintext password comparisons are intentionally rejected.
   if (/^[a-f0-9]{64}$/i.test(hashStr)) {
     const sha256Hex = crypto.createHash("sha256").update(cleanPass).digest("hex");
-    return sha256Hex.toLowerCase() === hashStr.toLowerCase();
+    return timingSafeEqualHex(sha256Hex.toLowerCase(), hashStr.toLowerCase());
   }
 
-  return cleanPass === hashStr;
+  return false;
 }
 
 export function createDbRouter(): express.Router {
@@ -568,13 +593,142 @@ export function createDbRouter(): express.Router {
     return res.json({ success: true, ...status });
   });
 
-  // Full bootstrap read so the frontend cache hydrates from MySQL or persistent JSON store on startup
-  router.get("/bootstrap", async (_req, res) => {
+  // Session inspection endpoint (verifies Bearer session token)
+  router.get("/auth/session", requireAuth, (req, res) => {
+    return res.json({ success: true, user: req.authUser });
+  });
+
+  function scopeBootstrapPayload(payload: any, authUser?: AuthSessionUser) {
+    if (!authUser) {
+      const publicCourses = (payload.courses || []).map((c: any) => ({
+        id: c.id,
+        courseCode: c.courseCode || c.code,
+        code: c.code || c.courseCode,
+        courseName: c.courseName || c.title,
+        title: c.title || c.courseName,
+        departmentId: c.departmentId,
+        departmentCode: c.departmentCode,
+        departmentName: c.departmentName,
+        semester: c.semester,
+        academicYear: c.academicYear,
+        facultyId: c.facultyId,
+        facultyIds: Array.isArray(c.facultyIds) ? c.facultyIds : [],
+        facultyName: c.facultyName,
+        facultyNames: Array.isArray(c.facultyNames) ? c.facultyNames : [],
+        enrolledStudentIds: [],
+        description: c.description || "",
+        credits: c.credits,
+        status: c.status,
+        documents: [],
+      }));
+      return {
+        departments: payload.departments || [],
+        users: [],
+        courses: publicCourses,
+        assignments: [],
+        submissions: [],
+        notifications: [],
+        auditLogs: [],
+        emailTemplates: [],
+      };
+    }
+
+    if (authUser.role === "admin") {
+      return payload;
+    }
+
+    if (authUser.role === "faculty") {
+      const facultyCourseIds = new Set(
+        (payload.courses || [])
+          .filter(
+            (c: any) =>
+              c.facultyId === authUser.id ||
+              (Array.isArray(c.facultyIds) && c.facultyIds.includes(authUser.id))
+          )
+          .map((c: any) => c.id)
+      );
+      const safeUsers = (payload.users || []).map((u: any) => {
+        if (u.id === authUser.id) return u;
+        const { phone: _p, address: _a, alternateEmail: _ae, telegramChatId: _tc, telegramUsername: _tu, ...publicProfile } = u;
+        return publicProfile;
+      });
+      const scopedSubmissions =
+        facultyCourseIds.size > 0
+          ? (payload.submissions || []).filter(
+              (s: any) => facultyCourseIds.has(s.courseId) || s.grade?.facultyId === authUser.id
+            )
+          : payload.submissions || [];
+      const scopedNotifications = (payload.notifications || []).filter(
+        (n: any) =>
+          n.userId === authUser.id || n.roleScope === "faculty" || n.roleScope === "all"
+      );
+      return {
+        ...payload,
+        users: safeUsers,
+        submissions: scopedSubmissions,
+        notifications: scopedNotifications,
+        auditLogs: [],
+        emailTemplates: [],
+      };
+    }
+
+    // Student role: least-privilege scoped data (no other students' PII, no private grading notes)
+    const safeUsers = (payload.users || [])
+      .filter((u: any) => u.id === authUser.id || u.role === "faculty" || u.role === "admin")
+      .map((u: any) => {
+        if (u.id === authUser.id) return u;
+        return {
+          id: u.id,
+          name: u.name,
+          role: u.role,
+          avatarUrl: u.avatarUrl || "",
+          status: u.status,
+          departmentId: u.departmentId,
+          departmentName: u.departmentName,
+          designation: u.designation,
+          qualification: u.qualification,
+          joinedDate: u.joinedDate,
+        };
+      });
+
+    const safeCourses = (payload.courses || []).map((c: any) => ({
+      ...c,
+      enrolledStudentIds:
+        Array.isArray(c.enrolledStudentIds) && c.enrolledStudentIds.includes(authUser.id)
+          ? [authUser.id]
+          : [],
+    }));
+
+    const ownSubmissions = (payload.submissions || [])
+      .filter((s: any) => s.studentId === authUser.id)
+      .map((s: any) => {
+        if (!s.grade) return s;
+        const { internalNotes: _in, privateNotes: _pn, ...safeGrade } = s.grade;
+        return { ...s, grade: safeGrade };
+      });
+
+    const ownNotifications = (payload.notifications || []).filter(
+      (n: any) => n.userId === authUser.id || n.roleScope === "student" || n.roleScope === "all"
+    );
+
+    return {
+      ...payload,
+      users: safeUsers,
+      courses: safeCourses,
+      submissions: ownSubmissions,
+      notifications: ownNotifications,
+      auditLogs: [],
+      emailTemplates: [],
+    };
+  }
+
+  // Full bootstrap read (role-scoped when authenticated; minimal non-PII public catalog unauthenticated)
+  router.get("/bootstrap", async (req, res) => {
     if (!(await isMysqlAvailable())) {
       return res.json({
         success: true,
         mode: "local-store",
-        data: getSanitizedBootstrapFromLocalStore(),
+        data: scopeBootstrapPayload(getSanitizedBootstrapFromLocalStore(), req.authUser),
       });
     }
 
@@ -926,23 +1080,26 @@ export function createDbRouter(): express.Router {
       return res.json({
         success: true,
         mode: "mysql",
-        data: {
-          departments,
-          users,
-          courses,
-          assignments,
-          submissions,
-          notifications,
-          auditLogs,
-          emailTemplates,
-        },
+        data: scopeBootstrapPayload(
+          {
+            departments,
+            users,
+            courses,
+            assignments,
+            submissions,
+            notifications,
+            auditLogs,
+            emailTemplates,
+          },
+          req.authUser
+        ),
       });
     } catch {
       markMysqlUnavailable();
       return res.json({
         success: true,
         mode: "local-store",
-        data: getSanitizedBootstrapFromLocalStore(),
+        data: scopeBootstrapPayload(getSanitizedBootstrapFromLocalStore(), req.authUser),
       });
     }
   });
@@ -950,7 +1107,7 @@ export function createDbRouter(): express.Router {
   // =========================================================================
   // DEPARTMENTS
   // =========================================================================
-  router.post("/departments", async (req, res) => {
+  router.post("/departments", requireRole("admin"), async (req, res) => {
     const d = req.body;
     const upsertLocal = () => {
       const store = getLocalStore();
@@ -1012,7 +1169,7 @@ export function createDbRouter(): express.Router {
     }
   });
 
-  router.delete("/departments/:id", async (req, res) => {
+  router.delete("/departments/:id", requireRole("admin"), async (req, res) => {
     const deptId = req.params.id;
     const deleteLocal = () => {
       const store = getLocalStore();
@@ -1044,68 +1201,296 @@ export function createDbRouter(): express.Router {
   // =========================================================================
   // USERS & CREDENTIALS
   // =========================================================================
-  router.post("/users", async (req, res) => {
-    const u = req.body;
-    const deptId = u.departmentId || "dept-1";
-    const defaultHash = crypto.createHash("sha256").update("password123").digest("hex");
+  function isValidPasswordHashFormat(val: unknown): val is string {
+    if (typeof val !== "string") return false;
+    const trimmed = val.trim();
+    return trimmed.startsWith("pbkdf2:") || /^[a-f0-9]{64}$/i.test(trimmed);
+  }
 
-    const upsertLocal = () => {
+  router.post("/users", async (req, res) => {
+    const u = req.body || {};
+    const userId = String(u.id || "").trim();
+    const userName = String(u.name || "").trim();
+    const userEmail = String(u.email || "").trim();
+    if (!userId || !userName || !userEmail) {
+      return res.status(400).json({
+        success: false,
+        error: "id, name, and email are required.",
+      });
+    }
+
+    const deptId = u.departmentId || "dept-1";
+    const adminPasskey = String(u.adminPasskey || "").trim();
+    const expectedAdminPasskey = (process.env.ADMIN_REGISTRATION_PASSKEY || "").trim();
+    const hasValidAdminPasskey =
+      expectedAdminPasskey.length > 0 &&
+      adminPasskey.length === expectedAdminPasskey.length &&
+      crypto.timingSafeEqual(Buffer.from(adminPasskey), Buffer.from(expectedAdminPasskey));
+    const requestedRole: "student" | "faculty" | "admin" =
+      u.role === "admin" ? "admin" : u.role === "faculty" ? "faculty" : "student";
+    const requestedStatus: "active" | "inactive" =
+      u.status === "inactive" ? "inactive" : "active";
+
+    const isSessionAdmin = req.authUser?.role === "admin";
+    const isSelfOrAdmin = Boolean(
+      req.authUser && (req.authUser.role === "admin" || req.authUser.id === userId)
+    );
+    const createdSessionToken = (): string | undefined =>
+      !req.authUser
+        ? issueSessionToken({
+            id: userId,
+            role: requestedRole,
+            email: userEmail,
+            name: userName,
+          })
+        : undefined;
+
+    const resolveNewPasswordHash = (): string | null => {
+      if (typeof u.password === "string" && u.password.trim().length >= 6) {
+        return hashPasswordPbkdf2(u.password.trim());
+      }
+      if (isValidPasswordHashFormat(u.passwordHash)) {
+        return String(u.passwordHash).trim();
+      }
+      return null;
+    };
+
+    const upsertLocal = (): { ok: boolean; isNew?: boolean; status?: number; error?: string } => {
       const store = getLocalStore();
-      if (!store.departments.some((d) => d.id === deptId)) {
-        store.departments.push({
-          id: deptId,
-          name: u.departmentName || "Computer Science Department",
-          code: deptId.toUpperCase().slice(0, 16),
-          head: "Department Head",
-          headOfDepartment: "Department Head",
-          status: "active",
-        });
+      const idx = store.users.findIndex((item) => item.id === userId);
+      const existing = idx >= 0 ? store.users[idx] : null;
+
+      if (!existing) {
+        const dupEmail = store.users.some(
+          (item) => item.email && item.email.toLowerCase() === userEmail.toLowerCase()
+        );
+        if (dupEmail) {
+          return { ok: false, status: 409, error: "An account with this email already exists." };
+        }
+        if (requestedRole === "admin" && !isSessionAdmin && !hasValidAdminPasskey) {
+          return {
+            ok: false,
+            status: 403,
+            error: "Administrator registration requires authorization.",
+          };
+        }
+        const initialHash = resolveNewPasswordHash();
+        if (!initialHash) {
+          return {
+            ok: false,
+            status: 400,
+            error: "A valid password (at least 6 characters) is required.",
+          };
+        }
+
+        if (!store.departments.some((d) => d.id === deptId)) {
+          store.departments.push({
+            id: deptId,
+            name: u.departmentName || "Computer Science Department",
+            code: deptId.toUpperCase().slice(0, 16),
+            head: "Department Head",
+            headOfDepartment: "Department Head",
+            status: "active",
+          });
+        }
+
+        const record = {
+          ...u,
+          id: userId,
+          name: userName,
+          email: userEmail,
+          role: requestedRole,
+          status: requestedStatus,
+          departmentId: deptId,
+          departmentName:
+            u.departmentName ||
+            store.departments.find((d) => d.id === deptId)?.name ||
+            "Computer Science Department",
+          studentIdNumber: u.studentIdNumber || u.employeeIdNumber,
+          employeeIdNumber:
+            requestedRole !== "student"
+              ? u.employeeIdNumber || u.studentIdNumber
+              : undefined,
+          joinedDate: toIsoString(u.joinedDate),
+          createdAt: toIsoString(u.createdAt || u.joinedDate),
+          passwordHash: initialHash,
+        };
+        delete (record as any).password;
+        delete (record as any).adminPasskey;
+        delete (record as any).actorId;
+        store.users.unshift(record);
+        saveLocalStore();
+        return { ok: true, isNew: true };
       }
 
-      const idx = store.users.findIndex((item) => item.id === u.id);
-      const existing = idx >= 0 ? store.users[idx] : null;
-      const passwordHash = u.passwordHash || existing?.passwordHash || defaultHash;
+      if (!req.authUser) {
+        return { ok: false, status: 401, error: "Authentication required to update user account." };
+      }
+      if (!isSelfOrAdmin) {
+        return { ok: false, status: 403, error: "Forbidden: You cannot modify another user account." };
+      }
+      if (!isSessionAdmin && u.role && u.role !== existing.role) {
+        return {
+          ok: false,
+          status: 403,
+          error: "Only an administrator can modify user roles.",
+        };
+      }
+
+      const safeRole = isSessionAdmin ? requestedRole : existing.role;
+      const safeStatus = isSessionAdmin ? requestedStatus : existing.status;
+      const { passwordHash: _ignoredHash, password: _ignoredPwd, adminPasskey: _k, actorId: _a, ...safeIncoming } = u;
 
       const record = {
-        ...(existing || {}),
-        ...u,
-        id: u.id,
-        name: u.name,
-        email: u.email,
-        role: u.role || "student",
-        status: u.status || "active",
+        ...existing,
+        ...safeIncoming,
+        id: existing.id,
+        name: userName,
+        email: isSessionAdmin ? userEmail : existing.email,
+        role: safeRole,
+        status: safeStatus,
         departmentId: deptId,
         departmentName:
           u.departmentName ||
           store.departments.find((d) => d.id === deptId)?.name ||
+          existing.departmentName ||
           "Computer Science Department",
-        studentIdNumber: u.studentIdNumber || u.employeeIdNumber || existing?.studentIdNumber,
+        studentIdNumber: u.studentIdNumber || u.employeeIdNumber || existing.studentIdNumber,
         employeeIdNumber:
-          (u.role || "student") !== "student"
-            ? u.employeeIdNumber || u.studentIdNumber || existing?.employeeIdNumber
+          safeRole !== "student"
+            ? u.employeeIdNumber || u.studentIdNumber || existing.employeeIdNumber
             : undefined,
-        joinedDate: toIsoString(u.joinedDate || existing?.joinedDate),
-        createdAt: toIsoString(u.createdAt || existing?.createdAt || u.joinedDate),
-        passwordHash,
+        joinedDate: toIsoString(existing.joinedDate || u.joinedDate),
+        createdAt: toIsoString(existing.createdAt || u.createdAt || u.joinedDate),
+        passwordHash: existing.passwordHash,
       };
-
-      if (idx >= 0) {
-        store.users[idx] = record;
-      } else {
-        store.users.unshift(record);
-      }
+      store.users[idx] = record;
       saveLocalStore();
+      return { ok: true, isNew: false };
     };
 
     if (!(await isMysqlAvailable())) {
-      upsertLocal();
-      return res.json({ success: true });
+      const localRes = upsertLocal();
+      if (!localRes.ok) {
+        return res.status(localRes.status || 400).json({ success: false, error: localRes.error });
+      }
+      const token = localRes.isNew ? createdSessionToken() : undefined;
+      return res.json({ success: true, ...(token ? { sessionToken: token } : {}) });
     }
 
     try {
       await ensureTwoFactorColumns();
       const db = getDbPool();
-      const passwordHash = u.passwordHash || defaultHash;
+
+      const [existingByIdRows]: any = await db.query(
+        "SELECT id, email, role, status, password_hash FROM users WHERE id = ? LIMIT 1",
+        [userId]
+      );
+      const existingRow = existingByIdRows?.[0] || null;
+
+      if (!existingRow) {
+        const [dupEmailRows]: any = await db.query(
+          "SELECT id FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1",
+          [userEmail]
+        );
+        if (dupEmailRows && dupEmailRows.length > 0) {
+          return res.status(409).json({
+            success: false,
+            error: "An account with this email already exists.",
+          });
+        }
+        if (requestedRole === "admin" && !isSessionAdmin && !hasValidAdminPasskey) {
+          return res.status(403).json({
+            success: false,
+            error: "Administrator registration requires authorization.",
+          });
+        }
+        const initialHash = resolveNewPasswordHash();
+        if (!initialHash) {
+          return res.status(400).json({
+            success: false,
+            error: "A valid password (at least 6 characters) is required.",
+          });
+        }
+
+        const [deptExists]: any = await db.query("SELECT id FROM departments WHERE id = ? LIMIT 1", [deptId]);
+        if (deptExists.length === 0) {
+          await db.query(
+            `INSERT IGNORE INTO departments (id, name, code, head_name, status)
+             VALUES (?, ?, ?, 'Department Head', 'active')`,
+            [deptId, u.departmentName || "Computer Science Department", deptId.toUpperCase().slice(0, 16)]
+          );
+        }
+
+        await db.query(
+          `INSERT INTO users (
+            id, name, email, password_hash, role, status, department_id,
+            student_id_number, semester, program,
+            designation, qualification, alternate_email, date_of_joining,
+            research_interests, phd_mphil_title, institution, phone, address,
+            bio, avatar_url, cover_url, joined_date
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            userId,
+            userName,
+            userEmail,
+            initialHash,
+            requestedRole,
+            requestedStatus,
+            deptId,
+            u.studentIdNumber || u.employeeIdNumber || null,
+            u.semester ?? null,
+            u.program || null,
+            u.designation || null,
+            u.qualification || null,
+            u.alternateEmail || null,
+            toMysqlDate(u.dateOfJoining),
+            u.researchInterests || null,
+            u.phdMphilTitle || null,
+            u.institution || null,
+            u.phone || null,
+            u.address || null,
+            u.bio || null,
+            u.avatarUrl || null,
+            u.coverUrl || null,
+            toMysqlDatetime(u.joinedDate) || toMysqlDatetime(new Date()),
+          ]
+        );
+        void recordPasswordHashEntry({
+          userId,
+          userName,
+          userEmail,
+          userRole: requestedRole,
+          passwordHash: initialHash,
+          eventType: "registration",
+        });
+        void syncTwoFactorStatusRow(userId);
+        const token = createdSessionToken();
+        return res.json({ success: true, ...(token ? { sessionToken: token } : {}) });
+      }
+
+      if (!req.authUser) {
+        return res.status(401).json({
+          success: false,
+          error: "Authentication required to update user account.",
+        });
+      }
+      if (!isSelfOrAdmin) {
+        return res.status(403).json({
+          success: false,
+          error: "Forbidden: You cannot modify another user account.",
+        });
+      }
+      if (!isSessionAdmin && u.role && u.role !== existingRow.role) {
+        return res.status(403).json({
+          success: false,
+          error: "Only an administrator can modify user roles.",
+        });
+      }
+
+      const safeRole = isSessionAdmin ? requestedRole : existingRow.role;
+      const safeStatus = isSessionAdmin ? requestedStatus : existingRow.status;
+      const safeEmail = isSessionAdmin ? userEmail : existingRow.email;
 
       const [deptExists]: any = await db.query("SELECT id FROM departments WHERE id = ? LIMIT 1", [deptId]);
       if (deptExists.length === 0) {
@@ -1117,41 +1502,18 @@ export function createDbRouter(): express.Router {
       }
 
       await db.query(
-        `INSERT INTO users (
-          id, name, email, password_hash, role, status, department_id,
-          student_id_number, semester, program,
-          designation, qualification, alternate_email, date_of_joining,
-          research_interests, phd_mphil_title, institution, phone, address,
-          bio, avatar_url, cover_url, joined_date
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        ON DUPLICATE KEY UPDATE
-          name = VALUES(name),
-          email = VALUES(email),
-          role = VALUES(role),
-          status = VALUES(status),
-          department_id = VALUES(department_id),
-          student_id_number = VALUES(student_id_number),
-          semester = VALUES(semester),
-          program = VALUES(program),
-          designation = VALUES(designation),
-          qualification = VALUES(qualification),
-          alternate_email = VALUES(alternate_email),
-          date_of_joining = VALUES(date_of_joining),
-          research_interests = VALUES(research_interests),
-          phd_mphil_title = VALUES(phd_mphil_title),
-          institution = VALUES(institution),
-          phone = VALUES(phone),
-          address = VALUES(address),
-          bio = VALUES(bio),
-          avatar_url = VALUES(avatar_url),
-          cover_url = VALUES(cover_url)`,
+        `UPDATE users SET
+          name = ?, email = ?, role = ?, status = ?, department_id = ?,
+          student_id_number = ?, semester = ?, program = ?,
+          designation = ?, qualification = ?, alternate_email = ?, date_of_joining = ?,
+          research_interests = ?, phd_mphil_title = ?, institution = ?, phone = ?, address = ?,
+          bio = ?, avatar_url = ?, cover_url = ?
+         WHERE id = ?`,
         [
-          u.id,
-          u.name,
-          u.email,
-          passwordHash,
-          u.role || "student",
-          u.status || "active",
+          userName,
+          safeEmail,
+          safeRole,
+          safeStatus,
           deptId,
           u.studentIdNumber || u.employeeIdNumber || null,
           u.semester ?? null,
@@ -1168,89 +1530,223 @@ export function createDbRouter(): express.Router {
           u.bio || null,
           u.avatarUrl || null,
           u.coverUrl || null,
-          toMysqlDatetime(u.joinedDate) || toMysqlDatetime(new Date()),
+          userId,
         ]
       );
-      void recordPasswordHashEntry({
-        userId: u.id,
-        userName: u.name,
-        userEmail: u.email,
-        userRole: u.role || "student",
-        passwordHash,
-        eventType: "registration",
-      });
-      void syncTwoFactorStatusRow(u.id);
+      void syncTwoFactorStatusRow(userId);
       return res.json({ success: true });
     } catch {
       markMysqlUnavailable();
-      upsertLocal();
-      return res.json({ success: true });
+      const localRes = upsertLocal();
+      if (!localRes.ok) {
+        return res.status(localRes.status || 400).json({ success: false, error: localRes.error });
+      }
+      const token = localRes.isNew ? createdSessionToken() : undefined;
+      return res.json({ success: true, ...(token ? { sessionToken: token } : {}) });
     }
   });
 
-  router.patch("/users/:id/password", async (req, res) => {
-    const { passwordHash } = req.body;
-    if (!passwordHash) return res.status(400).json({ success: false, error: "passwordHash required" });
+  router.patch("/users/:id/password", requireAuth, async (req, res) => {
+    const authUser = req.authUser!;
+    const isSessionAdmin = authUser.role === "admin";
+    if (!isSessionAdmin && authUser.id !== req.params.id) {
+      return res.status(403).json({
+        success: false,
+        error: "Forbidden: You can only change your own password.",
+      });
+    }
 
-    const updateLocal = () => {
+    const { passwordHash, newPassword, currentPassword } = req.body || {};
+    const cleanNewPass = typeof newPassword === "string" ? newPassword.trim() : "";
+
+    let nextPasswordHash: string | null = null;
+    if (cleanNewPass.length > 0) {
+      if (cleanNewPass.length < 6) {
+        return res.status(400).json({
+          success: false,
+          error: "New password must be at least 6 characters.",
+        });
+      }
+      nextPasswordHash = hashPasswordPbkdf2(cleanNewPass);
+    } else if (isValidPasswordHashFormat(passwordHash)) {
+      nextPasswordHash = String(passwordHash).trim();
+    }
+
+    if (!nextPasswordHash) {
+      return res.status(400).json({
+        success: false,
+        error: "A valid newPassword (minimum 6 characters) or PBKDF2 hash is required.",
+      });
+    }
+
+    const updateLocal = (): { ok: boolean; status?: number; error?: string } => {
       const store = getLocalStore();
       const user = store.users.find((u) => u.id === req.params.id);
-      if (user) {
-        user.passwordHash = passwordHash;
-        saveLocalStore();
+      if (!user) return { ok: false, status: 404, error: "User not found." };
+
+      if (typeof currentPassword === "string" && currentPassword.trim().length > 0) {
+        if (!verifyPasswordHash(currentPassword, String(user.passwordHash || ""))) {
+          return { ok: false, status: 401, error: "Current password is incorrect." };
+        }
+      } else if (isSessionAdmin && (user.role !== "admin" || authUser.id === user.id)) {
+        // Authorized administrator resetting user password
+      } else {
+        return {
+          ok: false,
+          status: 401,
+          error: "Current password verification is required.",
+        };
       }
+
+      user.passwordHash = nextPasswordHash!;
+      saveLocalStore();
+      return { ok: true };
     };
 
     if (!(await isMysqlAvailable())) {
-      updateLocal();
+      const localRes = updateLocal();
+      if (!localRes.ok) {
+        return res.status(localRes.status || 400).json({ success: false, error: localRes.error });
+      }
       return res.json({ success: true });
     }
 
     try {
       await ensureTwoFactorColumns();
       const db = getDbPool();
-      await db.query("UPDATE users SET password_hash = ? WHERE id = ?", [passwordHash, req.params.id]);
       const [uRows]: any = await db.query(
-        "SELECT name, email, role FROM users WHERE id = ? LIMIT 1",
+        "SELECT id, name, email, role, password_hash FROM users WHERE id = ? LIMIT 1",
         [req.params.id]
       );
       const userMeta = uRows?.[0];
+      if (!userMeta) {
+        return res.status(404).json({ success: false, error: "User not found." });
+      }
+
+      if (typeof currentPassword === "string" && currentPassword.trim().length > 0) {
+        if (!verifyPasswordHash(currentPassword, String(userMeta.password_hash || ""))) {
+          return res.status(401).json({ success: false, error: "Current password is incorrect." });
+        }
+      } else if (
+        isSessionAdmin &&
+        (userMeta.role !== "admin" || authUser.id === userMeta.id)
+      ) {
+        // Authorized administrator resetting user password
+      } else {
+        return res.status(401).json({
+          success: false,
+          error: "Current password verification is required.",
+        });
+      }
+
+      await db.query("UPDATE users SET password_hash = ? WHERE id = ?", [
+        nextPasswordHash,
+        req.params.id,
+      ]);
       void recordPasswordHashEntry({
         userId: req.params.id,
-        userName: userMeta?.name,
-        userEmail: userMeta?.email,
-        userRole: userMeta?.role,
-        passwordHash,
+        userName: userMeta.name,
+        userEmail: userMeta.email,
+        userRole: userMeta.role,
+        passwordHash: nextPasswordHash,
         eventType: "password_change",
       });
       return res.json({ success: true });
     } catch {
       markMysqlUnavailable();
-      updateLocal();
+      const localRes = updateLocal();
+      if (!localRes.ok) {
+        return res.status(localRes.status || 400).json({ success: false, error: localRes.error });
+      }
       return res.json({ success: true });
     }
   });
 
-  router.delete("/users/:id", async (req, res) => {
-    const deleteLocal = () => {
+  router.delete("/users/:id", requireAuth, async (req, res) => {
+    const authUser = req.authUser!;
+    const isSessionAdmin = authUser.role === "admin";
+    if (!isSessionAdmin && authUser.id !== req.params.id) {
+      return res.status(403).json({
+        success: false,
+        error: "Forbidden: You cannot delete another user's account.",
+      });
+    }
+
+    const deleteLocal = (): { ok: boolean; status?: number; error?: string } => {
       const store = getLocalStore();
+      const target = store.users.find((u) => u.id === req.params.id);
+      if (!target) return { ok: true };
+      if (target.role === "admin") {
+        return { ok: false, status: 403, error: "Administrator accounts cannot be deleted." };
+      }
+      const hasApproval = store.accountDeletionRequests.some(
+        (r) =>
+          (r.userId === target.id ||
+            (target.email && r.userEmail.toLowerCase() === target.email.toLowerCase())) &&
+          (r.status === "approved" || r.status === "completed")
+      );
+      if (!isSessionAdmin && !hasApproval) {
+        return {
+          ok: false,
+          status: 403,
+          error: "Administrator authorization or approved deletion request is required.",
+        };
+      }
       store.users = store.users.filter((u) => u.id !== req.params.id);
       saveLocalStore();
+      return { ok: true };
     };
 
     if (!(await isMysqlAvailable())) {
-      deleteLocal();
+      const localRes = deleteLocal();
+      if (!localRes.ok) {
+        return res.status(localRes.status || 400).json({ success: false, error: localRes.error });
+      }
       return res.json({ success: true });
     }
 
     try {
       await ensureTwoFactorColumns();
+      await ensureAccountDeletionTables();
       const db = getDbPool();
+      const [uRows]: any = await db.query(
+        "SELECT id, email, role FROM users WHERE id = ? LIMIT 1",
+        [req.params.id]
+      );
+      const target = uRows?.[0];
+      if (!target) {
+        return res.json({ success: true });
+      }
+      if (target.role === "admin") {
+        return res.status(403).json({
+          success: false,
+          error: "Administrator accounts cannot be deleted.",
+        });
+      }
+      if (!isSessionAdmin) {
+        const [reqRows]: any = await db.query(
+          `SELECT id FROM account_deletion_requests
+           WHERE (user_id = ? OR LOWER(user_email) = LOWER(?))
+             AND status IN ('approved', 'completed')
+           LIMIT 1`,
+          [target.id, target.email || ""]
+        );
+        if (!reqRows || reqRows.length === 0) {
+          return res.status(403).json({
+            success: false,
+            error: "Administrator authorization or approved deletion request is required.",
+          });
+        }
+      }
+
       await db.query("DELETE FROM users WHERE id = ?", [req.params.id]);
       return res.json({ success: true });
     } catch {
       markMysqlUnavailable();
-      deleteLocal();
+      const localRes = deleteLocal();
+      if (!localRes.ok) {
+        return res.status(localRes.status || 400).json({ success: false, error: localRes.error });
+      }
       return res.json({ success: true });
     }
   });
@@ -1258,8 +1754,65 @@ export function createDbRouter(): express.Router {
   // =========================================================================
   // COURSES (with instructors, enrollments, documents)
   // =========================================================================
-  router.post("/courses", async (req, res) => {
+  router.post("/courses", requireAuth, async (req, res) => {
+    const authUser = req.authUser!;
     const c = req.body;
+
+    // Students may only enroll/unenroll themselves on existing courses
+    if (authUser.role === "student") {
+      const incomingEnrolled: string[] = Array.isArray(c?.enrolledStudentIds)
+        ? c.enrolledStudentIds
+        : [];
+      const wantsEnrolled = incomingEnrolled.includes(authUser.id);
+
+      const updateStudentEnrollmentLocal = (): boolean => {
+        const store = getLocalStore();
+        const existing = store.courses.find((item) => item.id === c?.id);
+        if (!existing) return false;
+        const set = new Set<string>(
+          Array.isArray(existing.enrolledStudentIds) ? existing.enrolledStudentIds : []
+        );
+        if (wantsEnrolled) set.add(authUser.id);
+        else set.delete(authUser.id);
+        existing.enrolledStudentIds = Array.from(set);
+        saveLocalStore();
+        return true;
+      };
+
+      if (!(await isMysqlAvailable())) {
+        if (!updateStudentEnrollmentLocal()) {
+          return res.status(403).json({ success: false, error: "Forbidden: Course creation restricted to faculty/admin." });
+        }
+        return res.json({ success: true });
+      }
+
+      try {
+        const db = getDbPool();
+        const [cRows]: any = await db.query("SELECT id FROM courses WHERE id = ? LIMIT 1", [c?.id]);
+        if (!cRows || cRows.length === 0) {
+          return res.status(403).json({ success: false, error: "Forbidden: Course creation restricted to faculty/admin." });
+        }
+        if (wantsEnrolled) {
+          await db.query(
+            "INSERT IGNORE INTO course_enrollments (course_id, student_id) VALUES (?, ?)",
+            [c.id, authUser.id]
+          );
+        } else {
+          await db.query(
+            "DELETE FROM course_enrollments WHERE course_id = ? AND student_id = ?",
+            [c.id, authUser.id]
+          );
+        }
+        return res.json({ success: true });
+      } catch {
+        markMysqlUnavailable();
+        if (!updateStudentEnrollmentLocal()) {
+          return res.status(403).json({ success: false, error: "Forbidden." });
+        }
+        return res.json({ success: true });
+      }
+    }
+
     const upsertLocal = () => {
       const store = getLocalStore();
       const courseDeptId = c.departmentId || "dept-1";
@@ -1426,7 +1979,7 @@ export function createDbRouter(): express.Router {
     }
   });
 
-  router.delete("/courses/:id", async (req, res) => {
+  router.delete("/courses/:id", requireRole("admin", "faculty"), async (req, res) => {
     const deleteLocal = () => {
       const store = getLocalStore();
       store.courses = store.courses.filter((c) => c.id !== req.params.id);
@@ -1453,7 +2006,7 @@ export function createDbRouter(): express.Router {
   // =========================================================================
   // ASSIGNMENTS
   // =========================================================================
-  router.post("/assignments", async (req, res) => {
+  router.post("/assignments", requireRole("admin", "faculty"), async (req, res) => {
     const a = req.body;
     const upsertLocal = () => {
       const store = getLocalStore();
@@ -1585,7 +2138,7 @@ export function createDbRouter(): express.Router {
     }
   });
 
-  router.delete("/assignments/:id", async (req, res) => {
+  router.delete("/assignments/:id", requireRole("admin", "faculty"), async (req, res) => {
     const deleteLocal = () => {
       const store = getLocalStore();
       store.assignments = store.assignments.filter((a) => a.id !== req.params.id);
@@ -1612,8 +2165,16 @@ export function createDbRouter(): express.Router {
   // =========================================================================
   // SUBMISSIONS & GRADES
   // =========================================================================
-  router.post("/submissions", async (req, res) => {
-    const s = req.body;
+  router.post("/submissions", requireAuth, async (req, res) => {
+    const authUser = req.authUser!;
+    const s = req.body || {};
+    if (authUser.role === "student" && s.studentId && s.studentId !== authUser.id) {
+      return res.status(403).json({
+        success: false,
+        error: "Forbidden: Students can only submit coursework for their own account.",
+      });
+    }
+    const effectiveStudentId = authUser.role === "student" ? authUser.id : s.studentId;
     const upsertLocal = () => {
       const store = getLocalStore();
       const idx = store.submissions.findIndex((item) => item.id === s.id);
@@ -1621,6 +2182,7 @@ export function createDbRouter(): express.Router {
       const record = {
         ...(existing || {}),
         ...s,
+        studentId: effectiveStudentId,
         submittedAt: toIsoString(s.submittedAt || existing?.submittedAt),
         status: s.status || "submitted",
       };
@@ -1655,7 +2217,7 @@ export function createDbRouter(): express.Router {
           s.id,
           s.assignmentId,
           s.courseId,
-          s.studentId,
+          effectiveStudentId,
           s.receiptId,
           s.version || 1,
           s.comments || null,
@@ -1717,31 +2279,50 @@ export function createDbRouter(): express.Router {
     }
   });
 
-  router.delete("/submissions/:id", async (req, res) => {
-    const deleteLocal = () => {
+  router.delete("/submissions/:id", requireAuth, async (req, res) => {
+    const authUser = req.authUser!;
+    const deleteLocal = (): { ok: boolean } => {
       const store = getLocalStore();
+      const existing = store.submissions.find((s) => s.id === req.params.id);
+      if (existing && authUser.role === "student" && existing.studentId !== authUser.id) {
+        return { ok: false };
+      }
       store.submissions = store.submissions.filter((s) => s.id !== req.params.id);
       saveLocalStore();
+      return { ok: true };
     };
 
     if (!(await isMysqlAvailable())) {
-      deleteLocal();
+      if (!deleteLocal().ok) {
+        return res.status(403).json({ success: false, error: "Forbidden." });
+      }
       return res.json({ success: true });
     }
 
     try {
       await ensureTwoFactorColumns();
       const db = getDbPool();
+      if (authUser.role === "student") {
+        const [rows]: any = await db.query(
+          "SELECT student_id FROM submissions WHERE id = ? LIMIT 1",
+          [req.params.id]
+        );
+        if (rows?.[0] && rows[0].student_id !== authUser.id) {
+          return res.status(403).json({ success: false, error: "Forbidden." });
+        }
+      }
       await db.query("DELETE FROM submissions WHERE id = ?", [req.params.id]);
       return res.json({ success: true });
     } catch {
       markMysqlUnavailable();
-      deleteLocal();
+      if (!deleteLocal().ok) {
+        return res.status(403).json({ success: false, error: "Forbidden." });
+      }
       return res.json({ success: true });
     }
   });
 
-  router.post("/submissions/:id/grade", async (req, res) => {
+  router.post("/submissions/:id/grade", requireRole("admin", "faculty"), async (req, res) => {
     const g = req.body;
     const subId = req.params.id;
 
@@ -1808,7 +2389,7 @@ export function createDbRouter(): express.Router {
           `INSERT INTO grade_audit_trail (id, grade_id, action, changed_by, old_marks, new_marks, changed_at)
            VALUES (?, ?, ?, ?, ?, ?, ?)`,
           [
-            `gat-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+            `gat-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
             g.id,
             latest.action || "Grade Published",
             g.facultyId || null,
@@ -1838,7 +2419,7 @@ export function createDbRouter(): express.Router {
   // =========================================================================
   // NOTIFICATIONS, AUDIT LOGS & EMAIL TEMPLATES
   // =========================================================================
-  router.post("/notifications", async (req, res) => {
+  router.post("/notifications", requireAuth, async (req, res) => {
     const n = req.body;
     const upsertLocal = () => {
       const store = getLocalStore();
@@ -1890,7 +2471,7 @@ export function createDbRouter(): express.Router {
     }
   });
 
-  router.patch("/notifications/:id/read", async (req, res) => {
+  router.patch("/notifications/:id/read", requireAuth, async (req, res) => {
     const markReadLocal = () => {
       const store = getLocalStore();
       const notif = store.notifications.find((n) => n.id === req.params.id);
@@ -1917,8 +2498,9 @@ export function createDbRouter(): express.Router {
     }
   });
 
-  router.patch("/notifications/read-all", async (req, res) => {
-    const { userId } = req.body || {};
+  router.patch("/notifications/read-all", requireAuth, async (req, res) => {
+    const userId =
+      req.authUser!.role === "admin" && req.body?.userId ? String(req.body.userId) : req.authUser!.id;
     const markAllLocal = () => {
       const store = getLocalStore();
       store.notifications.forEach((n) => {
@@ -1946,8 +2528,11 @@ export function createDbRouter(): express.Router {
     }
   });
 
-  router.delete("/notifications", async (req, res) => {
-    const userId = String(req.query.userId || "");
+  router.delete("/notifications", requireAuth, async (req, res) => {
+    const userId =
+      req.authUser!.role === "admin" && req.query.userId
+        ? String(req.query.userId)
+        : req.authUser!.id;
     const deleteLocal = () => {
       const store = getLocalStore();
       store.notifications = store.notifications.filter(
@@ -1973,7 +2558,7 @@ export function createDbRouter(): express.Router {
     }
   });
 
-  router.post("/audit-logs", async (req, res) => {
+  router.post("/audit-logs", requireAuth, async (req, res) => {
     const l = req.body;
     const insertLocal = () => {
       const store = getLocalStore();
@@ -2031,7 +2616,7 @@ export function createDbRouter(): express.Router {
     }
   });
 
-  router.post("/email-templates", async (req, res) => {
+  router.post("/email-templates", requireRole("admin"), async (req, res) => {
     const t = req.body;
     const upsertLocal = () => {
       const store = getLocalStore();
@@ -2102,30 +2687,49 @@ export function createDbRouter(): express.Router {
     `);
   }
 
-  router.get("/login-sessions", async (_req, res) => {
+  router.get("/login-sessions", requireAuth, async (req, res) => {
+    const authUser = req.authUser!;
+    const isSessionAdmin = authUser.role === "admin";
     if (!(await isMysqlAvailable())) {
       const store = getLocalStore();
-      return res.json({ success: true, sessions: store.loginSessions.slice(0, 200) });
+      const sessions = isSessionAdmin
+        ? store.loginSessions.slice(0, 200)
+        : store.loginSessions.filter((s) => s.user_id === authUser.id).slice(0, 200);
+      return res.json({ success: true, sessions });
     }
 
     try {
       await ensureLoginSessionsTable();
       const db = getDbPool();
-      const [rows]: any = await db.query(
-        "SELECT * FROM user_login_sessions ORDER BY login_at DESC LIMIT 200"
-      );
+      const [rows]: any = isSessionAdmin
+        ? await db.query("SELECT * FROM user_login_sessions ORDER BY login_at DESC LIMIT 200")
+        : await db.query(
+            "SELECT * FROM user_login_sessions WHERE user_id = ? ORDER BY login_at DESC LIMIT 200",
+            [authUser.id]
+          );
       return res.json({ success: true, sessions: rows });
     } catch {
       markMysqlUnavailable();
       const store = getLocalStore();
-      return res.json({ success: true, sessions: store.loginSessions.slice(0, 200) });
+      const sessions = isSessionAdmin
+        ? store.loginSessions.slice(0, 200)
+        : store.loginSessions.filter((s) => s.user_id === authUser.id).slice(0, 200);
+      return res.json({ success: true, sessions });
     }
   });
 
-  router.post("/auth/login-event", async (req, res) => {
+  router.post("/auth/login-event", requireAuth, async (req, res) => {
     try {
+      const authUser = req.authUser!;
       const { sessionId, userId, userName, userEmail, userRole, timezone } = req.body || {};
-      if (!userEmail || !userName) {
+      if (authUser.role !== "admin" && userId && userId !== authUser.id) {
+        return res.status(403).json({ success: false, error: "Forbidden: Session user mismatch." });
+      }
+      const effectiveUserId = authUser.role === "admin" && userId ? userId : authUser.id;
+      const effectiveName = userName || authUser.name;
+      const effectiveEmail = userEmail || authUser.email;
+      const effectiveRole = authUser.role === "admin" && userRole ? userRole : authUser.role;
+      if (!effectiveEmail || !effectiveName) {
         return res.status(400).json({ success: false, error: "userEmail and userName are required." });
       }
 
@@ -2150,7 +2754,7 @@ export function createDbRouter(): express.Router {
         formattedLoginTime = new Date().toUTCString();
       }
 
-      const id = sessionId || `sess-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+      const id = sessionId || `sess-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
       const validUserId = userId && userId !== "system" ? userId : null;
       const validRole = userRole === "admin" || userRole === "faculty" ? userRole : "student";
       let resolvedStudentIdNumber: string | undefined;
@@ -2330,6 +2934,9 @@ export function createDbRouter(): express.Router {
 
   router.post("/auth/logout-event", async (req, res) => {
     try {
+      if (req.authUser?.jti) {
+        revokeSessionToken(req.authUser.jti, req.authUser.exp);
+      }
       const { sessionId, userId, userEmail, userName, userRole, timezone } = req.body || {};
       const nowIso = new Date().toISOString();
       let sessionRow: any = null;
@@ -2492,7 +3099,7 @@ export function createDbRouter(): express.Router {
   interface ServerResetToken {
     email: string;
     userId: string;
-    code: string;
+    codeHash: string;
     expiresAt: number;
     attempts: number;
     used: boolean;
@@ -2503,10 +3110,32 @@ export function createDbRouter(): express.Router {
   const resetDispatchTimestamps = new Map<string, number[]>();
 
   function hashResetCode(normEmail: string, code: string): string {
-    return crypto
+    const salt = crypto.randomBytes(16).toString("hex");
+    const digest = crypto
       .createHash("sha256")
-      .update(`${normEmail}:${code.trim()}`)
+      .update(`${salt}:${normEmail}:${code.trim()}`)
       .digest("hex");
+    return `${salt}:${digest}`;
+  }
+
+  function verifyHashedCode(contextKey: string, code: string, storedHash: string): boolean {
+    const cleanCode = String(code || "").trim();
+    const expected = String(storedHash || "").trim();
+    if (!cleanCode || !expected) return false;
+    if (expected.includes(":")) {
+      const [salt, digestHex] = expected.split(":");
+      if (!salt || !digestHex) return false;
+      const computed = crypto
+        .createHash("sha256")
+        .update(`${salt}:${contextKey}:${cleanCode}`)
+        .digest("hex");
+      return timingSafeEqualHex(computed.toLowerCase(), digestHex.toLowerCase());
+    }
+    const legacy = crypto
+      .createHash("sha256")
+      .update(`${contextKey}:${cleanCode}`)
+      .digest("hex");
+    return timingSafeEqualHex(legacy.toLowerCase(), expected.toLowerCase());
   }
 
   function hashPasswordPbkdf2(plainPassword: string): string {
@@ -2997,7 +3626,7 @@ export function createDbRouter(): express.Router {
         });
       }
 
-      if (record.codeHash !== hashResetCode(normEmail, cleanCode)) {
+      if (!verifyHashedCode(normEmail, cleanCode, record.codeHash)) {
         const nextAttempts = record.attempts + 1;
         const exhausted = nextAttempts >= 3;
         await updateResetTokenState(normEmail, {
@@ -3047,11 +3676,16 @@ export function createDbRouter(): express.Router {
         });
       }
 
-      if (cleanPass.length < 6 && !passwordHash) {
-        return res.status(400).json({
-          success: false,
-          error: "New password must be at least 6 characters.",
-        });
+      if (cleanPass.length < 6) {
+        const validClientHash =
+          typeof passwordHash === "string" &&
+          (passwordHash.startsWith("pbkdf2:") || /^[a-f0-9]{64}$/i.test(passwordHash));
+        if (!validClientHash || cleanPass.length > 0) {
+          return res.status(400).json({
+            success: false,
+            error: "New password must be at least 6 characters.",
+          });
+        }
       }
 
       const record = await getResetTokenRecord(normEmail);
@@ -3096,7 +3730,7 @@ export function createDbRouter(): express.Router {
         });
       }
 
-      if (record.codeHash !== hashResetCode(normEmail, cleanCode)) {
+      if (!verifyHashedCode(normEmail, cleanCode, record.codeHash)) {
         const nextAttempts = record.attempts + 1;
         await updateResetTokenState(normEmail, {
           attempts: nextAttempts,
@@ -3174,7 +3808,6 @@ export function createDbRouter(): express.Router {
         userId: record.userId,
         userName: record.userName,
         userRole: record.userRole,
-        passwordHash: finalHash,
       });
     } catch (err: any) {
       return res.status(500).json({
@@ -3186,116 +3819,102 @@ export function createDbRouter(): express.Router {
 
   router.post("/auth/forgot-password-email", async (req, res) => {
     try {
-      const { email, name, role, code, userId, timezone } = req.body || {};
-      const cleanInput = String(email || "").trim();
-      if (!cleanInput || !code) {
+      const { email, timezone } = req.body || {};
+      const cleanInput = String(email || "").trim().toLowerCase();
+      if (!cleanInput) {
         return res.status(400).json({
           success: false,
           emailSent: false,
-          error: "email and code are required.",
+          error: "email is required.",
+        });
+      }
+
+      const clientIp = extractClientIp(req);
+      const rateLimit = checkResetDispatchRateLimit(cleanInput, clientIp);
+      if (!rateLimit.allowed) {
+        return res.status(429).json({
+          success: false,
+          emailSent: false,
+          retryAfterSeconds: rateLimit.retryAfterSeconds,
+          remainingResends: rateLimit.remainingResends,
+          error: rateLimit.reason || "Too many password reset requests.",
         });
       }
 
       const matchedUser = await findUserByIdentifier(cleanInput);
-      const effectiveUserId = matchedUser?.id || userId || "";
-      const effectiveName = matchedUser?.name || name || "Portal User";
-      const effectiveRole = matchedUser?.role || role || "student";
+      if (!matchedUser) {
+        return res.status(404).json({
+          success: false,
+          emailSent: false,
+          notFound: true,
+          error: "No registered account matched this email or identifier.",
+        });
+      }
+      if (matchedUser.status === "inactive") {
+        return res.status(403).json({
+          success: false,
+          emailSent: false,
+          error: "Your account is currently deactivated.",
+        });
+      }
 
+      // Always generate OTP server-side; ignore any client-supplied code
+      const serverOtpCode = String(crypto.randomInt(100000, 1000000));
       const expiresAt = Date.now() + 15 * 60 * 1000;
+      const primaryKey = String(matchedUser.email || cleanInput).toLowerCase();
       const tokenEntry: ServerResetToken = {
-        email: cleanInput.toLowerCase(),
-        userId: effectiveUserId,
-        code: String(code).trim(),
+        email: primaryKey,
+        userId: matchedUser.id,
+        codeHash: hashResetCode(primaryKey, serverOtpCode),
         expiresAt,
         attempts: 0,
         used: false,
       };
-      serverResetTokens.set(cleanInput.toLowerCase(), tokenEntry);
-      if (matchedUser?.email) {
-        serverResetTokens.set(String(matchedUser.email).toLowerCase(), tokenEntry);
-      }
-      if (matchedUser?.alternateEmail) {
+      serverResetTokens.set(cleanInput, tokenEntry);
+      serverResetTokens.set(primaryKey, tokenEntry);
+      if (matchedUser.alternateEmail) {
         serverResetTokens.set(String(matchedUser.alternateEmail).toLowerCase(), tokenEntry);
       }
 
-      const recipients = new Set<string>();
-      if (cleanInput.includes("@")) {
-        recipients.add(cleanInput);
-      }
-      if (matchedUser?.email && matchedUser.email.includes("@")) {
-        recipients.add(matchedUser.email);
-      }
-      if (matchedUser?.alternateEmail && matchedUser.alternateEmail.includes("@")) {
-        recipients.add(matchedUser.alternateEmail);
-      }
-
-      const recipientList = Array.from(recipients);
-      const primaryRecipient = cleanInput.includes("@")
-        ? cleanInput
-        : matchedUser?.alternateEmail || matchedUser?.email || cleanInput;
-
       const telemetry = await getRequestTelemetry(req, timezone);
       const emailPayload = buildForgotPasswordEmail({
-        userName: effectiveName,
-        userEmail: primaryRecipient,
-        userRole: effectiveRole,
-        code: String(code).trim(),
+        userName: matchedUser.name,
+        userEmail: matchedUser.email,
+        userRole: matchedUser.role,
+        code: serverOtpCode,
         expiresInMinutes: 15,
         ipAddress: telemetry.ipAddress,
         location: telemetry.location,
       });
 
-      let anySent = false;
-      let usedProvider: string | undefined;
-      let lastError: string | undefined;
-      const deliveredTo: string[] = [];
+      const mailResult = await sendHtmlEmail({
+        to: matchedUser.email,
+        subject: emailPayload.subject,
+        text: emailPayload.text,
+        html: emailPayload.html,
+      });
 
-      for (const recipientAddr of recipientList) {
-        const mailResult = await sendHtmlEmail({
-          to: recipientAddr,
-          subject: emailPayload.subject,
-          text: emailPayload.text,
-          html: emailPayload.html,
-        });
-        if (mailResult.sent) {
-          anySent = true;
-          usedProvider = mailResult.provider;
-          deliveredTo.push(recipientAddr);
-        } else {
-          lastError = mailResult.error;
-        }
-      }
-
-      if (!anySent) {
+      if (!mailResult.sent) {
         return res.status(isEmailConfigured() ? 502 : 503).json({
           success: false,
           emailSent: false,
-          provider: usedProvider || "none",
-          error: lastError || "Failed to send verification email.",
+          provider: mailResult.provider || "none",
+          error: mailResult.error || "Failed to send verification email.",
         });
       }
+
+      recordResetDispatchSuccess(cleanInput, clientIp);
 
       return res.json({
         success: true,
         emailSent: true,
-        provider: usedProvider || "none",
-        deliveredTo,
-        recipientEmail: primaryRecipient,
-        user: matchedUser
-          ? {
-              id: matchedUser.id,
-              name: matchedUser.name,
-              email: matchedUser.email,
-              alternateEmail: matchedUser.alternateEmail,
-              role: matchedUser.role,
-            }
-          : undefined,
+        provider: mailResult.provider || "none",
       });
     } catch (err: any) {
       return res.status(500).json({
         success: false,
         emailSent: false,
-        error: err?.message,
+        error: err?.message || "Failed to process reset request.",
       });
     }
   });
@@ -3304,39 +3923,45 @@ export function createDbRouter(): express.Router {
     const { email, code } = req.body || {};
     const key = String(email || "").trim().toLowerCase();
     const cleanCode = String(code || "").trim();
-    if (!key || !cleanCode) {
+    if (!key || !/^\d{6}$/.test(cleanCode)) {
       return res.status(400).json({ valid: false, error: "Email and 6-digit code are required." });
     }
 
     const record = serverResetTokens.get(key);
     if (!record) {
-      return res.json({ valid: false, notFoundOnServer: true });
+      return res.status(404).json({ valid: false, notFoundOnServer: true, error: "No active reset request found." });
     }
     if (record.used) {
-      return res.json({
+      return res.status(400).json({
         valid: false,
         error: "This recovery code has already been used. Please request a new one.",
       });
     }
     if (Date.now() > record.expiresAt) {
-      return res.json({
+      return res.status(400).json({
         valid: false,
         error: "Verification code has expired. Reset codes are valid for 15 minutes only.",
       });
     }
     if (record.attempts >= 3) {
       record.used = true;
-      return res.json({
+      return res.status(429).json({
         valid: false,
         error: "Too many incorrect attempts. This recovery code has been invalidated.",
       });
     }
-    if (record.code !== cleanCode) {
+    if (!verifyHashedCode(record.email, cleanCode, record.codeHash)) {
       record.attempts += 1;
+      if (record.attempts >= 3) {
+        record.used = true;
+      }
       const remaining = Math.max(0, 3 - record.attempts);
-      return res.json({
+      return res.status(400).json({
         valid: false,
-        error: `Invalid verification code. (${remaining} attempt${remaining === 1 ? "" : "s"} remaining)`,
+        error:
+          record.attempts >= 3
+            ? "Too many incorrect attempts. This recovery code has been invalidated."
+            : `Invalid verification code. (${remaining} attempt${remaining === 1 ? "" : "s"} remaining)`,
       });
     }
 
@@ -3345,44 +3970,80 @@ export function createDbRouter(): express.Router {
 
   router.post("/auth/confirm-reset-password", async (req, res) => {
     try {
-      const { email, code, passwordHash, userId } = req.body || {};
+      const { email, code, newPassword, passwordHash } = req.body || {};
       const key = String(email || "").trim().toLowerCase();
       const cleanCode = String(code || "").trim();
-      if (!passwordHash) {
-        return res.status(400).json({ success: false, error: "passwordHash is required." });
+      const cleanPass = String(newPassword || "").trim();
+
+      if (!key || !/^\d{6}$/.test(cleanCode)) {
+        return res.status(400).json({
+          success: false,
+          error: "Valid email and 6-digit verification code are required.",
+        });
+      }
+
+      const validClientHash =
+        typeof passwordHash === "string" &&
+        (passwordHash.startsWith("pbkdf2:") || /^[a-f0-9]{64}$/i.test(passwordHash));
+      if (cleanPass.length < 6 && !validClientHash) {
+        return res.status(400).json({
+          success: false,
+          error: "A valid new password (minimum 6 characters) is required.",
+        });
       }
 
       const record = serverResetTokens.get(key);
-      if (record) {
-        if (record.used || Date.now() > record.expiresAt || record.code !== cleanCode) {
-          return res.status(400).json({
-            success: false,
-            error: "Invalid or expired verification code.",
-          });
-        }
+      if (!record) {
+        return res.status(400).json({
+          success: false,
+          error: "No active verification code found. Please request a new code.",
+        });
+      }
+      if (record.used || Date.now() > record.expiresAt) {
+        return res.status(400).json({
+          success: false,
+          error: "Invalid or expired verification code.",
+        });
+      }
+      if (record.attempts >= 3) {
         record.used = true;
+        return res.status(429).json({
+          success: false,
+          error: "Too many incorrect attempts. This recovery code has been invalidated.",
+        });
+      }
+      if (!verifyHashedCode(record.email, cleanCode, record.codeHash)) {
+        record.attempts += 1;
+        if (record.attempts >= 3) {
+          record.used = true;
+        }
+        return res.status(400).json({
+          success: false,
+          error: "Invalid or expired verification code.",
+        });
       }
 
-      const matchedUser = await findUserByIdentifier(key);
-      const targetUserId = record?.userId || matchedUser?.id || userId;
+      record.used = true;
+      const targetUserId = record.userId;
       if (!targetUserId) {
         return res.status(404).json({ success: false, error: "User record not found." });
       }
 
-      // Always update local store
+      const finalHash =
+        cleanPass.length >= 6 ? hashPasswordPbkdf2(cleanPass) : String(passwordHash);
+
       const store = getLocalStore();
       const localUser = store.users.find((u) => u.id === targetUserId);
       if (localUser) {
-        localUser.passwordHash = passwordHash;
+        localUser.passwordHash = finalHash;
         saveLocalStore();
       }
 
-      // Also update MySQL if available
       if (await isMysqlAvailable()) {
         try {
           const db = getDbPool();
           await db.query("UPDATE users SET password_hash = ? WHERE id = ?", [
-            passwordHash,
+            finalHash,
             targetUserId,
           ]);
         } catch {
@@ -3396,7 +4057,7 @@ export function createDbRouter(): express.Router {
     }
   });
 
-  router.post("/auth/account-created-email", async (req, res) => {
+  router.post("/auth/account-created-email", requireAuth, async (req, res) => {
     try {
       const { email, name, role, identifier, departmentName, timezone } = req.body || {};
       if (!email) {
@@ -3432,7 +4093,7 @@ export function createDbRouter(): express.Router {
     }
   });
 
-  router.post("/auth/account-deleted-email", async (req, res) => {
+  router.post("/auth/account-deleted-email", requireAuth, async (req, res) => {
     try {
       const { email, name, role, deletedBy, timezone } = req.body || {};
       if (!email) {
@@ -3529,9 +4190,19 @@ export function createDbRouter(): express.Router {
     `);
   }
 
-  router.get("/account-deletion-requests", async (req, res) => {
-    const userId = req.query.userId ? String(req.query.userId) : null;
-    const userEmail = req.query.userEmail ? String(req.query.userEmail) : null;
+  router.get("/account-deletion-requests", requireAuth, async (req, res) => {
+    const authUser = req.authUser!;
+    const isSessionAdmin = authUser.role === "admin";
+    const userId = isSessionAdmin
+      ? req.query.userId
+        ? String(req.query.userId)
+        : null
+      : authUser.id;
+    const userEmail = isSessionAdmin
+      ? req.query.userEmail
+        ? String(req.query.userEmail)
+        : null
+      : authUser.email;
 
     const readFromLocal = () => {
       const store = getLocalStore();
@@ -3592,17 +4263,21 @@ export function createDbRouter(): express.Router {
     }
   });
 
-  router.post("/account-deletion-requests", async (req, res) => {
+  router.post("/account-deletion-requests", requireAuth, async (req, res) => {
     try {
+      const authUser = req.authUser!;
       const { userId, userName, userEmail, userRole, studentIdNumber, reason } = req.body || {};
+      if (authUser.role !== "admin" && userId && userId !== authUser.id) {
+        return res.status(403).json({ success: false, error: "Forbidden." });
+      }
       if (!userEmail || !userName) {
         return res.status(400).json({ success: false, error: "userName and userEmail are required." });
       }
-      if (userRole === "admin") {
+      if (userRole === "admin" || authUser.role === "admin") {
         return res.status(403).json({ success: false, error: "Administrator accounts cannot be deleted." });
       }
 
-      const id = `delreq-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+      const id = `delreq-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`;
       const nowIso = new Date().toISOString();
       const roleText = userRole === "faculty" ? "Faculty Member" : "Student";
 
@@ -3642,7 +4317,7 @@ export function createDbRouter(): express.Router {
         const admins = store.users.filter((u) => u.role === "admin" && u.status === "active");
         for (const admin of admins) {
           store.notifications.unshift({
-            id: `notif-delreq-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+            id: `notif-delreq-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`,
             userId: admin.id,
             roleScope: "admin",
             title: `Account Deletion Request (${roleText}): ${userName}`,
@@ -3718,7 +4393,7 @@ export function createDbRouter(): express.Router {
           adminsToEmail = admins;
 
           for (const admin of admins) {
-            const notifId = `notif-delreq-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+            const notifId = `notif-delreq-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
             await db.query(
               `INSERT INTO notifications (id, user_id, role_scope, title, message, type, is_read, action_tab, created_at)
                VALUES (?, ?, 'admin', ?, ?, 'system', 0, 'users', ?)`,
@@ -3782,9 +4457,12 @@ export function createDbRouter(): express.Router {
     }
   });
 
-  router.patch("/account-deletion-requests/:id/review", async (req, res) => {
+  router.patch("/account-deletion-requests/:id/review", requireRole("admin"), async (req, res) => {
     try {
-      const { decision, reviewedBy, reviewedByName } = req.body || {};
+      const authUser = req.authUser!;
+      const { decision } = req.body || {};
+      const reviewedBy = authUser.id;
+      const reviewedByName = authUser.name || "Administrator";
       if (decision !== "approved" && decision !== "rejected") {
         return res.status(400).json({ success: false, error: "decision must be 'approved' or 'rejected'." });
       }
@@ -3809,7 +4487,7 @@ export function createDbRouter(): express.Router {
 
         if (reqItem.userId) {
           store.notifications.unshift({
-            id: `notif-deldec-${Date.now()}-${Math.floor(Math.random() * 10000)}`,
+            id: `notif-deldec-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`,
             userId: reqItem.userId,
             roleScope: targetUserRole === "faculty" ? "faculty" : "student",
             title: decision === "approved" ? "Account Deletion Approved" : "Account Deletion Declined",
@@ -3857,7 +4535,7 @@ export function createDbRouter(): express.Router {
           );
 
           if (reqRow.user_id) {
-            const notifId = `notif-deldec-${Date.now()}-${Math.floor(Math.random() * 10000)}`;
+            const notifId = `notif-deldec-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
             await db.query(
               `INSERT INTO notifications (id, user_id, role_scope, title, message, type, is_read, action_tab, created_at)
                VALUES (?, ?, ?, ?, ?, 'system', 0, 'settings', ?)`,
@@ -3924,7 +4602,7 @@ export function createDbRouter(): express.Router {
     }
   });
 
-  router.get("/deleted-accounts", async (_req, res) => {
+  router.get("/deleted-accounts", requireRole("admin"), async (_req, res) => {
     if (!(await isMysqlAvailable())) {
       const store = getLocalStore();
       return res.json({
@@ -3964,37 +4642,44 @@ export function createDbRouter(): express.Router {
     }
   });
 
-  router.post("/users/:id/complete-deletion", async (req, res) => {
+  router.post("/users/:id/complete-deletion", requireAuth, async (req, res) => {
     try {
+      const authUser = req.authUser!;
       const userId = req.params.id;
-      const { userName, userEmail, userRole, studentIdNumber, departmentName, deletedBy, timezone } =
-        req.body || {};
+      const isSessionAdmin = authUser.role === "admin";
+      if (!isSessionAdmin && authUser.id !== userId) {
+        return res.status(403).json({
+          success: false,
+          error: "Forbidden: You can only complete deletion for your own account.",
+        });
+      }
+      const { timezone } = req.body || {};
 
-      let effectiveRole = userRole || "student";
-      let effectiveEmail = userEmail || "";
-      let effectiveName = userName || "User";
-      let effectiveStudentId = studentIdNumber || null;
-      let effectiveDept = departmentName || null;
-      let approvedByName = deletedBy || "Administrator";
+      let effectiveRole = "student";
+      let effectiveEmail = "";
+      let effectiveName = "User";
+      let effectiveStudentId: string | null = null;
+      let effectiveDept: string | null = null;
+      let approvedByName = isSessionAdmin ? authUser.name || "Administrator" : "Administrator";
 
       const deleteInLocal = (): { ok: boolean; status?: number; error?: string } => {
         const store = getLocalStore();
         const dbUser = store.users.find((u) => u.id === userId);
-        effectiveRole = dbUser?.role || effectiveRole;
-        effectiveEmail = dbUser?.email || effectiveEmail;
-        effectiveName = dbUser?.name || effectiveName;
-        effectiveStudentId = dbUser?.studentIdNumber || dbUser?.employeeIdNumber || effectiveStudentId;
-        const dept = store.departments.find((d) => d.id === dbUser?.departmentId);
-        effectiveDept = dbUser?.departmentName || dept?.name || effectiveDept;
+        if (!dbUser) {
+          return { ok: false, status: 404, error: "User record not found." };
+        }
+        effectiveRole = dbUser.role;
+        effectiveEmail = dbUser.email;
+        effectiveName = dbUser.name;
+        effectiveStudentId = dbUser.studentIdNumber || dbUser.employeeIdNumber || null;
+        const dept = store.departments.find((d) => d.id === dbUser.departmentId);
+        effectiveDept = dbUser.departmentName || dept?.name || null;
 
         if (effectiveRole === "admin") {
           return { ok: false, status: 403, error: "Administrator accounts cannot be deleted." };
         }
 
-        if (
-          (effectiveRole === "student" || effectiveRole === "faculty") &&
-          (!deletedBy || deletedBy === effectiveName)
-        ) {
+        if (!isSessionAdmin) {
           const approvedReq = store.accountDeletionRequests.find(
             (r) =>
               (r.userId === userId ||
@@ -4024,7 +4709,7 @@ export function createDbRouter(): express.Router {
         });
 
         store.deletedAccounts.unshift({
-          id: `del-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+          id: `del-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
           originalUserId: userId,
           userName: effectiveName,
           userEmail: effectiveEmail,
@@ -4070,11 +4755,14 @@ export function createDbRouter(): express.Router {
             [userId]
           );
           const dbUser = uRows[0];
-          effectiveRole = dbUser?.role || userRole || "student";
-          effectiveEmail = dbUser?.email || userEmail || "";
-          effectiveName = dbUser?.name || userName || "User";
-          effectiveStudentId = dbUser?.student_id_number || studentIdNumber || null;
-          effectiveDept = dbUser?.dept_name || departmentName || null;
+          if (!dbUser) {
+            return res.status(404).json({ success: false, error: "User record not found." });
+          }
+          effectiveRole = dbUser.role;
+          effectiveEmail = dbUser.email;
+          effectiveName = dbUser.name;
+          effectiveStudentId = dbUser.student_id_number || null;
+          effectiveDept = dbUser.dept_name || null;
 
           if (effectiveRole === "admin") {
             return res.status(403).json({
@@ -4083,10 +4771,7 @@ export function createDbRouter(): express.Router {
             });
           }
 
-          if (
-            (effectiveRole === "student" || effectiveRole === "faculty") &&
-            (!deletedBy || deletedBy === effectiveName)
-          ) {
+          if (!isSessionAdmin) {
             const [reqRows]: any = await db.query(
               `SELECT * FROM account_deletion_requests
                WHERE (user_id = ? OR LOWER(user_email) = LOWER(?)) AND status = 'approved'
@@ -4117,7 +4802,7 @@ export function createDbRouter(): express.Router {
               student_id_number, department_name, deletion_status, approved_by, deleted_at
             ) VALUES (?, ?, ?, ?, ?, ?, ?, 'deleted', ?, ?)`,
             [
-              `del-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+              `del-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
               userId,
               effectiveName,
               effectiveEmail,
@@ -4449,9 +5134,12 @@ export function createDbRouter(): express.Router {
     };
   }
 
-  router.post("/users/:id/telegram/connect-start", async (req, res) => {
+  router.post("/users/:id/telegram/connect-start", requireAuth, async (req, res) => {
     try {
       const userId = req.params.id;
+      if (req.authUser!.role !== "admin" && req.authUser!.id !== userId) {
+        return res.status(403).json({ success: false, error: "Forbidden." });
+      }
       if (!isTelegramConfigured()) {
         return res.json({
           success: false,
@@ -4499,9 +5187,12 @@ export function createDbRouter(): express.Router {
     }
   });
 
-  router.post("/users/:id/telegram/connect-verify", async (req, res) => {
+  router.post("/users/:id/telegram/connect-verify", requireAuth, async (req, res) => {
     try {
       const userId = req.params.id;
+      if (req.authUser!.role !== "admin" && req.authUser!.id !== userId) {
+        return res.status(403).json({ success: false, connected: false, error: "Forbidden." });
+      }
       const requestedCode = String(req.body?.code || "").trim();
 
       const getExistingLinkedState = async () => {
@@ -4614,9 +5305,12 @@ export function createDbRouter(): express.Router {
     }
   });
 
-  router.post("/users/:id/telegram/disconnect", async (req, res) => {
+  router.post("/users/:id/telegram/disconnect", requireAuth, async (req, res) => {
     try {
       const userId = req.params.id;
+      if (req.authUser!.role !== "admin" && req.authUser!.id !== userId) {
+        return res.status(403).json({ success: false, error: "Forbidden." });
+      }
       await saveUserTelegramConnection(userId, null, null);
 
       const store = getLocalStore();
@@ -4707,9 +5401,12 @@ export function createDbRouter(): express.Router {
     }
   });
 
-  router.patch("/users/:id/two-factor", async (req, res) => {
+  router.patch("/users/:id/two-factor", requireAuth, async (req, res) => {
     try {
       const userId = req.params.id;
+      if (req.authUser!.role !== "admin" && req.authUser!.id !== userId) {
+        return res.status(403).json({ success: false, error: "Forbidden." });
+      }
       const { twoFactorEnabled, twoFactorMethod, phone } = req.body || {};
       const enabled = Boolean(twoFactorEnabled);
       const method = normalizeTwoFactorMethodString(twoFactorMethod);
@@ -4832,26 +5529,27 @@ export function createDbRouter(): express.Router {
         }
         if (!u) return { notFound: true, valid: false, user: null };
 
-        const storedHash = String(u.passwordHash || u.password_hash || "");
+        const storedHash = String(u.passwordHash || u.password_hash || "").trim();
         if (!storedHash) {
-          u.passwordHash = crypto.createHash("sha256").update(String(password).trim()).digest("hex");
-          saveLocalStore();
-          return { notFound: false, valid: true, user: u };
+          return { notFound: false, valid: false, user: u };
         }
 
         const valid = verifyPasswordHash(String(password), storedHash);
-        return { notFound: false, valid, user: u };
+        return { notFound: false, valid, user: u, storedHash };
       };
 
       let matchUser: any = null;
       let isValid = false;
       let isNotFound = false;
+      let matchedStoredHash = "";
+      let verifiedFromMysql = false;
 
       if (!(await isMysqlAvailable())) {
         const resLocal = verifyAgainstLocalStore();
         isNotFound = resLocal.notFound;
         isValid = resLocal.valid;
         matchUser = resLocal.user;
+        matchedStoredHash = resLocal.storedHash || "";
       } else {
         try {
           await ensureTwoFactorColumns();
@@ -4918,7 +5616,9 @@ export function createDbRouter(): express.Router {
               telegramChatId: u.telegram_chat_id || undefined,
               telegramUsername: u.telegram_username || undefined,
             };
-            isValid = verifyPasswordHash(String(password), String(u.password_hash || ""));
+            matchedStoredHash = String(u.password_hash || "").trim();
+            isValid = verifyPasswordHash(String(password), matchedStoredHash);
+            verifiedFromMysql = true;
           }
         } catch {
           markMysqlUnavailable();
@@ -4926,6 +5626,7 @@ export function createDbRouter(): express.Router {
           isNotFound = resLocal.notFound;
           isValid = resLocal.valid;
           matchUser = resLocal.user;
+          matchedStoredHash = resLocal.storedHash || "";
         }
       }
 
@@ -4965,7 +5666,23 @@ export function createDbRouter(): express.Router {
       safeUser.twoFactorEnabled = twoFactorEnabled;
       safeUser.twoFactorMethod = twoFactorMethod;
 
-      const verifiedHash = String(passwordHash || password_hash || "").trim();
+      // Safe gradual migration: upgrade verified legacy unsalted SHA-256 hashes to PBKDF2-SHA256
+      let verifiedHash = String(matchedStoredHash || passwordHash || password_hash || "").trim();
+      if (verifiedHash && /^[a-f0-9]{64}$/i.test(verifiedHash)) {
+        const upgradedHash = hashPasswordPbkdf2(String(password).trim());
+        verifiedHash = upgradedHash;
+        const store = getLocalStore();
+        const localEntry = store.users.find((u) => u.id === safeUser.id);
+        if (localEntry) {
+          localEntry.passwordHash = upgradedHash;
+          saveLocalStore();
+        }
+        if (verifiedFromMysql && (await isMysqlAvailable())) {
+          void getDbPool()
+            .query("UPDATE users SET password_hash = ? WHERE id = ?", [upgradedHash, safeUser.id])
+            .catch(() => {});
+        }
+      }
       if (verifiedHash) {
         void recordPasswordHashEntry({
           userId: safeUser.id,
@@ -4979,10 +5696,17 @@ export function createDbRouter(): express.Router {
       void syncTwoFactorStatusRow(safeUser.id);
 
       if (!twoFactorEnabled) {
+        const sessionToken = issueSessionToken({
+          id: safeUser.id,
+          role: safeUser.role,
+          email: safeUser.email,
+          name: safeUser.name,
+        });
         return res.json({
           valid: true,
           requiresTwoFactor: false,
           user: safeUser,
+          sessionToken,
         });
       }
 
@@ -5102,7 +5826,7 @@ export function createDbRouter(): express.Router {
       });
     }
 
-    if (record.codeHash !== hashResetCode(id, cleanCode)) {
+    if (!verifyHashedCode(id, cleanCode, record.codeHash)) {
       record.attempts += 1;
       const exhausted = record.attempts >= 3;
       if (exhausted) {
@@ -5153,9 +5877,16 @@ export function createDbRouter(): express.Router {
       status: "verified",
     });
 
+    const sessionToken = issueSessionToken({
+      id: record.userSnapshot.id,
+      role: record.userSnapshot.role,
+      email: record.userSnapshot.email,
+      name: record.userSnapshot.name,
+    });
     return res.json({
       valid: true,
       user: record.userSnapshot,
+      sessionToken,
     });
   });
 
@@ -5337,10 +6068,11 @@ export function createDbRouter(): express.Router {
 
       const now = new Date();
       const nowIst = formatIstFull(now);
-      const cleanUserId = userId && userId !== "system" ? String(userId).slice(0, 64) : null;
-      const cleanUserName = userName ? String(userName).slice(0, 150) : null;
-      const cleanUserEmail = userEmail ? String(userEmail).slice(0, 180) : null;
-      const cleanUserRole = userRole ? String(userRole).slice(0, 32) : "visitor";
+      const authUser = req.authUser;
+      const cleanUserId = authUser ? authUser.id.slice(0, 64) : null;
+      const cleanUserName = authUser ? authUser.name.slice(0, 150) : null;
+      const cleanUserEmail = authUser ? authUser.email.slice(0, 180) : null;
+      const cleanUserRole = authUser ? authUser.role.slice(0, 32) : "visitor";
       const cleanPageUrl = pageUrl ? String(pageUrl).slice(0, 255) : null;
 
       let savedToDb = false;
@@ -5460,7 +6192,7 @@ export function createDbRouter(): express.Router {
     }
   });
 
-  router.get("/visitor-logs", async (_req, res) => {
+  router.get("/visitor-logs", requireRole("admin"), async (_req, res) => {
     let mysqlReady = await isMysqlAvailable();
     if (!mysqlReady) {
       const probe = await testDbConnection();

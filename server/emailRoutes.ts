@@ -1,4 +1,5 @@
 import express from "express";
+import { requireAuth, requireRole } from "./authSession";
 import { getDbPool, isMysqlAvailable, markMysqlUnavailable } from "./db";
 import { getLocalStore } from "./localStore";
 import {
@@ -18,7 +19,7 @@ export function createEmailRouter(): express.Router {
   const router = express.Router();
 
   // 1. Password Changed Confirmation (Student / Faculty / Admin)
-  router.post("/password-changed", async (req, res) => {
+  router.post("/password-changed", requireAuth, async (req, res) => {
     try {
       const { userEmail, userName, userRole, timezone } = req.body || {};
       if (!userEmail) return res.status(400).json({ success: false, error: "userEmail required" });
@@ -39,7 +40,7 @@ export function createEmailRouter(): express.Router {
   });
 
   // 2. Mobile Number Changed Confirmation (Faculty / Student)
-  router.post("/mobile-changed", async (req, res) => {
+  router.post("/mobile-changed", requireAuth, async (req, res) => {
     try {
       const { userEmail, userName, userRole, previousMobile, newMobile, timezone } = req.body || {};
       if (!userEmail || !newMobile) {
@@ -64,7 +65,7 @@ export function createEmailRouter(): express.Router {
   });
 
   // 3. Critical Security Alert (Student / Faculty / Admin)
-  router.post("/security-alert", async (req, res) => {
+  router.post("/security-alert", requireAuth, async (req, res) => {
     try {
       const { userEmail, userName, userRole, alertTitle, alertDescription, severity, timezone } =
         req.body || {};
@@ -91,7 +92,7 @@ export function createEmailRouter(): express.Router {
   });
 
   // 4. Student Assignment Submitted Receipt
-  router.post("/assignment-submitted", async (req, res) => {
+  router.post("/assignment-submitted", requireAuth, async (req, res) => {
     try {
       const {
         studentEmail,
@@ -131,7 +132,7 @@ export function createEmailRouter(): express.Router {
   });
 
   // 5. Approved Marks Published (Notifies Student + optional confirmation to Faculty)
-  router.post("/marks-published", async (req, res) => {
+  router.post("/marks-published", requireRole("admin", "faculty"), async (req, res) => {
     try {
       const {
         studentId,
@@ -226,7 +227,7 @@ export function createEmailRouter(): express.Router {
   });
 
   // 6. New Course Assigned to Teacher / Faculty
-  router.post("/course-assigned", async (req, res) => {
+  router.post("/course-assigned", requireRole("admin", "faculty"), async (req, res) => {
     try {
       const {
         facultyId,
@@ -291,7 +292,7 @@ export function createEmailRouter(): express.Router {
   });
 
   // 7. Broadcast New Course or New Assignment Announcement -> To Course Faculty & Students
-  router.post("/announce", async (req, res) => {
+  router.post("/announce", requireRole("admin", "faculty"), async (req, res) => {
     try {
       const {
         announcementType,
@@ -481,7 +482,7 @@ export function createEmailRouter(): express.Router {
   });
 
   // 8. Faculty Permission Update (Approved / Revoked / Updated)
-  router.post("/faculty-permission", async (req, res) => {
+  router.post("/faculty-permission", requireRole("admin"), async (req, res) => {
     try {
       const { facultyEmail, facultyName, permissionName, decision, details, reviewedByName, timezone } =
         req.body || {};

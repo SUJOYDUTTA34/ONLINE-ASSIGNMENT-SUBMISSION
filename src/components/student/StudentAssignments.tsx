@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { storage } from '../../services/storage';
+import { getAuthenticatedFileUrl } from '../../services/dbSync';
 import { Assignment, Submission } from '../../types';
 import {
   Search,
@@ -386,7 +387,9 @@ export const StudentAssignments: React.FC<StudentAssignmentsProps> = ({
                         {((submission as any).fileKey || (submission as any).fileData) && (
                           <button
                             onClick={() => {
-                              const previewUrl = (submission as any).fileKey ? `/api/files/preview/${(submission as any).fileKey}` : (submission as any).fileData;
+                              const previewUrl = (submission as any).fileKey
+                                ? getAuthenticatedFileUrl('preview', (submission as any).fileKey)
+                                : (submission as any).fileData;
                               if (previewUrl) window.open(previewUrl, '_blank');
                             }}
                             className="p-1.5 rounded-xl text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/50 transition-colors cursor-pointer"

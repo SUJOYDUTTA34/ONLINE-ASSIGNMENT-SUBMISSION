@@ -3,8 +3,9 @@ import { Assignment, Submission } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
-import { getApiUrl, sendAssignmentSubmittedEmail } from '../../services/dbSync';
+import { getApiUrl, getAuthHeaders, sendAssignmentSubmittedEmail } from '../../services/dbSync';
 import { playAudioEffect } from '../../lib/audio';
+import { validateUploadedFile } from '../../lib/security';
 import confetti from 'canvas-confetti';
 import { ProgressBar } from '@/components/ui/progress-bar';
 
@@ -142,10 +143,11 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
       setError('File is empty or corrupted. Please select a valid document.');
       return false;
     }
-    const maxMb = 100;
-    const maxBytes = maxMb * 1024 * 1024;
-    if (selectedFile.size > maxBytes) {
-      setError(`File size exceeds the ${maxMb} MB limit. Please select a smaller file.`);
+    const maxMb = assignment?.maxFileSizeMb || 100;
+    const allowedTypes = assignment?.allowedFileTypes || [];
+    const validation = validateUploadedFile(selectedFile, allowedTypes, maxMb);
+    if (!validation.valid) {
+      setError(validation.error || 'Selected file failed security validation.');
       return false;
     }
     return true;
@@ -310,8 +312,8 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
       formData.append('courseId', assignment.courseId);
       formData.append('courseCode', assignment.courseCode);
       formData.append('courseName', assignment.courseName);
-      formData.append('maxFileSizeMb', '100');
-      formData.append('allowedTypes', JSON.stringify([]));
+      formData.append('maxFileSizeMb', String(assignment.maxFileSizeMb || 100));
+      formData.append('allowedTypes', JSON.stringify(assignment.allowedFileTypes || []));
 
       setUploadProgress(65);
       setStatusText('Streaming file payload to secure vault storage...');
@@ -319,11 +321,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
       try {
         const response = await fetch(getApiUrl(`/api/assignments/${assignment.id}/submit`), {
           method: 'POST',
-          headers: {
-            'x-user-id': user.id,
-            'x-user-role': user.role,
-            'x-user-email': user.email,
-          },
+          headers: getAuthHeaders(),
           body: formData,
         });
 

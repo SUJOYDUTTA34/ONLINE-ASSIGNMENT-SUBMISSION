@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { storage } from '../../services/storage';
+import { getApiUrl, getAuthHeaders } from '../../services/dbSync';
 import { Course, User } from '../../types';
 import { UploadDocumentModal } from '../common/UploadDocumentModal';
 import { AddCourseModal } from '../common/AddCourseModal';
@@ -68,7 +69,10 @@ export const FacultyCourses: React.FC = () => {
     if (window.confirm(`Are you sure you want to delete "${doc.name}"? This action is irreversible.`)) {
       if (doc.fileKey) {
         try {
-          await fetch(`/api/files/${encodeURIComponent(doc.fileKey)}`, { method: 'DELETE' });
+          await fetch(getApiUrl(`/api/files/${encodeURIComponent(doc.fileKey)}`), {
+            method: 'DELETE',
+            headers: getAuthHeaders(),
+          });
         } catch (e) {
           console.warn('Backend file deletion sync error:', e);
         }

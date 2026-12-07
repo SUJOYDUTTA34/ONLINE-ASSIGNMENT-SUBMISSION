@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
-import { sendMarksPublishedEmail } from '../../services/dbSync';
+import { getAuthenticatedFileUrl, sendMarksPublishedEmail } from '../../services/dbSync';
 import { Submission, Assignment } from '../../types';
 import {
   X,
@@ -76,10 +76,7 @@ export const GradingDrawer: React.FC<GradingDrawerProps> = ({
   const handleDownloadStudentFile = () => {
     const fileKey = submission.fileKey || submission.storedFileName;
     if (fileKey && user) {
-      const url = `/api/files/download/${encodeURIComponent(fileKey)}?userId=${encodeURIComponent(
-        user.id
-      )}&userRole=${encodeURIComponent(user.role)}&userEmail=${encodeURIComponent(user.email)}`;
-      window.location.href = url;
+      window.location.href = getAuthenticatedFileUrl('download', fileKey);
       return;
     }
     const blob = new Blob(
@@ -214,7 +211,7 @@ export const GradingDrawer: React.FC<GradingDrawerProps> = ({
               <div className="flex items-center gap-1.5">
                 {(submission.fileKey || submission.storedFileName) && (
                   <a
-                    href={`/api/files/preview/${encodeURIComponent(submission.fileKey || submission.storedFileName || '')}?userId=${encodeURIComponent(user?.id || '')}&userRole=${encodeURIComponent(user?.role || '')}&userEmail=${encodeURIComponent(user?.email || '')}`}
+                    href={getAuthenticatedFileUrl('preview', submission.fileKey || submission.storedFileName || '')}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="p-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300"

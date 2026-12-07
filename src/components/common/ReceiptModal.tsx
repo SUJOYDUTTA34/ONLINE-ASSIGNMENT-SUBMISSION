@@ -1,5 +1,6 @@
 import React from 'react';
 import { Submission, Assignment } from '../../types';
+import { secureRandomHex } from '../../lib/security';
 import { X, CheckCircle2, Printer, Download, ShieldCheck, Clock } from 'lucide-react';
 
 interface ReceiptModalProps {
@@ -37,7 +38,7 @@ Status:             ${submission.isLate ? `LATE (${submission.lateDays} days, ${
 File Uploaded:      ${submission.fileName} (${submission.fileSize})
 Version:            v${submission.version}
 =====================================================
-VERIFICATION CHECKSUM: SHA256:${Math.random().toString(36).substring(2)}${Date.now().toString(36)}
+VERIFICATION CHECKSUM: SHA256:${secureRandomHex(8)}${Date.now().toString(36)}
 This document confirms that your coursework was securely received by the institutional gateway.
 =====================================================`;
 

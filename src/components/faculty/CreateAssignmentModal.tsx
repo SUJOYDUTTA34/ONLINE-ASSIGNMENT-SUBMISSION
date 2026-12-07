@@ -4,6 +4,13 @@ import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
 import { sendCourseOrAssignmentAnnouncementEmail } from '../../services/dbSync';
 import { Assignment } from '../../types';
+import { validateUploadedFile } from '../../lib/security';
+
+const FACULTY_ATTACHMENT_TYPES = [
+  'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx',
+  'zip', 'txt', 'csv', 'py', 'java', 'cpp', 'c',
+  'png', 'jpg', 'jpeg', 'webp',
+];
 import {
   X,
   PlusCircle,
@@ -162,7 +169,13 @@ export const CreateAssignmentModal: React.FC<CreateAssignmentModalProps> = ({
 
       let updatedResources = [...resources];
       if (attachedFile) {
-        fileName = attachedFile.name;
+        const attachmentValidation = validateUploadedFile(attachedFile, FACULTY_ATTACHMENT_TYPES, 50);
+        if (!attachmentValidation.valid) {
+          setError(attachmentValidation.error || 'Invalid attachment file.');
+          setIsSubmitting(false);
+          return;
+        }
+        fileName = attachmentValidation.sanitizedName || attachedFile.name;
         const reader = new FileReader();
         const dataUrl = await new Promise<string>((resolve) => {
           reader.onload = () => resolve(reader.result as string);
@@ -536,9 +549,19 @@ export const CreateAssignmentModal: React.FC<CreateAssignmentModalProps> = ({
             </p>
             <input
               type="file"
+              accept={FACULTY_ATTACHMENT_TYPES.map((ext) => `.${ext}`).join(',')}
               onChange={(e) => {
                 if (e.target.files && e.target.files[0]) {
-                  setAttachedFile(e.target.files[0]);
+                  const candidate = e.target.files[0];
+                  const validation = validateUploadedFile(candidate, FACULTY_ATTACHMENT_TYPES, 50);
+                  if (!validation.valid) {
+                    setError(validation.error || 'Unsupported or unsafe attachment file.');
+                    setAttachedFile(null);
+                    e.target.value = '';
+                    return;
+                  }
+                  setError(null);
+                  setAttachedFile(candidate);
                 }
               }}
               className="block w-full text-xs text-slate-500 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer"

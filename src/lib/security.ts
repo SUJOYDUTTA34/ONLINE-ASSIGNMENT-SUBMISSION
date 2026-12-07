@@ -124,16 +124,32 @@ function base64UrlDecode(str: string): string {
   return atob(base64);
 }
 
-// Internal persistent HMAC secret for session verification
+// Ephemeral per-tab HMAC secret for session verification (never persisted in localStorage)
 const SESSION_SECRET_KEY = 'oass_crypto_session_master_key_v1';
+let ephemeralSessionMasterKey: string | null = null;
 function getSessionMasterKey(): string {
-  let key = localStorage.getItem(SESSION_SECRET_KEY);
-  if (!key) {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(SESSION_SECRET_KEY);
+    }
+  } catch {}
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      let key = sessionStorage.getItem(SESSION_SECRET_KEY);
+      if (!key) {
+        const rand = crypto.getRandomValues(new Uint8Array(32));
+        key = bufferToHex(rand.buffer);
+        sessionStorage.setItem(SESSION_SECRET_KEY, key);
+      }
+      ephemeralSessionMasterKey = key;
+      return key;
+    }
+  } catch {}
+  if (!ephemeralSessionMasterKey) {
     const rand = crypto.getRandomValues(new Uint8Array(32));
-    key = bufferToHex(rand.buffer);
-    localStorage.setItem(SESSION_SECRET_KEY, key);
+    ephemeralSessionMasterKey = bufferToHex(rand.buffer);
   }
-  return key;
+  return ephemeralSessionMasterKey;
 }
 
 /**
@@ -203,11 +219,28 @@ export async function verifyPassword(password: string, storedHash: string): Prom
     );
 
     const calculatedHashHex = bufferToHex(derivedBits);
-    return calculatedHashHex === expectedHashHex;
+    if (calculatedHashHex.length !== expectedHashHex.length) return false;
+    let diff = 0;
+    for (let i = 0; i < calculatedHashHex.length; i++) {
+      diff |= calculatedHashHex.charCodeAt(i) ^ expectedHashHex.charCodeAt(i);
+    }
+    return diff === 0;
   }
 
-  // Fallback for legacy demo/unmigrated passwords
-  return password === storedHash;
+  // Legacy SHA-256 verification (never plaintext)
+  if (/^[a-f0-9]{64}$/i.test(storedHash)) {
+    const enc = new TextEncoder();
+    const digest = await crypto.subtle.digest('SHA-256', enc.encode(password.trim()));
+    const hex = bufferToHex(digest).toLowerCase();
+    const expected = storedHash.toLowerCase();
+    let diff = 0;
+    for (let i = 0; i < hex.length; i++) {
+      diff |= hex.charCodeAt(i) ^ expected.charCodeAt(i);
+    }
+    return diff === 0;
+  }
+
+  return false;
 }
 
 /**
@@ -228,7 +261,10 @@ const REVOKED_TOKENS_KEY = 'oass_revoked_session_tokens_v1';
 
 export function getRevokedTokens(): string[] {
   try {
-    const val = localStorage.getItem(REVOKED_TOKENS_KEY);
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.removeItem(REVOKED_TOKENS_KEY);
+    } catch {}
+    const val = sessionStorage.getItem(REVOKED_TOKENS_KEY);
     return val ? JSON.parse(val) : [];
   } catch {
     return [];
@@ -243,7 +279,7 @@ export function revokeSessionToken(token: string): void {
       const revoked = getRevokedTokens();
       if (!revoked.includes(payload.jti)) {
         revoked.push(payload.jti);
-        localStorage.setItem(REVOKED_TOKENS_KEY, JSON.stringify(revoked.slice(-100))); // Keep last 100
+        sessionStorage.setItem(REVOKED_TOKENS_KEY, JSON.stringify(revoked.slice(-100))); // Keep last 100
       }
     }
   } catch (err) {
@@ -342,7 +378,10 @@ const RESET_TOKENS_KEY = 'oass_password_reset_tokens_v1';
 
 function getResetTokens(): PasswordResetTokenRecord[] {
   try {
-    const val = localStorage.getItem(RESET_TOKENS_KEY);
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.removeItem(RESET_TOKENS_KEY);
+    } catch {}
+    const val = sessionStorage.getItem(RESET_TOKENS_KEY);
     return val ? JSON.parse(val) : [];
   } catch {
     return [];
@@ -350,7 +389,9 @@ function getResetTokens(): PasswordResetTokenRecord[] {
 }
 
 function saveResetTokens(records: PasswordResetTokenRecord[]): void {
-  localStorage.setItem(RESET_TOKENS_KEY, JSON.stringify(records));
+  try {
+    sessionStorage.setItem(RESET_TOKENS_KEY, JSON.stringify(records));
+  } catch {}
 }
 
 /**
@@ -626,34 +667,35 @@ export function clearCookie(name: string): void {
 
 /**
  * Session storage isolation:
- * Prefers sessionStorage (ephemeral to the tab, cleared on close, resistant to cross-tab XSS persistence)
- * with graceful fallback to localStorage and SameSite=Strict cookies.
+ * Strictly ephemeral (sessionStorage + in-memory fallback); never stored in persistent localStorage.
  */
+let ephemeralClientSessionToken: string | null = null;
+
 export function storeSessionToken(token: string): void {
+  ephemeralClientSessionToken = token;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(SESSION_TOKEN_STORAGE_KEY);
+    }
+  } catch {}
   try {
     sessionStorage.setItem(SESSION_TOKEN_STORAGE_KEY, token);
-    setSecureCookie(SESSION_TOKEN_STORAGE_KEY, token, 7200);
   } catch {
-    // Fallback if sessionStorage is disabled/restricted
-    localStorage.setItem(SESSION_TOKEN_STORAGE_KEY, token);
+    // In-memory fallback already set
   }
+  clearCookie(SESSION_TOKEN_STORAGE_KEY);
 }
 
 export function retrieveSessionToken(): string | null {
   try {
     const fromSession = sessionStorage.getItem(SESSION_TOKEN_STORAGE_KEY);
     if (fromSession) return fromSession;
-
-    const fromCookie = getCookie(SESSION_TOKEN_STORAGE_KEY);
-    if (fromCookie) return fromCookie;
-
-    return localStorage.getItem(SESSION_TOKEN_STORAGE_KEY);
-  } catch {
-    return null;
-  }
+  } catch {}
+  return ephemeralClientSessionToken;
 }
 
 export function removeSessionToken(): void {
+  ephemeralClientSessionToken = null;
   try {
     sessionStorage.removeItem(SESSION_TOKEN_STORAGE_KEY);
   } catch {}
@@ -665,7 +707,7 @@ export function removeSessionToken(): void {
 
 /**
  * ============================================================================
- * 6. ISOLATED CREDENTIALS STORE (Zero Passwords in User Directory)
+ * 6. ISOLATED CREDENTIALS STORE (Ephemeral Session Vault - Never in User Directory)
  * ============================================================================
  */
 interface CredentialRecord {
@@ -675,7 +717,12 @@ interface CredentialRecord {
 
 function getCredentialsMap(): Record<string, CredentialRecord> {
   try {
-    const raw = localStorage.getItem(CREDENTIALS_STORAGE_KEY);
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(CREDENTIALS_STORAGE_KEY);
+      }
+    } catch {}
+    const raw = sessionStorage.getItem(CREDENTIALS_STORAGE_KEY);
     return raw ? JSON.parse(raw) : {};
   } catch {
     return {};
@@ -684,7 +731,7 @@ function getCredentialsMap(): Record<string, CredentialRecord> {
 
 function saveCredentialsMap(map: Record<string, CredentialRecord>): void {
   try {
-    localStorage.setItem(CREDENTIALS_STORAGE_KEY, JSON.stringify(map));
+    sessionStorage.setItem(CREDENTIALS_STORAGE_KEY, JSON.stringify(map));
   } catch {}
 }
 
@@ -764,6 +811,38 @@ export function filterUserDataForClient<T extends Record<string, any>>(
 }
 
 /**
+ * Generates a cryptographically secure random integer in [min, maxExclusive) using rejection sampling.
+ */
+export function secureRandomInt(min: number, maxExclusive: number): number {
+  const span = maxExclusive - min;
+  if (!Number.isFinite(span) || span <= 0) return min;
+  if (typeof crypto === 'undefined' || typeof crypto.getRandomValues !== 'function') {
+    throw new Error('Cryptographic RNG (crypto.getRandomValues) is unavailable.');
+  }
+  const maxUint32 = 0xffffffff;
+  const limit = maxUint32 - (maxUint32 % span);
+  const arr = new Uint32Array(1);
+  let val = 0;
+  do {
+    crypto.getRandomValues(arr);
+    val = arr[0];
+  } while (val >= limit);
+  return min + (val % span);
+}
+
+/**
+ * Generates a cryptographically secure hex string of `byteLength` bytes.
+ */
+export function secureRandomHex(byteLength = 4): string {
+  if (typeof crypto === 'undefined' || typeof crypto.getRandomValues !== 'function') {
+    throw new Error('Cryptographic RNG (crypto.getRandomValues) is unavailable.');
+  }
+  const bytes = new Uint8Array(Math.max(1, byteLength));
+  crypto.getRandomValues(bytes);
+  return bufferToHex(bytes.buffer);
+}
+
+/**
  * Generates a cryptographically strong Google-style password
  * guaranteeing uppercase, lowercase, digits, and symbols.
  */
@@ -774,14 +853,7 @@ export function generateStrongPassword(length = 15): string {
   const symbols = '!@#$%^&*-_=+?';
   const all = upper + lower + digits + symbols;
 
-  const getRandIndex = (max: number): number => {
-    if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
-      const arr = new Uint32Array(1);
-      crypto.getRandomValues(arr);
-      return arr[0] % max;
-    }
-    return Math.floor(Math.random() * max);
-  };
+  const getRandIndex = (max: number): number => secureRandomInt(0, max);
 
   const chars: string[] = [
     upper[getRandIndex(upper.length)],

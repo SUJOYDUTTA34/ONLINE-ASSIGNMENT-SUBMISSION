@@ -32,10 +32,13 @@ import {
   removeSessionToken,
   sanitizeTextInput,
   sanitizeFileName,
+  secureRandomHex,
+  secureRandomInt,
 } from '../lib/security';
 import {
   fetchBootstrapFromApi,
   getApiUrl,
+  getAuthHeaders,
   syncToApi,
   sendAccountCreatedEmail,
   completeAccountDeletionOnServer,
@@ -309,22 +312,31 @@ export const storage = {
     if (!user) return false;
 
     const cleanPass = plainPassword.trim();
-    if (cleanPass.length > 0) {
-      const updatedHash = await hashPassword(cleanPass);
-      setStoredCredentialHash(user.id, updatedHash);
-      return true;
-    }
+    if (!cleanPass) return false;
 
-    return false;
+    const storedHash = getStoredCredentialHash(user.id);
+    if (!storedHash) return false;
+
+    return verifyPassword(cleanPass, storedHash);
   },
 
   createUser(userData: Partial<User>, creator?: User): User {
     const users = getItem<User[]>(KEYS.USERS, INITIAL_USERS);
     const id = userData.id || `user-${userData.role}-${Date.now().toString().slice(-4)}`;
 
-    // Store credentials in isolated vault - NEVER in user directory
-    if (userData.password) {
-      setStoredCredentialHash(id, userData.password);
+    const rawPassword = typeof userData.password === 'string' ? userData.password.trim() : '';
+    const isAlreadyHashed =
+      rawPassword.startsWith('pbkdf2:') || /^[a-f0-9]{64}$/i.test(rawPassword);
+
+    // Store credentials in isolated vault - NEVER plaintext in user directory
+    if (rawPassword) {
+      if (isAlreadyHashed) {
+        setStoredCredentialHash(id, rawPassword);
+      } else {
+        void hashPassword(rawPassword).then((hashed) => {
+          setStoredCredentialHash(id, hashed);
+        });
+      }
     }
 
     const newUser: User = {
@@ -349,7 +361,11 @@ export const storage = {
 
     users.unshift(newUser);
     setItem(KEYS.USERS, users);
-    syncToApi('/users', 'POST', { ...newUser, passwordHash: userData.password });
+    syncToApi('/users', 'POST', {
+      ...newUser,
+      ...(isAlreadyHashed ? { passwordHash: rawPassword } : rawPassword ? { password: rawPassword } : {}),
+      actorId: creator?.id,
+    });
     if (newUser.email) {
       sendAccountCreatedEmail({
         email: newUser.email,
@@ -401,8 +417,16 @@ export const storage = {
     }
 
     const { password, ...safeUpdates } = updates;
-    if (password) {
-      setStoredCredentialHash(id, password);
+    const cleanPass = typeof password === 'string' ? password.trim() : '';
+    const isHashed = cleanPass.startsWith('pbkdf2:') || /^[a-f0-9]{64}$/i.test(cleanPass);
+    if (cleanPass) {
+      if (isHashed) {
+        setStoredCredentialHash(id, cleanPass);
+      } else {
+        void hashPassword(cleanPass).then((hashed) => {
+          setStoredCredentialHash(id, hashed);
+        });
+      }
     }
 
     // Sanitize user inputs
@@ -413,9 +437,15 @@ export const storage = {
     const updated = { ...users[index], ...safeUpdates };
     users[index] = updated;
     setItem(KEYS.USERS, users);
-    syncToApi('/users', 'POST', updated);
-    if (password) {
-      syncToApi(`/users/${id}/password`, 'PATCH', { passwordHash: password });
+    syncToApi('/users', 'POST', { ...updated, actorId: resolvedUpdater.id });
+    if (cleanPass) {
+      syncToApi(
+        `/users/${id}/password`,
+        'PATCH',
+        isHashed
+          ? { passwordHash: cleanPass, actorId: resolvedUpdater.id }
+          : { newPassword: cleanPass, actorId: resolvedUpdater.id }
+      );
     }
 
     this.addAuditLog({
@@ -432,13 +462,23 @@ export const storage = {
     return updated;
   },
 
-  updateUserPassword(userId: string, newPasswordHash: string): boolean {
+  updateUserPassword(
+    userId: string,
+    newPasswordHash: string,
+    authContext?: { currentPassword?: string; newPassword?: string; actorId?: string }
+  ): boolean {
     const users = getItem<User[]>(KEYS.USERS, INITIAL_USERS);
     const index = users.findIndex((u) => u.id === userId);
 
     // Secure: Store hash in isolated credentials store, remove from user record
     setStoredCredentialHash(userId, newPasswordHash);
-    syncToApi(`/users/${userId}/password`, 'PATCH', { passwordHash: newPasswordHash });
+    if (authContext?.currentPassword || authContext?.actorId) {
+      syncToApi(`/users/${userId}/password`, 'PATCH', {
+        ...(authContext.currentPassword ? { currentPassword: authContext.currentPassword } : {}),
+        ...(authContext.newPassword ? { newPassword: authContext.newPassword } : { passwordHash: newPasswordHash }),
+        ...(authContext.actorId ? { actorId: authContext.actorId } : {}),
+      });
+    }
     if (index >= 0 && users[index].password) {
       delete users[index].password;
       setItem(KEYS.USERS, users);
@@ -446,9 +486,12 @@ export const storage = {
     return index >= 0;
   },
 
-  saveUser(user: User, caller?: User): User {
+  saveUser(user: User, caller?: User, skipApiSync = false): User {
     const users = getItem<User[]>(KEYS.USERS, INITIAL_USERS);
-    const { password, ...safeUser } = user;
+    const { password, passwordHash: _ph, adminPasskey, ...safeUser } = user as User & {
+      adminPasskey?: string;
+      passwordHash?: string;
+    };
     if (password) {
       setStoredCredentialHash(user.id, password);
     }
@@ -473,7 +516,14 @@ export const storage = {
     }
     setItem(KEYS.USERS, users);
 
-    syncToApi('/users', 'POST', { ...safeUser, passwordHash: password });
+    if (!skipApiSync) {
+      syncToApi('/users', 'POST', {
+        ...safeUser,
+        passwordHash: password,
+        ...(adminPasskey ? { adminPasskey } : {}),
+        ...(resolvedCaller?.id ? { actorId: resolvedCaller.id } : {}),
+      });
+    }
     return safeUser as User;
   },
 
@@ -490,7 +540,6 @@ export const storage = {
     if (targetUser?.role === 'admin') {
       throw new Error('Action Denied: Administrator accounts cannot be deleted.');
     }
-    const credentialHash = getStoredCredentialHash(id);
 
     const users = this.getUsers().filter((u) => u.id !== id);
     setItem(KEYS.USERS, users);
@@ -504,15 +553,35 @@ export const storage = {
         studentIdNumber: targetUser.studentIdNumber,
         departmentName: targetUser.departmentName,
         deletedBy: resolvedDeleter?.name || 'Administrator',
+        actorId: resolvedDeleter?.id,
       });
-      const deletedArchive = getItem<any[]>('oass_deleted_users_v1', []);
+      try {
+        if (typeof localStorage !== 'undefined') localStorage.removeItem('oass_deleted_users_v1');
+      } catch {}
+      const minimalDeletedUser = {
+        id: targetUser.id,
+        name: targetUser.name,
+        email: targetUser.email,
+        role: targetUser.role,
+        departmentId: targetUser.departmentId,
+        departmentName: targetUser.departmentName,
+        status: targetUser.status,
+      };
+      let deletedArchive: any[] = [];
+      try {
+        const raw = sessionStorage.getItem('oass_deleted_users_v1');
+        deletedArchive = raw ? JSON.parse(raw) : [];
+      } catch {
+        deletedArchive = [];
+      }
       deletedArchive.unshift({
-        user: targetUser,
-        credentialHash,
+        user: minimalDeletedUser,
         deletedAt: new Date().toISOString(),
         deletedBy: resolvedDeleter?.name || 'Administrator',
       });
-      setItem('oass_deleted_users_v1', deletedArchive);
+      try {
+        sessionStorage.setItem('oass_deleted_users_v1', JSON.stringify(deletedArchive.slice(0, 50)));
+      } catch {}
 
       this.addAuditLog({
         userId: resolvedDeleter?.id || 'admin',
@@ -579,7 +648,8 @@ export const storage = {
     // 5. Remove user record from user directory
     const users = getItem<User[]>(KEYS.USERS, INITIAL_USERS).filter((u) => u.id !== userId);
     setItem(KEYS.USERS, users);
-    syncToApi(`/users/${userId}`, 'DELETE');
+    const activeActorId = this.getCurrentUser()?.id;
+    syncToApi(`/users/${userId}`, 'DELETE', activeActorId ? { actorId: activeActorId } : undefined);
 
     // 6. Log compliance audit event with zero PII
     this.addAuditLog({
@@ -602,13 +672,46 @@ export const storage = {
     return { success: true, message: 'Personal data and account successfully purged.' };
   },
 
-  // Current session user
+  // Current session user (ephemeral per-tab in sessionStorage, never persistent localStorage)
   getCurrentUserId(): string {
-    return localStorage.getItem(KEYS.CURRENT_USER_ID) || '';
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(KEYS.CURRENT_USER_ID);
+      }
+      if (typeof sessionStorage !== 'undefined') {
+        return sessionStorage.getItem(KEYS.CURRENT_USER_ID) || '';
+      }
+    } catch {}
+    return '';
   },
 
   setCurrentUserId(id: string): void {
-    localStorage.setItem(KEYS.CURRENT_USER_ID, id);
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(KEYS.CURRENT_USER_ID);
+      }
+      if (typeof sessionStorage !== 'undefined') {
+        if (id) {
+          sessionStorage.setItem(KEYS.CURRENT_USER_ID, id);
+        } else {
+          sessionStorage.removeItem(KEYS.CURRENT_USER_ID);
+        }
+      }
+    } catch {}
+  },
+
+  clearSensitiveCaches(): void {
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(KEYS.SUBMISSIONS);
+        localStorage.removeItem(KEYS.AUDIT_LOGS);
+        localStorage.removeItem(KEYS.NOTIFICATIONS);
+        localStorage.removeItem('oass_deleted_users_v1');
+      }
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.removeItem('oass_deleted_users_v1');
+      }
+    } catch {}
   },
 
   // Departments
@@ -737,7 +840,15 @@ export const storage = {
   },
 
   getDeletedUsers(): any[] {
-    return getItem<any[]>('oass_deleted_users_v1', []);
+    const current = this.getCurrentUser();
+    if (!current || current.role !== 'admin') return [];
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.removeItem('oass_deleted_users_v1');
+      const raw = sessionStorage.getItem('oass_deleted_users_v1');
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
   },
 
   restoreDeletedUser(id: string, restorer?: User): { success: boolean; message: string; restoredUser?: User } {
@@ -746,7 +857,13 @@ export const storage = {
       throw new Error('Unauthorized: Only system administrators can restore deleted users.');
     }
 
-    const deletedArchive = getItem<any[]>('oass_deleted_users_v1', []);
+    let deletedArchive: any[] = [];
+    try {
+      const raw = sessionStorage.getItem('oass_deleted_users_v1');
+      deletedArchive = raw ? JSON.parse(raw) : [];
+    } catch {
+      deletedArchive = [];
+    }
     const entryIndex = deletedArchive.findIndex((item) => item.user.id === id);
     if (entryIndex < 0) {
       return { success: false, message: 'Archived user record not found for restoration.' };
@@ -757,17 +874,15 @@ export const storage = {
 
     // Remove from archive
     deletedArchive.splice(entryIndex, 1);
-    setItem('oass_deleted_users_v1', deletedArchive);
+    try {
+      sessionStorage.setItem('oass_deleted_users_v1', JSON.stringify(deletedArchive));
+    } catch {}
 
     // Add back to active users
     const users = getItem<User[]>(KEYS.USERS, INITIAL_USERS);
     if (!users.some((u) => u.id === restoredUser.id)) {
       users.unshift(restoredUser);
       setItem(KEYS.USERS, users);
-    }
-
-    if (archivedItem.credentialHash) {
-      setStoredCredentialHash(restoredUser.id, archivedItem.credentialHash);
     }
 
     this.addAuditLog({
@@ -1321,8 +1436,8 @@ export const storage = {
     }
 
     const newVersion = existing.length + 1;
-    const submissionId = (submissionData as any).id || (submissionData as any).submissionId || `sub-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
-    const receiptId = (submissionData as any).receiptId || `REC-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
+    const submissionId = (submissionData as any).id || (submissionData as any).submissionId || `sub-${Date.now()}-${secureRandomHex(3)}`;
+    const receiptId = (submissionData as any).receiptId || `REC-${new Date().getFullYear()}-${secureRandomInt(10000, 100000)}`;
 
     const newSubmission: Submission = {
       ...submissionData,
@@ -1409,7 +1524,10 @@ export const storage = {
     syncToApi(`/submissions/${submissionId}`, 'DELETE');
 
     if (sub.fileKey) {
-      fetch(getApiUrl(`/api/files/${encodeURIComponent(sub.fileKey)}`), { method: 'DELETE' }).catch((e) => {
+      fetch(getApiUrl(`/api/files/${encodeURIComponent(sub.fileKey)}`), {
+        method: 'DELETE',
+        headers: getAuthHeaders(),
+      }).catch((e) => {
         console.warn('Backend file deletion sync error:', e);
       });
     }
@@ -1553,7 +1671,7 @@ export const storage = {
       ...notifData,
       title: sanitizeTextInput(notifData.title),
       message: sanitizeTextInput(notifData.message),
-      id: `notif-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      id: `notif-${Date.now()}-${secureRandomHex(3)}`,
       isRead: false,
       createdAt: new Date().toISOString(),
     };
@@ -1606,7 +1724,7 @@ export const storage = {
     const newLog: AuditLog = {
       ...logData,
       details: redactSensitive(logData.details || ''),
-      id: `log-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
+      id: `log-${Date.now()}-${secureRandomHex(3)}`,
       timestamp: new Date().toISOString(),
     };
     logs.unshift(newLog);

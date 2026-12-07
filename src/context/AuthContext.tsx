@@ -17,6 +17,8 @@ import {
   verifyTelegramConnect,
   disconnectTelegramOnServer,
   warmupBackendConnection,
+  registerUserOnServer,
+  setServerAuthToken,
 } from '../services/dbSync';
 import { verifyPassword, getStoredCredentialHash, setStoredCredentialHash } from '../lib/security';
 import {
@@ -156,34 +158,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               }
             }
           } catch {
-            // Fallback to stored user ID if Web Crypto is restricted on non-HTTPS origin
+            // Invalid or unreadable token; treat as unauthenticated
           }
           if (!activeUser) {
             removeSessionToken();
-            const fallbackUserId = storage.getCurrentUserId();
-            const fallbackExisting = fallbackUserId ? storage.getUserById(fallbackUserId) : undefined;
-            if (fallbackExisting && fallbackExisting.status === 'active') {
-              activeUser = fallbackExisting;
-            } else {
-              storage.setCurrentUserId('');
-            }
+            setServerAuthToken(null);
+            storage.setCurrentUserId('');
           }
         } else {
-          const storedUserId = storage.getCurrentUserId();
-          if (storedUserId) {
-            const existing = storage.getUserById(storedUserId);
-            if (existing && existing.status === 'active') {
-              activeUser = existing;
-              try {
-                const token = await createSessionToken(existing);
-                storeSessionToken(token);
-              } catch {
-                // Non-fatal if subtle crypto is unavailable
-              }
-            } else {
-              storage.setCurrentUserId('');
-            }
-          }
+          // Never restore a session solely from unverified local/session user ID
+          storage.setCurrentUserId('');
+          setServerAuthToken(null);
         }
       } catch (err) {
         console.warn('[AuthContext] Session restore notice:', err);
@@ -201,9 +186,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           .syncFromDatabase()
           .then((synced) => {
             if (!synced || cancelled) return;
-            const currentId = activeUser?.id || storage.getCurrentUserId();
-            if (currentId) {
-              const refreshed = storage.getUserById(currentId);
+            if (activeUser?.id) {
+              const refreshed = storage.getUserById(activeUser.id);
               if (refreshed && refreshed.status === 'active') {
                 setUser({ ...refreshed });
               }
@@ -320,7 +304,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       foundUser = serverAuth.user as User;
-      storage.saveUser(foundUser);
+      if (serverAuth.sessionToken) {
+        setServerAuthToken(serverAuth.sessionToken);
+      }
+      storage.saveUser(foundUser, foundUser);
       void storage.syncFromDatabase();
     } else {
       // Offline / local fallback
@@ -348,12 +335,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       const localHash = getStoredCredentialHash(foundUser.id);
-      if (localHash) {
-        const ok = await verifyPassword(cleanPass, localHash);
-        if (!ok) {
-          setIsLoading(false);
-          return { success: false, message: 'Invalid ID/Email or password.' };
-        }
+      if (!localHash) {
+        setIsLoading(false);
+        return {
+          success: false,
+          message: 'Unable to verify password offline. Please connect to the server to sign in.',
+        };
+      }
+      const ok = await verifyPassword(cleanPass, localHash);
+      if (!ok) {
+        setIsLoading(false);
+        return { success: false, message: 'Invalid ID/Email or password.' };
       }
     }
 
@@ -372,7 +364,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     const foundUser = res.user as User;
-    storage.saveUser(foundUser);
+    if (res.sessionToken) {
+      setServerAuthToken(res.sessionToken);
+    }
+    storage.saveUser(foundUser, foundUser);
     void storage.syncFromDatabase();
     return finalizeAuthenticatedSession(foundUser);
   };
@@ -500,18 +495,23 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: false, message: 'An account with this email address already exists.' };
     }
 
-    // Allow student, faculty, and administrator self-registration with dedicated role selection
+    // Allow student and faculty self-registration; administrator creation requires server authorization
     const role: UserRole = data.role === 'admin' ? 'admin' : data.role === 'faculty' ? 'faculty' : 'student';
 
-    if (role === 'admin' && (data as any).adminPasskey !== 'ADMIN-2026') {
+    if (role === 'admin' && user?.role !== 'admin' && !(data as any).adminPasskey) {
       setIsLoading(false);
-      return { success: false, message: 'Administrator registration requires a valid Admin Security Passkey (ADMIN-2026).' };
+      return { success: false, message: 'Administrator registration requires server authorization.' };
     }
 
     const depts = storage.getDepartments();
     const dept = depts.find((d) => d.id === data.departmentId) || depts[0];
 
-    const hashedPassword = data.password ? await hashPassword(data.password) : await hashPassword('password123');
+    if (!data.password || data.password.trim().length < 6) {
+      setIsLoading(false);
+      return { success: false, message: 'Password must be at least 6 characters long.' };
+    }
+
+    const hashedPassword = await hashPassword(data.password.trim());
 
     const newUser: User = {
       id: `user-${role.slice(0, 3)}-${Date.now()}`,
@@ -538,7 +538,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       password: hashedPassword,
     };
 
-    storage.saveUser(newUser);
+    const serverReg = await registerUserOnServer({
+      ...newUser,
+      passwordHash: hashedPassword,
+      ...((data as any).adminPasskey ? { adminPasskey: (data as any).adminPasskey } : {}),
+    });
+    if (!serverReg.success && (role === 'admin' || !serverReg.networkError)) {
+      setIsLoading(false);
+      return { success: false, message: serverReg.error || 'Registration failed.' };
+    }
+
+    storage.saveUser(newUser, undefined, true);
 
     // Issue signed session token in secure storage
     const token = await createSessionToken(newUser, 2);
@@ -605,39 +615,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         ipAddress: '127.0.0.1',
       });
     }
+    setServerAuthToken(null);
     setUser(null);
     storage.setCurrentUserId('');
+    storage.clearSensitiveCaches();
   };
 
-  const switchDemoUser = async (targetRole: UserRole) => {
-    const users = storage.getUsers();
-    let demoUser: User | undefined;
-
-    if (targetRole === 'admin') {
-      demoUser = users.find((u) => u.role === 'admin');
-    } else if (targetRole === 'faculty') {
-      demoUser = users.find((u) => u.role === 'faculty');
-    } else {
-      demoUser = users.find((u) => u.role === 'student');
-    }
-
-    if (demoUser) {
-      const token = await createSessionToken(demoUser, 2);
-      storeSessionToken(token);
-
-      setUser(demoUser);
-      storage.setCurrentUserId(demoUser.id);
-      storage.addAuditLog({
-        userId: demoUser.id,
-        userName: demoUser.name,
-        userRole: demoUser.role,
-        action: 'DEMO_ROLE_SWITCH',
-        entityType: 'Auth',
-        entityId: demoUser.id,
-        details: `Switched demo context to role: ${targetRole} (${demoUser.name})`,
-        ipAddress: '127.0.0.1',
-      });
-    }
+  const switchDemoUser = async (_targetRole: UserRole) => {
+    // Client-side unauthenticated role impersonation is disabled for security.
+    console.warn('[Security] Demo role switching is disabled.');
   };
 
   const updateProfile = async (updatedData: Partial<User>) => {
@@ -789,8 +775,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       };
     }
 
-    const finalHash = serverRes.passwordHash || hashedPassword;
-    setStoredCredentialHash(serverRes.userId, finalHash);
+    setStoredCredentialHash(serverRes.userId, hashedPassword);
 
     const target = storage.getUserById(serverRes.userId);
     if (target) {
@@ -840,8 +825,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         revokeSessionToken(currentToken);
       }
       removeSessionToken();
+      setServerAuthToken(null);
       setUser(null);
       storage.setCurrentUserId('');
+      storage.clearSensitiveCaches();
     }
     return result;
   };

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { storage } from '../../services/storage';
+import { getAuthenticatedFileUrl } from '../../services/dbSync';
 import { Submission, Assignment } from '../../types';
 import { ReceiptModal } from '../common/ReceiptModal';
 import { FileMetadataModal } from '../common/FileMetadataModal';
@@ -84,10 +85,7 @@ export const StudentSubmissions: React.FC<StudentSubmissionsProps> = ({
 
     const fileKey = s.fileKey || s.storedFileName;
     if (fileKey && user) {
-      const url = `/api/files/download/${encodeURIComponent(fileKey)}?userId=${encodeURIComponent(
-        user.id
-      )}&userRole=${encodeURIComponent(user.role)}&userEmail=${encodeURIComponent(user.email)}`;
-      window.location.href = url;
+      window.location.href = getAuthenticatedFileUrl('download', fileKey);
       return;
     }
     // Fallback binary download
@@ -276,7 +274,7 @@ export const StudentSubmissions: React.FC<StudentSubmissionsProps> = ({
 
                           {(s.fileKey || s.storedFileName) && (
                             <a
-                              href={`/api/files/preview/${encodeURIComponent(s.fileKey || s.storedFileName || '')}?userId=${encodeURIComponent(user.id)}&userRole=${encodeURIComponent(user.role)}&userEmail=${encodeURIComponent(user.email)}`}
+                              href={getAuthenticatedFileUrl('preview', s.fileKey || s.storedFileName || '')}
                               target="_blank"
                               rel="noopener noreferrer"
                               className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 flex items-center cursor-pointer"

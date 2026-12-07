@@ -165,20 +165,81 @@ export function validateUploadedFile(
 ): { valid: boolean; sanitizedName: string; extension: string; mimeType: string; error?: string } {
   const sanitizedName = sanitizeClientFileName(file.originalname);
   const parts = sanitizedName.split(".");
-  const ext = parts.length > 1 ? parts.pop()!.toLowerCase() : "bin";
+  const ext = parts.length > 1 ? parts.pop()!.toLowerCase() : "";
+  const clientMime = (file.mimetype || "").toLowerCase().trim();
 
   // Check if file is empty
-  if (file.size === 0) {
+  if (file.size === 0 || !file.buffer || file.buffer.length === 0) {
     return {
       valid: false,
       sanitizedName,
-      extension: ext,
-      mimeType: file.mimetype || "application/octet-stream",
+      extension: ext || "bin",
+      mimeType: clientMime || "application/octet-stream",
       error: "Uploaded file is empty (0 bytes). Please choose a valid file.",
     };
   }
 
-  // Enforce Maximum File Size (Generous 100 MB limit)
+  // Reject dangerous or missing extensions
+  if (!ext || Array.from(FORBIDDEN_EXTENSIONS).includes(ext)) {
+    return {
+      valid: false,
+      sanitizedName,
+      extension: ext || "bin",
+      mimeType: clientMime || "application/octet-stream",
+      error: `File type ".${ext || "unknown"}" is forbidden for security reasons.`,
+    };
+  }
+
+  // Enforce server-wide allowed extensions whitelist
+  if (!Array.from(ALLOWED_EXTENSIONS).includes(ext)) {
+    return {
+      valid: false,
+      sanitizedName,
+      extension: ext,
+      mimeType: clientMime || "application/octet-stream",
+      error: `File extension ".${ext}" is not permitted.`,
+    };
+  }
+
+  // Enforce per-assignment allowedTypes when specified
+  if (options?.allowedTypes && options.allowedTypes.length > 0) {
+    const normalizedAllowed = options.allowedTypes
+      .map((t) => String(t).trim().toLowerCase().replace(/^\./, ""))
+      .filter(Boolean);
+    if (normalizedAllowed.length > 0 && !normalizedAllowed.includes(ext)) {
+      return {
+        valid: false,
+        sanitizedName,
+        extension: ext,
+        mimeType: clientMime || "application/octet-stream",
+        error: `File extension ".${ext}" is not allowed. Accepted types: ${normalizedAllowed.map((t) => "." + t).join(", ")}.`,
+      };
+    }
+  }
+
+  // Reject inherently dangerous client-declared MIME types
+  const dangerousMimes = [
+    "text/html",
+    "application/xhtml+xml",
+    "image/svg+xml",
+    "application/javascript",
+    "text/javascript",
+    "application/x-javascript",
+    "application/x-msdownload",
+    "application/x-sh",
+    "application/x-csh",
+  ];
+  if (dangerousMimes.includes(clientMime)) {
+    return {
+      valid: false,
+      sanitizedName,
+      extension: ext,
+      mimeType: clientMime,
+      error: `MIME type "${clientMime}" is blocked for security reasons.`,
+    };
+  }
+
+  // Enforce Maximum File Size
   const maxMb = options?.maxFileSizeMb || 100;
   const maxBytes = maxMb * 1024 * 1024;
   if (file.size > maxBytes) {
@@ -186,13 +247,82 @@ export function validateUploadedFile(
       valid: false,
       sanitizedName,
       extension: ext,
-      mimeType: file.mimetype || "application/octet-stream",
+      mimeType: clientMime || "application/octet-stream",
       error: `File size (${(file.size / (1024 * 1024)).toFixed(2)} MB) exceeds maximum limit of ${maxMb} MB.`,
     };
   }
 
-  const clientMime = (file.mimetype || "").toLowerCase().trim();
+  // Verify binary magic bytes to prevent extension spoofing (e.g., HTML/JS renamed to .pdf or .png)
+  const buf = file.buffer;
+  const magicError = (expectedLabel: string) => ({
+    valid: false,
+    sanitizedName,
+    extension: ext,
+    mimeType: clientMime || "application/octet-stream",
+    error: `File content does not match declared ${expectedLabel} (.${ext}) format.`,
+  });
+
+  if (ext === "pdf") {
+    const headerSlice = buf.subarray(0, Math.min(buf.length, 32)).toString("latin1");
+    if (!headerSlice.includes("%PDF-")) {
+      return magicError("PDF");
+    }
+  } else if (ext === "png") {
+    const isPng =
+      buf.length >= 8 &&
+      buf[0] === 0x89 &&
+      buf[1] === 0x50 &&
+      buf[2] === 0x4e &&
+      buf[3] === 0x47 &&
+      buf[4] === 0x0d &&
+      buf[5] === 0x0a &&
+      buf[6] === 0x1a &&
+      buf[7] === 0x0a;
+    if (!isPng) {
+      return magicError("PNG");
+    }
+  } else if (ext === "jpg" || ext === "jpeg") {
+    const isJpeg = buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+    if (!isJpeg) {
+      return magicError("JPEG");
+    }
+  } else if (ext === "webp") {
+    const isWebp =
+      buf.length >= 12 &&
+      buf.subarray(0, 4).toString("ascii") === "RIFF" &&
+      buf.subarray(8, 12).toString("ascii") === "WEBP";
+    if (!isWebp) {
+      return magicError("WebP");
+    }
+  } else if (["zip", "docx", "xlsx", "pptx"].includes(ext)) {
+    const isZip =
+      buf.length >= 4 &&
+      buf[0] === 0x50 &&
+      buf[1] === 0x4b &&
+      ((buf[2] === 0x03 && buf[3] === 0x04) ||
+        (buf[2] === 0x05 && buf[3] === 0x06) ||
+        (buf[2] === 0x07 && buf[3] === 0x08));
+    if (!isZip) {
+      return magicError("compressed/Office OpenXML");
+    }
+  }
+
   const validMimes = EXTENSION_MIME_MAP[ext];
+  if (clientMime && clientMime !== "application/octet-stream" && validMimes && !validMimes.includes(clientMime)) {
+    // Allow image/jpg alias and text/plain fallback for code/csv, otherwise reject clear mismatch for PDF/images
+    const isBenignTextAlias = ["txt", "csv", "py", "java", "cpp", "c"].includes(ext) && clientMime.startsWith("text/");
+    const isBenignImageAlias = ["jpg", "jpeg"].includes(ext) && clientMime === "image/jpg";
+    if (!isBenignTextAlias && !isBenignImageAlias && (ext === "pdf" || ["png", "jpg", "jpeg", "webp"].includes(ext))) {
+      return {
+        valid: false,
+        sanitizedName,
+        extension: ext,
+        mimeType: clientMime,
+        error: `Declared MIME type "${clientMime}" does not match ".${ext}" extension.`,
+      };
+    }
+  }
+
   const determinedMime = validMimes ? validMimes[0] : clientMime || "application/octet-stream";
 
   return {
@@ -397,8 +527,12 @@ export function authorizeFileAccess(
     return { authorized: true };
   }
 
-  // Student is authorized if they are the author of the submission
+  // Student is authorized for course materials (doc-*) or their own uploaded submissions
   if (user.role === "student") {
+    const isCourseMaterial = Boolean(metadata.submission?.id?.startsWith("doc-"));
+    if (isCourseMaterial) {
+      return { authorized: true };
+    }
     const idMatches = !!user.id && !!metadata.user?.id && user.id === metadata.user.id;
     const emailMatches =
       !!user.email &&
@@ -432,7 +566,18 @@ export async function deleteSecureFile(fileKey: string): Promise<{ success: bool
 
   try {
     const safeKey = path.basename(fileKey);
+    if (
+      safeKey !== fileKey ||
+      safeKey === "file_metadata.json" ||
+      !/^secfile_[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+$/.test(safeKey)
+    ) {
+      return { success: false, error: "Invalid file key." };
+    }
+
     const targetPath = path.resolve(SECURE_STORAGE_DIR, safeKey);
+    if (!targetPath.startsWith(path.resolve(SECURE_STORAGE_DIR) + path.sep)) {
+      return { success: false, error: "Invalid file key." };
+    }
 
     if (fs.existsSync(targetPath)) {
       await fs.promises.unlink(targetPath);

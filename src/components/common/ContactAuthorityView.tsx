@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
+import { secureRandomInt } from '../../lib/security';
 import {
   Mail,
   Building2,
@@ -69,7 +70,7 @@ export const ContactAuthorityView: React.FC<ContactAuthorityViewProps> = ({
 
     // Simulate verified institutional intake and ticket generation
     setTimeout(() => {
-      const trackingCode = `GRV-2026-${Math.floor(1000 + Math.random() * 9000)}`;
+      const trackingCode = `GRV-2026-${secureRandomInt(1000, 10000)}`;
       setSubmittedRefId(trackingCode);
       setIsSubmitting(false);
 
