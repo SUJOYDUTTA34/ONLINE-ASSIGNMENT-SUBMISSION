@@ -212,7 +212,8 @@ export const AuthForm: React.FC<AuthFormProps> = ({
     }
 
     setLoading(true);
-    const res = await login(loginIdentifier.trim(), loginDob.trim(), rememberMe, loginHumanProof);
+    const preferredRole = loginRoleTab === 'student' ? 'student' : 'admin_or_faculty';
+    const res = await login(loginIdentifier.trim(), loginDob.trim(), rememberMe, loginHumanProof, preferredRole);
     setLoading(false);
 
     if (res.requiresTwoFactor && res.challengeId) {

@@ -74,7 +74,8 @@ interface AuthContextType {
     email: string,
     password?: string,
     rememberMe?: boolean,
-    humanProof?: HumanProofPayload
+    humanProof?: HumanProofPayload,
+    preferredRole?: 'student' | 'admin_or_faculty'
   ) => Promise<LoginResult>;
   completeTwoFactorLogin: (challengeId: string, code: string) => Promise<LoginResult>;
   resendTwoFactorCode: (
@@ -242,7 +243,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     email: string,
     password?: string,
     _rememberMe?: boolean,
-    humanProof?: HumanProofPayload
+    humanProof?: HumanProofPayload,
+    preferredRole?: 'student' | 'admin_or_faculty'
   ): Promise<LoginResult> => {
     setIsLoading(true);
     const identifier = email.trim();
@@ -255,7 +257,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     // 1. Verify against live MySQL/TiDB / server store with anti-bot proof
     let foundUser: User | undefined;
-    const serverAuth = await verifyCredentialsWithServer(identifier, cleanPass, humanProof);
+    const serverAuth = await verifyCredentialsWithServer(identifier, cleanPass, humanProof, preferredRole);
 
     if (serverAuth) {
       if (serverAuth.botBlocked) {
@@ -263,6 +265,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return {
           success: false,
           message: serverAuth.error || 'Please complete the "I\'m not a robot" check first.',
+        };
+      }
+      if (serverAuth.networkError) {
+        setIsLoading(false);
+        return {
+          success: false,
+          message: serverAuth.error || 'Authentication server is temporarily busy. Please try again.',
         };
       }
       if (serverAuth.twoFactorDeliveryError) {

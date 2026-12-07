@@ -5498,7 +5498,7 @@ export function createDbRouter(): express.Router {
   // Verify credentials directly against MySQL/TiDB or persistent local JSON store
   router.post("/auth/verify-credentials", async (req, res) => {
     try {
-      const { identifier, password, challengeToken, challengeAnswer, honeypot } = req.body || {};
+      const { identifier, password, challengeToken, challengeAnswer, honeypot, preferredRole } = req.body || {};
       const clientIp = extractClientIp(req);
 
       const humanCheck = verifyHumanChallenge({
@@ -5519,38 +5519,79 @@ export function createDbRouter(): express.Router {
         return res.status(400).json({ valid: false, error: "Identifier and password are required." });
       }
 
-      const term = String(identifier).trim().toLowerCase();
-      const termDigits = normalizePhoneDigits(identifier);
+      const rawIdentifier = String(identifier).replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
+      const term = rawIdentifier.includes("@")
+        ? rawIdentifier.replace(/\s+/g, "").toLowerCase()
+        : rawIdentifier.toLowerCase();
+      const termDigits = normalizePhoneDigits(rawIdentifier);
       const isPhoneCandidate = !term.includes("@") && termDigits.length >= 10;
+
+      const scoreRolePriority = (role: unknown): number => {
+        const r = String(role || "").toLowerCase();
+        if (preferredRole === "admin_or_faculty") {
+          if (r === "admin") return 0;
+          if (r === "faculty") return 1;
+          return 2;
+        }
+        if (preferredRole === "student") {
+          if (r === "student") return 0;
+          return 1;
+        }
+        if (r === "admin") return 0;
+        if (r === "faculty") return 1;
+        return 2;
+      };
+
+      const pickBestCandidate = <T extends { role?: unknown }>(
+        candidates: T[],
+        extractHash: (item: T) => string,
+        extractPrimaryEmail: (item: T) => string
+      ): { user: T | null; valid: boolean; storedHash: string } => {
+        if (!candidates || candidates.length === 0) {
+          return { user: null, valid: false, storedHash: "" };
+        }
+        const sorted = [...candidates].sort((a, b) => {
+          const roleDiff = scoreRolePriority(a.role) - scoreRolePriority(b.role);
+          if (roleDiff !== 0) return roleDiff;
+          const aPrimary = extractPrimaryEmail(a).toLowerCase() === term ? 0 : 1;
+          const bPrimary = extractPrimaryEmail(b).toLowerCase() === term ? 0 : 1;
+          return aPrimary - bPrimary;
+        });
+        for (const cand of sorted) {
+          const h = extractHash(cand);
+          if (h && verifyPasswordHash(String(password), h)) {
+            return { user: cand, valid: true, storedHash: h };
+          }
+        }
+        return { user: sorted[0], valid: false, storedHash: extractHash(sorted[0]) };
+      };
 
       const verifyAgainstLocalStore = () => {
         const store = getLocalStore();
-        let u = store.users.find(
+        const emailOrIdMatches = store.users.filter(
           (user) =>
             (user.email && user.email.toLowerCase() === term) ||
             (user.alternateEmail && user.alternateEmail.toLowerCase() === term) ||
             (user.studentIdNumber && user.studentIdNumber.toLowerCase() === term) ||
             (user.employeeIdNumber && user.employeeIdNumber.toLowerCase() === term)
         );
-        if (!u && isPhoneCandidate) {
-          const phoneMatches = store.users.filter((user) => phoneNumbersMatch(user.phone, termDigits));
-          if (phoneMatches.length > 0) {
-            u =
-              phoneMatches.find((cand) => {
-                const h = String(cand.passwordHash || cand.password_hash || "");
-                return h ? verifyPasswordHash(String(password), h) : false;
-              }) || phoneMatches[0];
-          }
-        }
-        if (!u) return { notFound: true, valid: false, user: null };
+        const candidates =
+          emailOrIdMatches.length > 0
+            ? emailOrIdMatches
+            : isPhoneCandidate
+              ? store.users.filter((user) => phoneNumbersMatch(user.phone, termDigits))
+              : [];
 
-        const storedHash = String(u.passwordHash || u.password_hash || "").trim();
-        if (!storedHash) {
-          return { notFound: false, valid: false, user: u };
+        if (candidates.length === 0) {
+          return { notFound: true, valid: false, user: null, storedHash: "" };
         }
 
-        const valid = verifyPasswordHash(String(password), storedHash);
-        return { notFound: false, valid, user: u, storedHash };
+        const picked = pickBestCandidate(
+          candidates,
+          (c) => String(c.passwordHash || c.password_hash || "").trim(),
+          (c) => String(c.email || "")
+        );
+        return { notFound: false, valid: picked.valid, user: picked.user, storedHash: picked.storedHash };
       };
 
       let matchUser: any = null;
@@ -5559,14 +5600,20 @@ export function createDbRouter(): express.Router {
       let matchedStoredHash = "";
       let verifiedFromMysql = false;
 
-      if (!(await isMysqlAvailable())) {
+      let mysqlReady = await isMysqlAvailable();
+      if (!mysqlReady) {
+        const probe = await testDbConnection();
+        mysqlReady = probe.connected;
+      }
+
+      if (!mysqlReady) {
         const resLocal = verifyAgainstLocalStore();
         isNotFound = resLocal.notFound;
         isValid = resLocal.valid;
         matchUser = resLocal.user;
         matchedStoredHash = resLocal.storedHash || "";
       } else {
-        try {
+        const queryMysqlCandidates = async () => {
           await ensureTwoFactorColumns();
           const db = getDbPool();
           let [rows]: any = await db.query(
@@ -5576,7 +5623,7 @@ export function createDbRouter(): express.Router {
              WHERE LOWER(u.email) = LOWER(?)
                 OR LOWER(COALESCE(u.alternate_email, '')) = LOWER(?)
                 OR LOWER(COALESCE(u.student_id_number, '')) = LOWER(?)
-             LIMIT 1`,
+             LIMIT 10`,
             [term, term, term]
           );
 
@@ -5589,21 +5636,31 @@ export function createDbRouter(): express.Router {
                LIMIT 10`,
               [`%${termDigits.slice(-10)}`]
             );
-            const strictMatches = (phoneRows || []).filter((r: any) =>
+            rows = (phoneRows || []).filter((r: any) =>
               phoneNumbersMatch(r.phone, termDigits)
             );
-            if (strictMatches.length > 0) {
-              const pwdMatched = strictMatches.find((r: any) =>
-                verifyPasswordHash(String(password), String(r.password_hash || ""))
-              );
-              rows = [pwdMatched || strictMatches[0]];
-            }
+          }
+          return rows || [];
+        };
+
+        try {
+          let rows: any[];
+          try {
+            rows = await queryMysqlCandidates();
+          } catch {
+            // Retry once on transient idle socket reset before falling back
+            rows = await queryMysqlCandidates();
           }
 
           if (rows.length === 0) {
             isNotFound = true;
           } else {
-            const u = rows[0];
+            const picked = pickBestCandidate(
+              rows,
+              (r: any) => String(r.password_hash || "").trim(),
+              (r: any) => String(r.email || "")
+            );
+            const u = picked.user!;
             matchUser = {
               id: u.id,
               name: u.name,
@@ -5631,8 +5688,8 @@ export function createDbRouter(): express.Router {
               telegramChatId: u.telegram_chat_id || undefined,
               telegramUsername: u.telegram_username || undefined,
             };
-            matchedStoredHash = String(u.password_hash || "").trim();
-            isValid = verifyPasswordHash(String(password), matchedStoredHash);
+            matchedStoredHash = picked.storedHash;
+            isValid = picked.valid;
             verifiedFromMysql = true;
           }
         } catch {

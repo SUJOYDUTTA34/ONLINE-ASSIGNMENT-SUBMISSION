@@ -3,7 +3,9 @@ import express from "express";
 import { extractClientIp } from "./emailService";
 
 const FIREWALL_SECRET =
-  process.env.FIREWALL_SECRET || crypto.randomBytes(32).toString("hex");
+  process.env.FIREWALL_SECRET?.trim() ||
+  process.env.SESSION_SECRET?.trim() ||
+  crypto.randomBytes(32).toString("hex");
 
 interface IpWindowRecord {
   timestamps: number[];

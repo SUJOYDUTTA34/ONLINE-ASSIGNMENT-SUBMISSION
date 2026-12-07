@@ -372,6 +372,10 @@ export function consumePreloadedHumanChallenge(): HumanChallengePayload | null {
   return next;
 }
 
+export function clearHumanChallengePool(): void {
+  humanChallengePool.length = 0;
+}
+
 export function warmupBackendConnection(): void {
   if (typeof fetch === 'undefined') return;
   void prefetchHumanChallenges(3);
@@ -825,12 +829,14 @@ export async function completeAccountDeletionOnServer(
 export async function verifyCredentialsWithServer(
   identifier: string,
   password: string,
-  humanProof?: { challengeToken?: string; challengeAnswer?: string; honeypot?: string }
+  humanProof?: { challengeToken?: string; challengeAnswer?: string; honeypot?: string },
+  preferredRole?: 'student' | 'admin_or_faculty'
 ): Promise<{
   valid: boolean;
   notFound?: boolean;
   botBlocked?: boolean;
   twoFactorDeliveryError?: boolean;
+  networkError?: boolean;
   requiresTwoFactor?: boolean;
   challengeId?: string;
   twoFactorMethod?: string;
@@ -844,8 +850,8 @@ export async function verifyCredentialsWithServer(
   user?: any;
   sessionToken?: string;
 } | null> {
-  try {
-    const res = await fetchWithTimeout(
+  const attemptVerify = async (): Promise<Response> =>
+    fetchWithTimeout(
       getApiUrl('/api/db/auth/verify-credentials'),
       {
         method: 'POST',
@@ -853,13 +859,30 @@ export async function verifyCredentialsWithServer(
         body: JSON.stringify({
           identifier,
           password,
+          ...(preferredRole ? { preferredRole } : {}),
           ...(humanProof || {}),
         }),
       },
-      15000
+      35000
     );
+
+  try {
+    let res: Response;
+    try {
+      res = await attemptVerify();
+    } catch {
+      // Retry once if Render backend was waking up from cold start
+      res = await attemptVerify();
+    }
+    if (res.status === 503 || res.status === 504) {
+      await new Promise((r) => setTimeout(r, 800));
+      res = await attemptVerify();
+    }
+
     const json = await safeJsonResponse(res);
     if (res.status === 403 || res.status === 429) {
+      clearHumanChallengePool();
+      void prefetchHumanChallenges(3);
       return {
         valid: false,
         botBlocked: true,
@@ -873,7 +896,13 @@ export async function verifyCredentialsWithServer(
         error: json?.error || 'Failed to deliver Two-Step Verification code.',
       };
     }
-    if (!res.ok) return null;
+    if (!res.ok) {
+      return {
+        valid: false,
+        networkError: true,
+        error: json?.error || 'Authentication server is temporarily busy. Please try again.',
+      };
+    }
     return json;
   } catch {
     return null;
