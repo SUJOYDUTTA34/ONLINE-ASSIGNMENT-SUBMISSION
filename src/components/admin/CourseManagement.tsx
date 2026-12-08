@@ -23,6 +23,8 @@ import {
   FileText,
   AlertCircle,
   Download,
+  RefreshCw,
+  UserCheck,
 } from 'lucide-react';
 
 interface CourseManagementProps {
@@ -38,12 +40,24 @@ export const CourseManagement: React.FC<CourseManagementProps> = ({
   const { showToast } = useNotifications();
 
   const [courses, setCourses] = useState<Course[]>(() => storage.getCourses());
-  const departments = storage.getDepartments();
-  const facultyUsers = storage.getUsers().filter((u) => u.role === 'faculty');
-  const allStudents = storage.getUsers().filter((u) => u.role === 'student');
+  const [departments, setDepartments] = useState(() => storage.getDepartments());
+  const [allUsersSnapshot, setAllUsersSnapshot] = useState(() => storage.getUsers());
+  const facultyUsers = allUsersSnapshot.filter((u) => u.role === 'faculty' && u.status !== 'inactive');
+  const allStudents = allUsersSnapshot.filter((u) => u.role === 'student' && u.status !== 'inactive');
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDept, setSelectedDept] = useState('ALL');
+  const [syncingCourses, setSyncingCourses] = useState(false);
+
+  // Quick Faculty-to-Subject Allocation Panel State
+  const [allocDeptFilter, setAllocDeptFilter] = useState('ALL');
+  const [allocCourseId, setAllocCourseId] = useState<string>(() => storage.getCourses()[0]?.id || '');
+  const [allocFacultyIds, setAllocFacultyIds] = useState<string[]>(() => {
+    const first = storage.getCourses()[0];
+    if (!first) return [];
+    return first.facultyIds?.length ? first.facultyIds : first.facultyId ? [first.facultyId] : [];
+  });
+  const [savingAlloc, setSavingAlloc] = useState(false);
 
   // Modal State
   const [modalOpen, setModalOpen] = useState(isAddModalOpen);
@@ -56,12 +70,170 @@ export const CourseManagement: React.FC<CourseManagementProps> = ({
   const [code, setCode] = useState('');
   const [title, setTitle] = useState('');
   const [departmentId, setDepartmentId] = useState(departments[0]?.id || '');
-  const [facultyId, setFacultyId] = useState(facultyUsers[0]?.id || '');
+  const [selectedFacultyIds, setSelectedFacultyIds] = useState<string[]>(
+    facultyUsers[0]?.id ? [facultyUsers[0].id] : []
+  );
   const [credits, setCredits] = useState(3);
   const [description, setDescription] = useState('');
   const [syllabus, setSyllabus] = useState('');
   const [selectedStudentIds, setSelectedStudentIds] = useState<string[]>([]);
   const [formError, setFormError] = useState<string | null>(null);
+
+  const reloadCourseCatalog = React.useCallback(() => {
+    const freshCourses = storage.getCourses();
+    setCourses(freshCourses);
+    setDepartments(storage.getDepartments());
+    setAllUsersSnapshot(storage.getUsers());
+    setRefreshTrigger((prev) => prev + 1);
+  }, []);
+
+  const handleSyncCatalogFromServer = React.useCallback(
+    async (isManual = false) => {
+      setSyncingCourses(true);
+      try {
+        const res = await storage.syncFromDatabaseDetailed();
+        reloadCourseCatalog();
+        if (isManual) {
+          if (!res.ok) {
+            showToast({
+              type: 'error',
+              title: 'Sync Failed',
+              message: 'Could not reach the backend server.',
+            });
+          } else if (!res.authenticated) {
+            showToast({
+              type: 'warning',
+              title: 'Session Expired',
+              message: 'Please Sign Out and Sign In again to refresh course allocations.',
+            });
+          } else {
+            showToast({
+              type: 'success',
+              title: 'Catalog & Faculty Synced',
+              message: `Loaded ${storage.getCourses().length} course(s) from database.`,
+            });
+          }
+        }
+      } finally {
+        setSyncingCourses(false);
+      }
+    },
+    [reloadCourseCatalog, showToast]
+  );
+
+  React.useEffect(() => {
+    void handleSyncCatalogFromServer(false);
+    const onSynced = () => reloadCourseCatalog();
+    window.addEventListener('oass:db-synced', onSynced);
+    return () => window.removeEventListener('oass:db-synced', onSynced);
+  }, [handleSyncCatalogFromServer, reloadCourseCatalog]);
+
+  const selectCourseForAllocation = (courseIdToSelect: string) => {
+    setAllocCourseId(courseIdToSelect);
+    const target = storage.getCourses().find((c) => c.id === courseIdToSelect);
+    if (target) {
+      const fIds =
+        target.facultyIds && target.facultyIds.length > 0
+          ? target.facultyIds
+          : target.facultyId
+          ? [target.facultyId]
+          : [];
+      setAllocFacultyIds(fIds);
+    } else {
+      setAllocFacultyIds([]);
+    }
+  };
+
+  const toggleAllocFaculty = (fid: string) => {
+    setAllocFacultyIds((prev) =>
+      prev.includes(fid) ? prev.filter((id) => id !== fid) : [...prev, fid]
+    );
+  };
+
+  const handleSaveQuickAllocation = async () => {
+    const targetCourse = storage.getCourseById(allocCourseId);
+    if (!targetCourse) {
+      showToast({
+        type: 'error',
+        title: 'Select a Course',
+        message: 'Please choose a subject/course first.',
+      });
+      return;
+    }
+    if (allocFacultyIds.length === 0) {
+      showToast({
+        type: 'error',
+        title: 'Select Teacher(s)',
+        message: 'Please appoint at least one faculty member to this subject.',
+      });
+      return;
+    }
+
+    setSavingAlloc(true);
+    try {
+      const prevIds = new Set(
+        targetCourse.facultyIds?.length
+          ? targetCourse.facultyIds
+          : targetCourse.facultyId
+          ? [targetCourse.facultyId]
+          : []
+      );
+      const assignedObjects = facultyUsers.filter((f) => allocFacultyIds.includes(f.id));
+      const names = assignedObjects.map((f) => f.name);
+      const targetDeptId =
+        allocDeptFilter !== 'ALL' ? allocDeptFilter : targetCourse.departmentId;
+      const targetDept = departments.find((d) => d.id === targetDeptId);
+
+      const updated = storage.updateCourse(
+        targetCourse.id,
+        {
+          departmentId: targetDeptId,
+          departmentCode: targetDept?.code || targetCourse.departmentCode,
+          departmentName: targetDept?.name || targetCourse.departmentName,
+          facultyId: allocFacultyIds[0],
+          facultyIds: allocFacultyIds,
+          facultyName: names[0] || 'Assigned Faculty',
+          facultyNames: names,
+        },
+        currentUser || undefined
+      );
+
+      const apiRes = await storage.syncCourseToServer(updated);
+      reloadCourseCatalog();
+
+      for (const f of assignedObjects) {
+        if (!prevIds.has(f.id)) {
+          sendCourseAssignedEmail({
+            facultyId: f.id,
+            facultyEmail: f.email,
+            facultyName: f.name,
+            courseCode: updated.code || updated.courseCode,
+            courseName: updated.title || updated.courseName,
+            departmentName: updated.departmentName || 'Department',
+            semester: updated.semester || 1,
+            credits: updated.credits,
+            assignedBy: currentUser?.name || 'Administrator',
+          });
+        }
+      }
+
+      if (apiRes.success) {
+        showToast({
+          type: 'success',
+          title: 'Faculty Allocation Saved',
+          message: `${updated.code} (${updated.departmentName || 'Department'}) is now assigned to ${names.join(', ')}.`,
+        });
+      } else {
+        showToast({
+          type: 'warning',
+          title: 'Saved Locally (Server Sync Pending)',
+          message: apiRes.error || 'Could not confirm backend database write.',
+        });
+      }
+    } finally {
+      setSavingAlloc(false);
+    }
+  };
 
 
   const activeCourseForDocs = selectedCourseForDocs
@@ -109,15 +281,17 @@ export const CourseManagement: React.FC<CourseManagementProps> = ({
   }, [isAddModalOpen]);
 
   const resetForm = () => {
+    const defaultDeptId = departments[0]?.id || '';
     setEditingCourse(null);
     setCode('');
     setTitle('');
-    setDepartmentId(departments[0]?.id || '');
-    setFacultyId(facultyUsers[0]?.id || '');
+    setDepartmentId(defaultDeptId);
+    setSelectedFacultyIds(facultyUsers[0]?.id ? [facultyUsers[0].id] : []);
     setCredits(3);
     setDescription('');
     setSyllabus('');
-    setSelectedStudentIds(allStudents.slice(0, 3).map((s) => s.id));
+    const deptStudents = allStudents.filter((s) => !defaultDeptId || s.departmentId === defaultDeptId);
+    setSelectedStudentIds((deptStudents.length > 0 ? deptStudents : allStudents).map((s) => s.id));
     setFormError(null);
   };
 
@@ -126,13 +300,25 @@ export const CourseManagement: React.FC<CourseManagementProps> = ({
     setCode(c.code || c.courseCode || '');
     setTitle(c.title || c.courseName || '');
     setDepartmentId(c.departmentId || '');
-    setFacultyId(c.facultyId || (c.facultyIds && c.facultyIds[0]) || '');
+    const initialFacIds =
+      c.facultyIds && c.facultyIds.length > 0
+        ? c.facultyIds
+        : c.facultyId
+        ? [c.facultyId]
+        : [];
+    setSelectedFacultyIds(initialFacIds);
     setCredits(c.credits || 3);
     setDescription(c.description || '');
     setSyllabus(c.syllabus || '');
     setSelectedStudentIds(c.enrolledStudentIds || []);
     setFormError(null);
     setModalOpen(true);
+  };
+
+  const toggleModalFaculty = (fid: string) => {
+    setSelectedFacultyIds((prev) =>
+      prev.includes(fid) ? prev.filter((id) => id !== fid) : [...prev, fid]
+    );
   };
 
   const handleSaveCourse = async (e: React.FormEvent) => {
@@ -144,15 +330,26 @@ export const CourseManagement: React.FC<CourseManagementProps> = ({
       return;
     }
 
-    const assignedFaculty = facultyUsers.find((f) => f.id === facultyId);
+    if (selectedFacultyIds.length === 0) {
+      setFormError('Please assign at least one faculty instructor to this course.');
+      return;
+    }
+
+    const assignedFacultyList = facultyUsers.filter((f) => selectedFacultyIds.includes(f.id));
+    const assignedNames = assignedFacultyList.map((f) => f.name);
+    const deptObj = departments.find((d) => d.id === departmentId);
 
     try {
       const courseData: any = {
         code: code.trim().toUpperCase(),
         title: title.trim(),
         departmentId,
-        facultyId,
-        facultyName: assignedFaculty?.name || 'Assigned Faculty',
+        departmentCode: deptObj?.code || '',
+        departmentName: deptObj?.name || 'Department',
+        facultyId: selectedFacultyIds[0],
+        facultyIds: selectedFacultyIds,
+        facultyName: assignedNames[0] || 'Assigned Faculty',
+        facultyNames: assignedNames,
         credits: Number(credits),
         description: description.trim(),
         syllabus: syllabus.trim(),
@@ -161,29 +358,40 @@ export const CourseManagement: React.FC<CourseManagementProps> = ({
 
       let saved: Course;
       if (editingCourse) {
+        const prevIds = new Set(
+          editingCourse.facultyIds?.length
+            ? editingCourse.facultyIds
+            : editingCourse.facultyId
+            ? [editingCourse.facultyId]
+            : []
+        );
         saved = storage.updateCourse(editingCourse.id, courseData, currentUser || undefined);
-        setCourses(courses.map((c) => (c.id === saved.id ? saved : c)));
-        if (assignedFaculty && editingCourse.facultyId !== facultyId) {
-          sendCourseAssignedEmail({
-            facultyId: assignedFaculty.id,
-            facultyEmail: assignedFaculty.email,
-            facultyName: assignedFaculty.name,
-            courseCode: saved.code || saved.courseCode,
-            courseName: saved.title || saved.courseName,
-            departmentName: saved.departmentName || 'Computer Science Department',
-            semester: saved.semester || 1,
-            credits: saved.credits,
-            assignedBy: currentUser?.name || 'Administrator',
-          });
+        await storage.syncCourseToServer(saved);
+        setCourses(storage.getCourses());
+        for (const fac of assignedFacultyList) {
+          if (!prevIds.has(fac.id)) {
+            sendCourseAssignedEmail({
+              facultyId: fac.id,
+              facultyEmail: fac.email,
+              facultyName: fac.name,
+              courseCode: saved.code || saved.courseCode,
+              courseName: saved.title || saved.courseName,
+              departmentName: saved.departmentName || 'Computer Science Department',
+              semester: saved.semester || 1,
+              credits: saved.credits,
+              assignedBy: currentUser?.name || 'Administrator',
+            });
+          }
         }
       } else {
         saved = storage.createCourse(courseData, currentUser || undefined);
-        setCourses([...courses, saved]);
-        if (assignedFaculty) {
+        await storage.syncCourseToServer(saved);
+        setCourses(storage.getCourses());
+        for (const fac of assignedFacultyList) {
           sendCourseAssignedEmail({
-            facultyId: assignedFaculty.id,
-            facultyEmail: assignedFaculty.email,
-            facultyName: assignedFaculty.name,
+            facultyId: fac.id,
+            facultyEmail: fac.email,
+            facultyName: fac.name,
             courseCode: saved.code || saved.courseCode,
             courseName: saved.title || saved.courseName,
             departmentName: saved.departmentName || 'Computer Science Department',
@@ -198,7 +406,8 @@ export const CourseManagement: React.FC<CourseManagementProps> = ({
             (u) =>
               u.email &&
               u.status === 'active' &&
-              (u.role === 'faculty' || u.role === 'student')
+              (u.role === 'faculty' || u.role === 'student') &&
+              (!saved.departmentId || !u.departmentId || u.departmentId === saved.departmentId)
           )
           .map((u) => ({ email: u.email, name: u.name, role: u.role }));
         sendCourseOrAssignmentAnnouncementEmail({
@@ -210,7 +419,7 @@ export const CourseManagement: React.FC<CourseManagementProps> = ({
           title: `${saved.code || saved.courseCode} — ${saved.title || saved.courseName}`,
           description:
             saved.description ||
-            `A new course has been added to the curriculum (Assigned Faculty: ${assignedFaculty?.name || 'Faculty'}).`,
+            `A new course has been added to ${saved.departmentName || 'the curriculum'} (Assigned Faculty: ${assignedNames.join(', ') || 'Faculty'}).`,
           semester: saved.semester || 1,
           announcedBy: currentUser?.name || 'Administrator',
           extraRecipients: recipients,
@@ -219,8 +428,8 @@ export const CourseManagement: React.FC<CourseManagementProps> = ({
 
       showToast({
         type: 'success',
-        title: editingCourse ? 'Course Updated' : 'Course Added',
-        message: `${saved.code} — ${saved.title} has been saved successfully.`,
+        title: editingCourse ? 'Course & Faculty Updated' : 'Course Added',
+        message: `${saved.code} — ${saved.title} (${assignedNames.join(', ')}) saved to database.`,
       });
 
       setModalOpen(false);
@@ -270,22 +479,152 @@ export const CourseManagement: React.FC<CourseManagementProps> = ({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-white">Course Catalog Management</h1>
+          <h1 className="text-xl font-bold text-slate-900 dark:text-white">Course & Faculty Allocation</h1>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Manage degree curriculum, instructor assignments, credit allocations, and enrolled student rosters
+            Appoint faculty instructors to subjects & departments, and manage student rosters
           </p>
         </div>
 
-        <button
-          onClick={() => {
-            resetForm();
-            setModalOpen(true);
-          }}
-          className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold shadow-xs flex items-center gap-2"
-        >
-          <PlusCircle className="w-4 h-4" />
-          Add Course
-        </button>
+        <div className="flex items-center gap-2.5">
+          <button
+            id="courses-sync-db-btn"
+            type="button"
+            disabled={syncingCourses}
+            onClick={() => void handleSyncCatalogFromServer(true)}
+            className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 shadow-xs cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-blue-600 ${syncingCourses ? 'animate-spin' : ''}`} />
+            {syncingCourses ? 'Syncing...' : 'Sync DB'}
+          </button>
+          <button
+            id="add-course-btn"
+            type="button"
+            onClick={() => {
+              resetForm();
+              setModalOpen(true);
+            }}
+            className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold shadow-xs flex items-center gap-2 cursor-pointer"
+          >
+            <PlusCircle className="w-4 h-4" />
+            Add Course
+          </button>
+        </div>
+      </div>
+
+      {/* Quick Faculty-to-Subject & Department Allocation Card */}
+      <div
+        id="faculty-allocation-panel"
+        className="p-5 rounded-2xl bg-gradient-to-br from-indigo-50/80 via-white to-purple-50/60 dark:from-slate-900 dark:via-slate-900 dark:to-indigo-950/30 border border-indigo-200/80 dark:border-indigo-900/50 shadow-xs space-y-4"
+      >
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs">
+              <UserCheck className="w-4 h-4" />
+            </div>
+            <div>
+              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+                Appoint Faculty Teacher(s) to Subject & Department
+              </h2>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Only the appointed faculty instructor(s) can view & evaluate submissions from students of that department & subject.
+              </p>
+            </div>
+          </div>
+          <button
+            id="save-faculty-allocation-btn"
+            type="button"
+            disabled={savingAlloc || !allocCourseId}
+            onClick={() => void handleSaveQuickAllocation()}
+            className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-semibold shadow-xs flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
+          >
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            {savingAlloc ? 'Saving...' : 'Save Faculty Allocation'}
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+          <div>
+            <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              1. Department
+            </label>
+            <select
+              id="alloc-department-select"
+              value={allocDeptFilter}
+              onChange={(e) => {
+                const deptVal = e.target.value;
+                setAllocDeptFilter(deptVal);
+                const matching =
+                  deptVal === 'ALL' ? courses : courses.filter((c) => c.departmentId === deptVal);
+                if (matching.length > 0 && !matching.some((c) => c.id === allocCourseId)) {
+                  selectCourseForAllocation(matching[0].id);
+                }
+              }}
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+            >
+              <option value="ALL">Keep Subject&apos;s Department / Filter All</option>
+              {departments.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {d.name} ({d.code})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="md:col-span-2">
+            <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              2. Subject / Course
+            </label>
+            <select
+              id="alloc-course-select"
+              value={allocCourseId}
+              onChange={(e) => selectCourseForAllocation(e.target.value)}
+              className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+            >
+              {(allocDeptFilter === 'ALL'
+                ? courses
+                : courses.filter((c) => c.departmentId === allocDeptFilter)
+              ).map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.code || c.courseCode} — {c.title || c.courseName} ({c.departmentName || 'Dept'})
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className="text-xs">
+          <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+            3. Select Teacher(s) Who Will Teach & Review Submissions ({allocFacultyIds.length} selected)
+          </label>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-40 overflow-y-auto p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white/80 dark:bg-slate-900/60">
+            {facultyUsers.map((f) => {
+              const checked = allocFacultyIds.includes(f.id);
+              return (
+                <label
+                  key={f.id}
+                  className={`flex items-center gap-2 p-2 rounded-lg border transition-colors cursor-pointer ${
+                    checked
+                      ? 'bg-indigo-50 dark:bg-indigo-950/50 border-indigo-300 dark:border-indigo-700'
+                      : 'bg-slate-50/70 dark:bg-slate-800/40 border-slate-200/70 dark:border-slate-700/60 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleAllocFaculty(f.id)}
+                    className="rounded text-indigo-600 focus:ring-indigo-500"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold text-slate-900 dark:text-white truncate">{f.name}</p>
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                      {f.departmentName || 'Faculty'} • {f.employeeIdNumber || f.id}
+                    </p>
+                  </div>
+                </label>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
       {/* Filter and Search Bar */}
@@ -356,7 +695,21 @@ export const CourseManagement: React.FC<CourseManagementProps> = ({
                       </td>
 
                       <td className="py-3.5 px-4 text-slate-800 dark:text-slate-200 font-semibold">
-                        {c.facultyName}
+                        <div className="flex flex-wrap gap-1">
+                          {(c.facultyNames && c.facultyNames.length > 0
+                            ? c.facultyNames
+                            : c.facultyName
+                            ? [c.facultyName]
+                            : ['Unassigned']
+                          ).map((fname, idx) => (
+                            <span
+                              key={`${c.id}-fac-${idx}`}
+                              className="px-2 py-0.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/70 dark:border-indigo-800/70 text-[11px]"
+                            >
+                              {fname}
+                            </span>
+                          ))}
+                        </div>
                       </td>
 
                       <td className="py-3.5 px-4 text-slate-600 dark:text-slate-400 font-mono">
@@ -483,39 +836,47 @@ export const CourseManagement: React.FC<CourseManagementProps> = ({
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Department *
-                  </label>
-                  <select
-                    value={departmentId}
-                    onChange={(e) => setDepartmentId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                  >
-                    {departments.map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Department *
+                </label>
+                <select
+                  value={departmentId}
+                  onChange={(e) => setDepartmentId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                >
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name} ({d.code})
+                    </option>
+                  ))}
+                </select>
+              </div>
 
-                <div>
-                  <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Assigned Instructor *
-                  </label>
-                  <select
-                    value={facultyId}
-                    onChange={(e) => setFacultyId(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
-                  >
-                    {facultyUsers.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.name} ({f.employeeIdNumber})
-                      </option>
-                    ))}
-                  </select>
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Assigned Instructor(s) * ({selectedFacultyIds.length} selected)
+                </label>
+                <div className="max-h-36 overflow-y-auto border border-slate-200 dark:border-slate-700 rounded-xl p-2 space-y-1 bg-slate-50 dark:bg-slate-800/40">
+                  {facultyUsers.map((f) => (
+                    <label
+                      key={f.id}
+                      className="flex items-center justify-between gap-2 p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <input
+                          type="checkbox"
+                          checked={selectedFacultyIds.includes(f.id)}
+                          onChange={() => toggleModalFaculty(f.id)}
+                          className="rounded text-indigo-600 focus:ring-indigo-500"
+                        />
+                        <span className="text-slate-800 dark:text-slate-200 font-medium truncate">{f.name}</span>
+                      </div>
+                      <span className="text-[10px] text-slate-400 shrink-0">
+                        {f.departmentName || 'Faculty'} • {f.employeeIdNumber}
+                      </span>
+                    </label>
+                  ))}
                 </div>
               </div>
 

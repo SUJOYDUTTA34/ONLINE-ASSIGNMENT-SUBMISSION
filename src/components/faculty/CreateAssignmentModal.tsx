@@ -43,14 +43,11 @@ export const CreateAssignmentModal: React.FC<CreateAssignmentModalProps> = ({
   const { showToast } = useNotifications();
 
   const allCourses = storage.getCourses();
-  const matchedCourses = user
+  const facultyCourses = user
     ? user.role === 'admin'
       ? allCourses
-      : allCourses.filter(
-          (c) => c.facultyId === user.id || (c.facultyIds && c.facultyIds.includes(user.id))
-        )
+      : allCourses.filter((c) => storage.isCourseAssignedToFaculty(c, user.id))
     : [];
-  const facultyCourses = matchedCourses.length > 0 ? matchedCourses : allCourses;
 
   // Form State
   const [title, setTitle] = useState(initialAssignment?.title || '');

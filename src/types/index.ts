@@ -164,6 +164,12 @@ export interface Submission {
   courseId: string;
   courseCode: string;
   courseName: string;
+  departmentId?: string;
+  departmentName?: string;
+  facultyId?: string;
+  facultyIds?: string[];
+  facultyName?: string;
+  facultyNames?: string[];
   studentId: string;
   studentName: string;
   studentIdNumber: string;

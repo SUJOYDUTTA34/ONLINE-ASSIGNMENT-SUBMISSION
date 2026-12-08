@@ -1,5 +1,6 @@
 import React from 'react';
 import { Submission, Assignment } from '../../types';
+import { storage } from '../../services/storage';
 import { secureRandomHex } from '../../lib/security';
 import { X, CheckCircle2, Printer, Download, ShieldCheck, Clock } from 'lucide-react';
 
@@ -18,6 +19,17 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
 }) => {
   if (!isOpen || !submission) return null;
 
+  const evaluator = storage.getAssignedFacultyForCourseOrAssignment(
+    submission.courseId,
+    submission.assignmentId,
+    submission.facultyNames
+  );
+  const evaluatorDisplay =
+    submission.grade?.gradedByName ||
+    submission.grade?.facultyName ||
+    evaluator.names.join(', ') ||
+    evaluator.primaryName;
+
   const handlePrint = () => {
     window.print();
   };
@@ -33,6 +45,7 @@ Student Name:       ${submission.studentName}
 Student ID Number:  ${submission.studentIdNumber}
 Course:             ${submission.courseCode} - ${submission.courseName}
 Assignment:         ${submission.assignmentTitle}
+Assigned Evaluator: ${evaluatorDisplay}
 Submitted At:       ${new Date(submission.submittedAt).toLocaleString()}
 Status:             ${submission.isLate ? `LATE (${submission.lateDays} days, ${submission.latePenaltyPercent}% penalty)` : 'SUBMITTED ON TIME'}
 File Uploaded:      ${submission.fileName} (${submission.fileSize})
@@ -106,6 +119,10 @@ This document confirms that your coursework was securely received by the institu
             <div className="p-3 flex justify-between">
               <span className="text-slate-500 dark:text-slate-400 font-medium">Assignment</span>
               <span className="font-semibold text-slate-900 dark:text-white truncate max-w-[240px]">{submission.assignmentTitle}</span>
+            </div>
+            <div className="p-3 flex justify-between">
+              <span className="text-slate-500 dark:text-slate-400 font-medium">Assigned Evaluator</span>
+              <span className="font-semibold text-indigo-600 dark:text-indigo-400 truncate max-w-[240px]">{evaluatorDisplay}</span>
             </div>
             <div className="p-3 flex justify-between">
               <span className="text-slate-500 dark:text-slate-400 font-medium">File Uploaded</span>

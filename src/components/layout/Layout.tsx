@@ -69,11 +69,38 @@ export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding, onGoHome }) =
 
   useEffect(() => {
     const onSynced = () => setSyncTick((t) => t + 1);
+    const triggerSync = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        void storage.syncFromDatabase();
+      }
+    };
+    const onStorage = (ev: StorageEvent) => {
+      if (
+        !ev.key ||
+        ev.key === 'oass_submissions_v1' ||
+        ev.key === 'oass_assignments_v1' ||
+        ev.key === 'oass_users_v1'
+      ) {
+        setSyncTick((t) => t + 1);
+      }
+    };
+
     window.addEventListener('oass:db-synced', onSynced);
     window.addEventListener('oass:submissions-updated', onSynced);
+    window.addEventListener('focus', triggerSync);
+    window.addEventListener('storage', onStorage);
+    document.addEventListener('visibilitychange', triggerSync);
+
+    // Real-time background polling every 5 seconds so separate browsers stay in sync automatically
+    const intervalId = window.setInterval(triggerSync, 5000);
+
     return () => {
       window.removeEventListener('oass:db-synced', onSynced);
       window.removeEventListener('oass:submissions-updated', onSynced);
+      window.removeEventListener('focus', triggerSync);
+      window.removeEventListener('storage', onStorage);
+      document.removeEventListener('visibilitychange', triggerSync);
+      window.clearInterval(intervalId);
     };
   }, []);
 
@@ -204,6 +231,7 @@ export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding, onGoHome }) =
           return (
             <FacultyAssignments
               onOpenCreateModal={() => setCreateAssignmentOpen(true)}
+              onSelectAssignmentSubmissions={() => handleTabChange('submissions')}
             />
           );
         case 'submissions':
@@ -276,6 +304,7 @@ export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding, onGoHome }) =
           return (
             <FacultyAssignments
               onOpenCreateModal={() => setCreateAssignmentOpen(true)}
+              onSelectAssignmentSubmissions={() => handleTabChange('submissions-admin')}
             />
           );
         case 'submissions-admin':

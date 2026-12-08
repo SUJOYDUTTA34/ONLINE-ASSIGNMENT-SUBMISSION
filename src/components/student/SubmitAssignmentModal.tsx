@@ -540,6 +540,11 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
 
   if (!isOpen || !assignment || !user) return null;
 
+  const assignedEvaluator = storage.getAssignedFacultyForCourseOrAssignment(
+    assignment.courseId,
+    assignment.id
+  );
+
   return (
     <>
       <input
@@ -684,6 +689,31 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
                           </span>
                         </div>
                       )}
+                    </div>
+                  </div>
+
+                  {/* Post-Submit Assigned Evaluator Box */}
+                  <div
+                    id="post-submit-evaluator-card"
+                    className="pt-2 border-t border-neutral-200/70 dark:border-neutral-800"
+                  >
+                    <div className="p-3 rounded-xl bg-blue-50/90 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/70 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
+                          <GraduationCap className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <span className="block text-[9px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">
+                            Assigned Reviewing Faculty (Evaluator)
+                          </span>
+                          <p className="text-xs font-bold text-neutral-900 dark:text-white truncate">
+                            {assignedEvaluator.names.join(', ') || assignedEvaluator.primaryName}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white dark:bg-neutral-900 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 shrink-0">
+                        {assignedEvaluator.departmentName || assignment.courseCode}
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -1054,7 +1084,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
                 </div>
 
                 {/* Comments / Notes */}
-                <div className="space-y-1.5 mb-5">
+                <div className="space-y-1.5 mb-4">
                   <Label className="text-xs font-medium text-neutral-700 dark:text-neutral-300">
                     Notes / Explanation for Faculty (Optional)
                   </Label>
@@ -1064,6 +1094,32 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
                     placeholder="Provide any additional comments or notes regarding your submission..."
                     className="rounded-xl h-10 text-xs"
                   />
+                </div>
+
+                {/* Pre-Submit Assigned Reviewing Faculty Banner */}
+                <div
+                  id="assigned-evaluator-preview"
+                  className="mb-5 p-3.5 rounded-xl bg-blue-50/80 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-900/60 flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
+                      <GraduationCap className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <span className="block text-[10px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">
+                        Assigned Evaluator (Who Will Review This Submission)
+                      </span>
+                      <p className="text-xs font-bold text-neutral-900 dark:text-white truncate">
+                        {assignedEvaluator.names.join(', ') || assignedEvaluator.primaryName}
+                      </p>
+                    </div>
+                  </div>
+                  <Badge
+                    variant="outline"
+                    className="text-[10px] font-semibold bg-white dark:bg-neutral-900 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 shrink-0"
+                  >
+                    {assignedEvaluator.departmentName || assignment.courseCode}
+                  </Badge>
                 </div>
 
                 {/* Error Banner */}

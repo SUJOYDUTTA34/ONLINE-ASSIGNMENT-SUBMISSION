@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
@@ -15,6 +15,7 @@ import {
   Award,
   UploadCloud,
   Calendar,
+  RefreshCw,
 } from 'lucide-react';
 
 interface FacultyAssignmentsProps {
@@ -29,17 +30,11 @@ export const FacultyAssignments: React.FC<FacultyAssignmentsProps> = ({
   const { user } = useAuth();
   const { showToast } = useNotifications();
 
-  if (!user) return null;
-
-  const allCourses = storage.getCourses();
-  const matchedCourses = user.role === 'admin'
-    ? allCourses
-    : allCourses.filter(
-        (c) => c.facultyId === user.id || (c.facultyIds && c.facultyIds.includes(user.id))
-      );
-  const courses = matchedCourses.length > 0 ? matchedCourses : allCourses;
-
-  const [assignments, setAssignments] = useState<Assignment[]>(() => storage.getAssignments(user));
+  const [assignments, setAssignments] = useState<Assignment[]>(() =>
+    user ? storage.getAssignments(user) : []
+  );
+  const [syncing, setSyncing] = useState(false);
+  const [, setSyncTick] = useState(0);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCourse, setSelectedCourse] = useState('ALL');
@@ -47,6 +42,66 @@ export const FacultyAssignments: React.FC<FacultyAssignmentsProps> = ({
 
   // Edit Modal State
   const [editingAssignment, setEditingAssignment] = useState<Assignment | null>(null);
+
+  const reloadAssignments = useCallback(() => {
+    if (!user) return;
+    setAssignments(storage.getAssignments(user));
+    setSyncTick((t) => t + 1);
+  }, [user]);
+
+  const handleSyncFromServer = useCallback(
+    async (isManual = false) => {
+      setSyncing(true);
+      try {
+        const syncRes = await storage.syncFromDatabaseDetailed();
+        reloadAssignments();
+        if (isManual) {
+          if (!syncRes.ok) {
+            showToast({
+              type: 'error',
+              title: 'Refresh Failed',
+              message: 'Could not connect to the backend server to fetch latest assignments.',
+            });
+          } else if (!syncRes.authenticated) {
+            showToast({
+              type: 'warning',
+              title: 'Session Expired on Server',
+              message: 'Please Sign Out and Sign In again to load live assignments from the database.',
+            });
+          } else {
+            const latestCount = user ? storage.getAssignments(user).length : syncRes.assignmentsCount;
+            showToast({
+              type: 'success',
+              title: 'Assignments Synced',
+              message: `Loaded ${latestCount} assignment(s) and ${syncRes.submissionsCount} submission(s).`,
+            });
+          }
+        }
+      } finally {
+        setSyncing(false);
+      }
+    },
+    [reloadAssignments, showToast, user]
+  );
+
+  useEffect(() => {
+    if (!user) return;
+    void handleSyncFromServer(false);
+    const onSynced = () => reloadAssignments();
+    window.addEventListener('oass:db-synced', onSynced);
+    window.addEventListener('oass:submissions-updated', onSynced);
+    return () => {
+      window.removeEventListener('oass:db-synced', onSynced);
+      window.removeEventListener('oass:submissions-updated', onSynced);
+    };
+  }, [user, handleSyncFromServer, reloadAssignments]);
+
+  if (!user) return null;
+
+  const allCourses = storage.getCourses();
+  const courses = user.role === 'admin'
+    ? allCourses
+    : allCourses.filter((c) => storage.isCourseAssignedToFaculty(c, user.id));
 
   const filteredAssignments = assignments.filter((a) => {
     const matchesSearch =
@@ -90,13 +145,25 @@ export const FacultyAssignments: React.FC<FacultyAssignmentsProps> = ({
           </p>
         </div>
 
-        <button
-          onClick={onOpenCreateModal}
-          className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs flex items-center gap-2"
-        >
-          <PlusCircle className="w-4 h-4" />
-          Create New Assignment
-        </button>
+        <div className="flex items-center gap-2.5">
+          <button
+            id="assignments-refresh-btn"
+            type="button"
+            onClick={() => void handleSyncFromServer(true)}
+            disabled={syncing}
+            className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 shadow-xs disabled:opacity-60 cursor-pointer"
+          >
+            <RefreshCw className={`w-4 h-4 text-blue-600 ${syncing ? 'animate-spin' : ''}`} />
+            {syncing ? 'Syncing...' : 'Refresh'}
+          </button>
+          <button
+            onClick={onOpenCreateModal}
+            className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs flex items-center gap-2 cursor-pointer"
+          >
+            <PlusCircle className="w-4 h-4" />
+            Create New Assignment
+          </button>
+        </div>
       </div>
 
       {/* Filter and Search Bar */}

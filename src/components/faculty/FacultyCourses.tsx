@@ -28,14 +28,21 @@ export const FacultyCourses: React.FC = () => {
   const [isAddCourseModalOpen, setIsAddCourseModalOpen] = useState(false);
   const [refreshTrigger, setRefreshTrigger] = useState(0);
 
+  React.useEffect(() => {
+    const onSynced = () => setRefreshTrigger((prev) => prev + 1);
+    window.addEventListener('oass:db-synced', onSynced);
+    window.addEventListener('oass:submissions-updated', onSynced);
+    return () => {
+      window.removeEventListener('oass:db-synced', onSynced);
+      window.removeEventListener('oass:submissions-updated', onSynced);
+    };
+  }, []);
 
   if (!user) return null;
 
   // Re-read courses dynamically so newly uploaded/deleted docs show up instantly
-  const courses = storage.getCourses().filter(
-    (c) => c.facultyId === user.id || (c.facultyIds && c.facultyIds.includes(user.id))
-  );
-  const assignments = storage.getAssignments();
+  const courses = storage.getCoursesForUser(user);
+  const assignments = storage.getAssignments(user);
   const allUsers = storage.getUsers(user);
 
   const enrolledStudents: User[] = selectedCourseForRoster

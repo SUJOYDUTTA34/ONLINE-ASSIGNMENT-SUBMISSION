@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { motion } from 'motion/react';
 import { useAuth } from '../../context/AuthContext';
+import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
-import { Submission, Assignment } from '../../types';
+import { Submission } from '../../types';
 import {
   BookOpen,
   FileText,
@@ -15,6 +16,7 @@ import {
   Users,
   ChevronRight,
   Sparkles,
+  RefreshCw,
 } from 'lucide-react';
 
 interface FacultyDashboardProps {
@@ -29,20 +31,62 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
   onNavigateTab,
 }) => {
   const { user } = useAuth();
+  const { showToast } = useNotifications();
+  const [syncing, setSyncing] = useState(false);
+  const [, setSyncTick] = useState(0);
+
+  const handleSyncDashboard = useCallback(
+    async (isManual = false) => {
+      setSyncing(true);
+      try {
+        const res = await storage.syncFromDatabaseDetailed();
+        setSyncTick((t) => t + 1);
+        if (isManual) {
+          if (!res.ok) {
+            showToast({
+              type: 'error',
+              title: 'Sync Failed',
+              message: 'Could not reach the backend server to refresh live submissions.',
+            });
+          } else if (!res.authenticated) {
+            showToast({
+              type: 'warning',
+              title: 'Session Expired',
+              message: 'Please Sign Out and Sign In again to refresh live records.',
+            });
+          } else {
+            const subCount = user ? storage.getSubmissions(user).length : res.submissionsCount;
+            showToast({
+              type: 'success',
+              title: 'Portal Synced',
+              message: `Loaded ${subCount} submission(s) for your assigned subjects.`,
+            });
+          }
+        }
+      } finally {
+        setSyncing(false);
+      }
+    },
+    [showToast, user]
+  );
+
+  useEffect(() => {
+    if (!user) return;
+    void handleSyncDashboard(false);
+    const onSynced = () => setSyncTick((t) => t + 1);
+    window.addEventListener('oass:db-synced', onSynced);
+    window.addEventListener('oass:submissions-updated', onSynced);
+    return () => {
+      window.removeEventListener('oass:db-synced', onSynced);
+      window.removeEventListener('oass:submissions-updated', onSynced);
+    };
+  }, [user, handleSyncDashboard]);
+
   if (!user) return null;
 
-  const courses = storage.getCourses().filter(
-    (c) => c.facultyId === user.id || (c.facultyIds && c.facultyIds.includes(user.id))
-  );
-  const facultyCourseIds = courses.map((c) => c.id);
-
-  const assignments = storage
-    .getAssignments(user)
-    .filter((a) => facultyCourseIds.includes(a.courseId) || a.facultyId === user.id);
-  const facultyAssignmentIds = new Set(assignments.map((a) => a.id));
-  const submissions = storage
-    .getSubmissions(user)
-    .filter((s) => facultyCourseIds.includes(s.courseId) || facultyAssignmentIds.has(s.assignmentId));
+  const courses = storage.getCoursesForUser(user);
+  const assignments = storage.getAssignments(user);
+  const submissions = storage.getSubmissions(user);
 
   const totalCourses = courses.length;
   const activeAssignments = assignments.filter((a) => a.status === 'published').length;
@@ -84,6 +128,18 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            <motion.button
+              whileHover={{ scale: 1.03 }}
+              whileTap={{ scale: 0.97 }}
+              id="faculty-dashboard-refresh-btn"
+              type="button"
+              disabled={syncing}
+              onClick={() => void handleSyncDashboard(true)}
+              className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white transition-all backdrop-blur-xs flex items-center gap-2 cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />
+              {syncing ? 'Syncing...' : 'Sync DB'}
+            </motion.button>
             <motion.button
               whileHover={{ scale: 1.03 }}
               whileTap={{ scale: 0.97 }}

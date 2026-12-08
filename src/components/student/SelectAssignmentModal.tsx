@@ -35,14 +35,7 @@ export const SelectAssignmentModal: React.FC<SelectAssignmentModalProps> = ({
 
   if (!isOpen || !user) return null;
 
-  const allCourses = storage.getCourses();
-  const enrolledCourses = allCourses.filter(
-    (c) =>
-      c.enrolledStudentIds?.includes(user.id) ||
-      (user.enrolledCourseIds && user.enrolledCourseIds.includes(c.id)) ||
-      user.role === 'admin'
-  );
-  const activeCourses = enrolledCourses.length > 0 ? enrolledCourses : allCourses;
+  const activeCourses = storage.getCoursesForUser(user);
 
   const assignments = storage
     .getAssignments(user)
@@ -298,6 +291,10 @@ export const SelectAssignmentModal: React.FC<SelectAssignmentModalProps> = ({
                         <span>Max Marks: {asg.maxMarks}</span>
                         <span>•</span>
                         <span>Max Size: {asg.maxFileSizeMb || 100} MB</span>
+                        <span>•</span>
+                        <span className="text-indigo-600 dark:text-indigo-400 font-semibold">
+                          Evaluator: {storage.getAssignedFacultyForCourseOrAssignment(asg.courseId, asg.id).primaryName}
+                        </span>
                       </div>
                     </div>
 

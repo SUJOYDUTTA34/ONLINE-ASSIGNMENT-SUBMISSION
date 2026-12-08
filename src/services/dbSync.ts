@@ -160,6 +160,7 @@ async function fetchWithTimeout(
 
 export interface BootstrapResponse {
   authenticated: boolean;
+  mode?: string;
   data: BootstrapPayload;
 }
 
@@ -170,10 +171,15 @@ export interface BootstrapResponse {
 export async function fetchBootstrapResponseFromApi(): Promise<BootstrapResponse | null> {
   try {
     const res = await fetchWithTimeout(
-      getApiUrl('/api/db/bootstrap'),
+      getApiUrl(`/api/db/bootstrap?_t=${Date.now()}`),
       {
         method: 'GET',
-        headers: getAuthHeaders({ Accept: 'application/json' }),
+        cache: 'no-store',
+        headers: getAuthHeaders({
+          Accept: 'application/json',
+          'Cache-Control': 'no-cache, no-store',
+          Pragma: 'no-cache',
+        }),
       },
       12000
     );
@@ -182,6 +188,7 @@ export async function fetchBootstrapResponseFromApi(): Promise<BootstrapResponse
     if (!json?.success || !json?.data) return null;
     return {
       authenticated: Boolean(json.authenticated),
+      mode: json.mode,
       data: json.data as BootstrapPayload,
     };
   } catch {
@@ -223,19 +230,18 @@ export async function fetchServerSessionStatus(): Promise<{
   }
 }
 
-/**
- * Awaited submission sync to the backend database API.
- */
-export async function syncSubmissionToApi(
-  submission: unknown
+async function postJsonToApi(
+  path: string,
+  payload: unknown,
+  fallbackError: string
 ): Promise<{ success: boolean; error?: string }> {
   try {
     const res = await fetchWithTimeout(
-      getApiUrl('/api/db/submissions'),
+      getApiUrl(`/api/db${path}`),
       {
         method: 'POST',
         headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify(submission),
+        body: JSON.stringify(payload),
       },
       15000
     );
@@ -250,9 +256,27 @@ export async function syncSubmissionToApi(
   } catch (err: any) {
     return {
       success: false,
-      error: err?.message || 'Network error syncing submission.',
+      error: err?.message || fallbackError,
     };
   }
+}
+
+/**
+ * Awaited submission sync to the backend database API.
+ */
+export async function syncSubmissionToApi(
+  submission: unknown
+): Promise<{ success: boolean; error?: string }> {
+  return postJsonToApi('/submissions', submission, 'Network error syncing submission.');
+}
+
+/**
+ * Awaited course & faculty-allocation sync to the backend database API.
+ */
+export async function syncCourseToApi(
+  course: unknown
+): Promise<{ success: boolean; error?: string }> {
+  return postJsonToApi('/courses', course, 'Network error syncing course.');
 }
 
 /**

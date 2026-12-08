@@ -45,19 +45,44 @@ export const FacultySubmissions: React.FC<FacultySubmissionsProps> = ({
     setSubmissions(storage.getSubmissions(user));
   }, [user]);
 
-  const handleSyncFromServer = useCallback(async () => {
-    setSyncing(true);
-    try {
-      await storage.syncFromDatabase();
-      reloadSubmissions();
-    } finally {
-      setSyncing(false);
-    }
-  }, [reloadSubmissions]);
+  const handleSyncFromServer = useCallback(
+    async (isManual = false) => {
+      setSyncing(true);
+      try {
+        const syncRes = await storage.syncFromDatabaseDetailed();
+        reloadSubmissions();
+        if (isManual) {
+          if (!syncRes.ok) {
+            showToast({
+              type: 'error',
+              title: 'Refresh Failed',
+              message: 'Could not connect to the backend server to fetch latest submissions.',
+            });
+          } else if (!syncRes.authenticated) {
+            showToast({
+              type: 'warning',
+              title: 'Session Expired on Server',
+              message: 'Please Sign Out and Sign In again to view live submissions from the database.',
+            });
+          } else {
+            const latestCount = user ? storage.getSubmissions(user).length : syncRes.submissionsCount;
+            showToast({
+              type: 'success',
+              title: 'Submissions Refreshed',
+              message: `Synced ${latestCount} submission(s) from ${syncRes.mode || 'database'}.`,
+            });
+          }
+        }
+      } finally {
+        setSyncing(false);
+      }
+    },
+    [reloadSubmissions, showToast, user]
+  );
 
   useEffect(() => {
     if (!user) return;
-    void handleSyncFromServer();
+    void handleSyncFromServer(false);
     const onSynced = () => reloadSubmissions();
     window.addEventListener('oass:db-synced', onSynced);
     window.addEventListener('oass:submissions-updated', onSynced);
@@ -83,12 +108,9 @@ export const FacultySubmissions: React.FC<FacultySubmissionsProps> = ({
   if (!user) return null;
 
   const allCourses = storage.getCourses();
-  const matchedCourses = user.role === 'admin'
+  const courses = user.role === 'admin'
     ? allCourses
-    : allCourses.filter(
-        (c) => c.facultyId === user.id || (c.facultyIds && c.facultyIds.includes(user.id))
-      );
-  const courses = matchedCourses.length > 0 ? matchedCourses : allCourses;
+    : allCourses.filter((c) => storage.isCourseAssignedToFaculty(c, user.id));
   const facultyCourseIds = courses.map((c) => c.id);
 
   const assignments = storage.getAssignments(user);
@@ -115,10 +137,12 @@ export const FacultySubmissions: React.FC<FacultySubmissionsProps> = ({
 
   const filteredSubmissions = submissions.filter((s) => {
     // Search filter
+    const q = searchQuery.toLowerCase();
     const matchesSearch =
-      s.studentName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      s.studentIdNumber.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      s.assignmentTitle.toLowerCase().includes(searchQuery.toLowerCase());
+      (s.studentName || '').toLowerCase().includes(q) ||
+      (s.studentIdNumber || '').toLowerCase().includes(q) ||
+      (s.assignmentTitle || '').toLowerCase().includes(q) ||
+      (s.fileName || '').toLowerCase().includes(q);
 
     if (!matchesSearch) return false;
 
@@ -199,8 +223,9 @@ export const FacultySubmissions: React.FC<FacultySubmissionsProps> = ({
         </div>
         <div className="flex items-center gap-2.5">
           <button
+            id="submissions-refresh-btn"
             type="button"
-            onClick={handleSyncFromServer}
+            onClick={() => void handleSyncFromServer(true)}
             disabled={syncing}
             className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 shadow-xs disabled:opacity-60 cursor-pointer"
           >

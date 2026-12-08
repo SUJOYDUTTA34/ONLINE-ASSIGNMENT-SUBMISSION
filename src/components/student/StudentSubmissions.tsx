@@ -20,6 +20,8 @@ import {
   Trash2,
   ShieldCheck,
   X,
+  RefreshCw,
+  GraduationCap,
 } from 'lucide-react';
 import { useNotifications } from '../../context/NotificationContext';
 
@@ -64,6 +66,36 @@ export const StudentSubmissions: React.FC<StudentSubmissionsProps> = ({
   const [selectedFeedbackSubmission, setSelectedFeedbackSubmission] = useState<Submission | null>(null);
   const [selectedMetadataSubmission, setSelectedMetadataSubmission] = useState<Submission | null>(null);
   const [submissionToDelete, setSubmissionToDelete] = useState<Submission | null>(null);
+  const [syncing, setSyncing] = useState(false);
+
+  const handleManualRefresh = async () => {
+    setSyncing(true);
+    try {
+      const res = await storage.syncFromDatabaseDetailed();
+      reloadStudentSubmissions();
+      if (!res.ok) {
+        showToast({
+          type: 'error',
+          title: 'Refresh Failed',
+          message: 'Could not reach the backend server.',
+        });
+      } else if (!res.authenticated) {
+        showToast({
+          type: 'warning',
+          title: 'Session Expired',
+          message: 'Please Sign Out and Sign In again to view your live submissions.',
+        });
+      } else {
+        showToast({
+          type: 'success',
+          title: 'Submissions Synced',
+          message: 'Updated your submission history from database.',
+        });
+      }
+    } finally {
+      setSyncing(false);
+    }
+  };
 
   if (!user) return null;
 
@@ -133,6 +165,16 @@ export const StudentSubmissions: React.FC<StudentSubmissionsProps> = ({
           </p>
         </div>
         <div className="flex items-center gap-3">
+          <button
+            id="student-submissions-refresh-btn"
+            type="button"
+            disabled={syncing}
+            onClick={() => void handleManualRefresh()}
+            className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 shadow-xs cursor-pointer"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-blue-600 ${syncing ? 'animate-spin' : ''}`} />
+            {syncing ? 'Syncing...' : 'Refresh'}
+          </button>
           {onOpenQuickSubmit && (
             <button
               id="submissions-header-submit-btn"
@@ -170,6 +212,7 @@ export const StudentSubmissions: React.FC<StudentSubmissionsProps> = ({
             <thead className="bg-slate-50 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[10px] font-bold border-b border-slate-100 dark:border-slate-800">
               <tr>
                 <th className="py-3.5 px-4">Assignment & Course</th>
+                <th className="py-3.5 px-4">Assigned Faculty</th>
                 <th className="py-3.5 px-4">File Uploaded</th>
                 <th className="py-3.5 px-4">Submitted At</th>
                 <th className="py-3.5 px-4">Status & Penalty</th>
@@ -180,7 +223,7 @@ export const StudentSubmissions: React.FC<StudentSubmissionsProps> = ({
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-12 text-center text-slate-400">
+                  <td colSpan={7} className="py-12 text-center text-slate-400">
                     <UploadCloud className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
                     <p className="font-semibold text-slate-700 dark:text-slate-300">No submissions found</p>
                     <p className="text-[11px] text-slate-400">You haven't uploaded coursework matching this query.</p>
@@ -189,6 +232,11 @@ export const StudentSubmissions: React.FC<StudentSubmissionsProps> = ({
               ) : (
                 filtered.map((s) => {
                   const assignment = assignments.find((a) => a.id === s.assignmentId);
+                  const evaluator = storage.getAssignedFacultyForCourseOrAssignment(
+                    s.courseId,
+                    s.assignmentId,
+                    s.facultyNames
+                  );
 
                   return (
                     <tr
@@ -205,6 +253,22 @@ export const StudentSubmissions: React.FC<StudentSubmissionsProps> = ({
                         <p className="font-semibold text-slate-900 dark:text-white truncate max-w-[220px]">
                           {s.assignmentTitle}
                         </p>
+                      </td>
+
+                      <td className="py-4 px-4">
+                        <div className="flex items-center gap-1.5">
+                          <GraduationCap className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
+                          <div className="min-w-0">
+                            <p className="font-semibold text-slate-800 dark:text-slate-200 truncate max-w-[160px]">
+                              {s.grade?.gradedByName || s.grade?.facultyName || evaluator.names.join(', ')}
+                            </p>
+                            {evaluator.departmentName && (
+                              <p className="text-[10px] text-slate-400 truncate max-w-[160px]">
+                                {evaluator.departmentName}
+                              </p>
+                            )}
+                          </div>
+                        </div>
                       </td>
 
                       <td className="py-4 px-4">

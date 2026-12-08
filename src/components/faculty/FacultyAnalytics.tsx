@@ -26,15 +26,25 @@ import {
 
 export const FacultyAnalytics: React.FC = () => {
   const { user } = useAuth();
+  const [, setSyncTick] = React.useState(0);
+
+  React.useEffect(() => {
+    const onSynced = () => setSyncTick((t) => t + 1);
+    window.addEventListener('oass:db-synced', onSynced);
+    window.addEventListener('oass:submissions-updated', onSynced);
+    return () => {
+      window.removeEventListener('oass:db-synced', onSynced);
+      window.removeEventListener('oass:submissions-updated', onSynced);
+    };
+  }, []);
+
   if (!user) return null;
 
-  const courses = storage.getCourses().filter(
-    (c) => c.facultyId === user.id || (c.facultyIds && c.facultyIds.includes(user.id))
-  );
+  const courses = storage.getCoursesForUser(user);
   const facultyCourseIds = courses.map((c) => c.id);
 
-  const assignments = storage.getAssignments().filter((a) => facultyCourseIds.includes(a.courseId));
-  const submissions = storage.getSubmissions().filter((s) => facultyCourseIds.includes(s.courseId));
+  const assignments = storage.getAssignments(user);
+  const submissions = storage.getSubmissions(user);
   const graded = submissions.filter((s) => s.status === 'graded' && s.grade);
 
   // Overall Stats

@@ -648,39 +648,90 @@ export function createDbRouter(): express.Router {
       };
     }
 
+    const courseById = new Map<string, any>((payload.courses || []).map((c: any) => [c.id, c]));
+    const userById = new Map<string, any>((payload.users || []).map((u: any) => [u.id, u]));
+    const asgById = new Map<string, any>((payload.assignments || []).map((a: any) => [a.id, a]));
+
+    const enrichSubmissionMeta = (s: any) => {
+      const course = courseById.get(s.courseId);
+      const asg = asgById.get(s.assignmentId);
+      const stu = userById.get(s.studentId);
+      const fIds: string[] = Array.isArray(course?.facultyIds) && course.facultyIds.length > 0
+        ? course.facultyIds
+        : course?.facultyId
+        ? [course.facultyId]
+        : asg?.facultyId
+        ? [asg.facultyId]
+        : Array.isArray(s.facultyIds)
+        ? s.facultyIds
+        : [];
+      const fNames = fIds
+        .map((fid) => userById.get(fid)?.name)
+        .filter(Boolean);
+      const resolvedNames =
+        fNames.length > 0
+          ? fNames
+          : Array.isArray(course?.facultyNames) && course.facultyNames.length > 0
+          ? course.facultyNames
+          : course?.facultyName
+          ? [course.facultyName]
+          : asg?.facultyName
+          ? [asg.facultyName]
+          : [];
+      return {
+        ...s,
+        departmentId: stu?.departmentId || course?.departmentId || s.departmentId,
+        departmentName: stu?.departmentName || course?.departmentName || s.departmentName,
+        facultyId: fIds[0] || s.facultyId || "",
+        facultyIds: fIds,
+        facultyName: resolvedNames[0] || s.facultyName || "",
+        facultyNames: resolvedNames,
+      };
+    };
+
     if (authUser.role === "admin") {
-      return payload;
+      return {
+        ...payload,
+        submissions: (payload.submissions || []).map(enrichSubmissionMeta),
+      };
     }
 
     if (authUser.role === "faculty") {
-      const facultyCourseIds = new Set(
-        (payload.courses || [])
-          .filter(
-            (c: any) =>
-              c.facultyId === authUser.id ||
-              (Array.isArray(c.facultyIds) && c.facultyIds.includes(authUser.id))
-          )
-          .map((c: any) => c.id)
+      const facultyCourses = (payload.courses || []).filter(
+        (c: any) =>
+          c.facultyId === authUser.id ||
+          (Array.isArray(c.facultyIds) && c.facultyIds.includes(authUser.id))
       );
+      const facultyCourseIds = new Set(facultyCourses.map((c: any) => c.id));
       const safeUsers = (payload.users || []).map((u: any) => {
         if (u.id === authUser.id) return u;
         const { phone: _p, address: _a, alternateEmail: _ae, telegramChatId: _tc, telegramUsername: _tu, ...publicProfile } = u;
         return publicProfile;
       });
-      const facultyAssignmentIds = new Set(
-        (payload.assignments || [])
-          .filter((a: any) => a.facultyId === authUser.id)
-          .map((a: any) => a.id)
-      );
-      const scopedSubmissions =
-        facultyCourseIds.size > 0 || facultyAssignmentIds.size > 0
-          ? (payload.submissions || []).filter(
-              (s: any) =>
-                facultyCourseIds.has(s.courseId) ||
-                facultyAssignmentIds.has(s.assignmentId) ||
-                s.grade?.facultyId === authUser.id
-            )
-          : payload.submissions || [];
+      const scopedAssignments = (payload.assignments || []).filter((a: any) => {
+        const course = courseById.get(a.courseId);
+        if (course) {
+          return facultyCourseIds.has(course.id);
+        }
+        return a.facultyId === authUser.id;
+      });
+      const scopedAssignmentIds = new Set(scopedAssignments.map((a: any) => a.id));
+      const scopedSubmissions = (payload.submissions || [])
+        .filter((s: any) => {
+          const course = courseById.get(s.courseId);
+          if (course) {
+            if (!facultyCourseIds.has(course.id)) return false;
+            const stu = userById.get(s.studentId);
+            const stuDept = stu?.departmentId || s.departmentId;
+            const enrolled: string[] = Array.isArray(course.enrolledStudentIds) ? course.enrolledStudentIds : [];
+            if (course.departmentId && stuDept && course.departmentId !== stuDept && !enrolled.includes(s.studentId)) {
+              return false;
+            }
+            return true;
+          }
+          return scopedAssignmentIds.has(s.assignmentId);
+        })
+        .map(enrichSubmissionMeta);
       const scopedNotifications = (payload.notifications || []).filter(
         (n: any) =>
           n.userId === authUser.id || n.roleScope === "faculty" || n.roleScope === "all"
@@ -688,6 +739,8 @@ export function createDbRouter(): express.Router {
       return {
         ...payload,
         users: safeUsers,
+        courses: facultyCourses,
+        assignments: scopedAssignments,
         submissions: scopedSubmissions,
         notifications: scopedNotifications,
         auditLogs: [],
@@ -695,7 +748,12 @@ export function createDbRouter(): express.Router {
       };
     }
 
-    // Student role: least-privilege scoped data (no other students' PII, no private grading notes)
+    // Student role: least-privilege scoped data (no other students' PII, only student's department + enrolled courses)
+    const activeStudentRecord = userById.get(authUser.id);
+    const studentDeptId = activeStudentRecord?.departmentId || "";
+    const studentEnrolledCourseIds: string[] = Array.isArray(activeStudentRecord?.enrolledCourseIds)
+      ? activeStudentRecord.enrolledCourseIds
+      : [];
     const safeUsers = (payload.users || [])
       .filter((u: any) => u.id === authUser.id || u.role === "faculty" || u.role === "admin")
       .map((u: any) => {
@@ -714,20 +772,35 @@ export function createDbRouter(): express.Router {
         };
       });
 
-    const safeCourses = (payload.courses || []).map((c: any) => ({
-      ...c,
-      enrolledStudentIds:
-        Array.isArray(c.enrolledStudentIds) && c.enrolledStudentIds.includes(authUser.id)
-          ? [authUser.id]
-          : [],
-    }));
+    const safeCourses = (payload.courses || [])
+      .filter((c: any) => {
+        const isEnrolled =
+          (Array.isArray(c.enrolledStudentIds) && c.enrolledStudentIds.includes(authUser.id)) ||
+          studentEnrolledCourseIds.includes(c.id);
+        if (!studentDeptId || !c.departmentId) return true;
+        return c.departmentId === studentDeptId || isEnrolled;
+      })
+      .map((c: any) => ({
+        ...c,
+        enrolledStudentIds:
+          Array.isArray(c.enrolledStudentIds) && c.enrolledStudentIds.includes(authUser.id)
+            ? [authUser.id]
+            : [],
+      }));
+    const safeCourseIds = new Set(safeCourses.map((c: any) => c.id));
+    const safeAssignments = (payload.assignments || []).filter((a: any) => {
+      if (a.status !== "published") return false;
+      if (courseById.has(a.courseId)) return safeCourseIds.has(a.courseId);
+      return true;
+    });
 
     const ownSubmissions = (payload.submissions || [])
       .filter((s: any) => s.studentId === authUser.id)
       .map((s: any) => {
-        if (!s.grade) return s;
-        const { internalNotes: _in, privateNotes: _pn, ...safeGrade } = s.grade;
-        return { ...s, grade: safeGrade };
+        const enriched = enrichSubmissionMeta(s);
+        if (!enriched.grade) return enriched;
+        const { internalNotes: _in, privateNotes: _pn, ...safeGrade } = enriched.grade;
+        return { ...enriched, grade: safeGrade };
       });
 
     const ownNotifications = (payload.notifications || []).filter(
@@ -738,6 +811,7 @@ export function createDbRouter(): express.Router {
       ...payload,
       users: safeUsers,
       courses: safeCourses,
+      assignments: safeAssignments,
       submissions: ownSubmissions,
       notifications: ownNotifications,
       auditLogs: [],
@@ -747,6 +821,8 @@ export function createDbRouter(): express.Router {
 
   // Full bootstrap read (role-scoped when authenticated; minimal non-PII public catalog unauthenticated)
   router.get("/bootstrap", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    res.setHeader("Pragma", "no-cache");
     const isAuthenticated = Boolean(req.authUser);
     if (!(await isMysqlAvailable())) {
       return res.json({
@@ -1014,6 +1090,14 @@ export function createDbRouter(): express.Router {
           courseId: s.course_id,
           courseCode: course?.courseCode || "",
           courseName: course?.courseName || "",
+          departmentId: student?.department_id || course?.departmentId || undefined,
+          departmentName:
+            (student?.department_id ? deptMap.get(student.department_id)?.name : course?.departmentName) ||
+            undefined,
+          facultyId: course?.facultyId || asg?.facultyId || "",
+          facultyIds: course?.facultyIds || (asg?.facultyId ? [asg.facultyId] : []),
+          facultyName: course?.facultyName || asg?.facultyName || "",
+          facultyNames: course?.facultyNames || (asg?.facultyName ? [asg.facultyName] : []),
           studentId: s.student_id,
           studentName: student?.name || "Student",
           studentIdNumber: student?.student_id_number || "STU",
@@ -1865,6 +1949,16 @@ export function createDbRouter(): express.Router {
         : c.facultyId
         ? [c.facultyId]
         : [];
+      const resolvedDept = store.departments.find((d) => d.id === courseDeptId);
+      const resolvedFacultyNames = facultyIds
+        .map((fid) => store.users.find((u) => u.id === fid)?.name)
+        .filter(Boolean) as string[];
+      const fallbackNames = Array.isArray(c.facultyNames) && c.facultyNames.length > 0
+        ? c.facultyNames
+        : c.facultyName
+        ? [c.facultyName]
+        : [];
+      const finalFacultyNames = resolvedFacultyNames.length > 0 ? resolvedFacultyNames : fallbackNames;
       const studentIds: string[] = Array.isArray(c.enrolledStudentIds) ? c.enrolledStudentIds : [];
       const idx = store.courses.findIndex((item) => item.id === c.id);
       const existing = idx >= 0 ? store.courses[idx] : null;
@@ -1878,8 +1972,12 @@ export function createDbRouter(): express.Router {
         courseName: c.courseName || c.title,
         title: c.courseName || c.title,
         departmentId: courseDeptId,
+        departmentCode: c.departmentCode || resolvedDept?.code || existing?.departmentCode || "",
+        departmentName: c.departmentName || resolvedDept?.name || existing?.departmentName || "",
         facultyId: facultyIds[0] || "",
         facultyIds,
+        facultyName: finalFacultyNames[0] || "",
+        facultyNames: finalFacultyNames,
         enrolledStudentIds: studentIds,
         credits: c.credits || 3,
         status: c.status || "active",

@@ -52,9 +52,9 @@ export const StudentCourses: React.FC<StudentCoursesProps> = ({
 
   if (!user) return null;
 
-  const allCourses = storage.getCourses();
-  const allAssignments = storage.getAssignments();
-  const allSubmissions = storage.getSubmissions().filter((s) => s.studentId === user.id);
+  const allCourses = storage.getCoursesForUser(user);
+  const allAssignments = storage.getAssignments(user);
+  const allSubmissions = storage.getSubmissions(user).filter((s) => s.studentId === user.id);
   const departments = storage.getDepartments();
 
   // All academic courses available in the curriculum for students (excluding deleted)

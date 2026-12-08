@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { motion } from 'motion/react';
 import { useAuth } from '../../context/AuthContext';
+import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
 import {
   fetchAccountDeletionRequests,
@@ -55,16 +56,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onOpenAddCourse,
 }) => {
   const { user } = useAuth();
+  const { showToast } = useNotifications();
   const [syncing, setSyncing] = useState(false);
   const [pendingDeletions, setPendingDeletions] = useState<AccountDeletionRequestRecord[]>([]);
   const [loginSessions, setLoginSessions] = useState<LoginSessionRecord[]>([]);
   const [visitorLogs, setVisitorLogs] = useState<VisitorLogRecord[]>([]);
   const [, setRefreshTick] = useState(0);
 
-  const loadLiveAdminFeeds = useCallback(async () => {
+  const loadLiveAdminFeeds = useCallback(async (isManual = false) => {
     setSyncing(true);
     try {
-      await storage.syncFromDatabase();
+      const syncRes = await storage.syncFromDatabaseDetailed();
       const [reqs, sessions, visRes] = await Promise.all([
         fetchAccountDeletionRequests(),
         fetchLoginSessions(),
@@ -76,13 +78,42 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         setVisitorLogs(visRes.visitors);
       }
       setRefreshTick((t) => t + 1);
+
+      if (isManual) {
+        if (!syncRes.ok) {
+          showToast({
+            type: 'error',
+            title: 'Sync DB Failed',
+            message: 'Could not reach the backend server. Please verify the server is running.',
+          });
+        } else if (!syncRes.authenticated) {
+          showToast({
+            type: 'warning',
+            title: 'Session Verification Required',
+            message: 'Your server auth token is missing or expired. Please Sign Out and Sign In again to sync live DB records.',
+          });
+        } else {
+          showToast({
+            type: 'success',
+            title: 'Database Synced',
+            message: `Loaded ${syncRes.assignmentsCount} assignment(s) and ${syncRes.submissionsCount} submission(s) (${syncRes.mode || 'mysql'}).`,
+          });
+        }
+      }
     } finally {
       setSyncing(false);
     }
-  }, []);
+  }, [showToast]);
 
   useEffect(() => {
-    loadLiveAdminFeeds();
+    void loadLiveAdminFeeds(false);
+    const onSynced = () => setRefreshTick((t) => t + 1);
+    window.addEventListener('oass:db-synced', onSynced);
+    window.addEventListener('oass:submissions-updated', onSynced);
+    return () => {
+      window.removeEventListener('oass:db-synced', onSynced);
+      window.removeEventListener('oass:submissions-updated', onSynced);
+    };
   }, [loadLiveAdminFeeds]);
 
   if (!user) return null;
@@ -220,14 +251,15 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               Add Course
             </motion.button>
             <motion.button
+              id="admin-sync-db-btn"
               whileHover={{ scale: 1.03 }}
               whileTap={{ scale: 0.97 }}
-              onClick={loadLiveAdminFeeds}
+              onClick={() => void loadLiveAdminFeeds(true)}
               disabled={syncing}
-              className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white transition-all backdrop-blur-xs flex items-center gap-1.5 cursor-pointer"
+              className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white transition-all backdrop-blur-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
-              Sync DB
+              {syncing ? 'Syncing...' : 'Sync DB'}
             </motion.button>
           </div>
         </div>
@@ -394,7 +426,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </div>
             <button
               type="button"
-              onClick={loadLiveAdminFeeds}
+              onClick={() => void loadLiveAdminFeeds(true)}
               className="text-xs text-blue-600 dark:text-blue-400 font-semibold hover:underline cursor-pointer"
             >
               Refresh
@@ -509,7 +541,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={loadLiveAdminFeeds}
+              onClick={() => void loadLiveAdminFeeds(true)}
               className="text-xs text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 font-semibold cursor-pointer"
             >
               Refresh

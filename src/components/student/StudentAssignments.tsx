@@ -70,7 +70,7 @@ export const StudentAssignments: React.FC<StudentAssignmentsProps> = ({
 
   if (!user) return null;
 
-  const courses = storage.getCourses();
+  const courses = storage.getCoursesForUser(user);
   const assignments = storage
     .getAssignments(user)
     .filter((a) => a.status === 'published');
@@ -375,6 +375,13 @@ export const StudentAssignments: React.FC<StudentAssignmentsProps> = ({
                       </span>
                       <span className="font-semibold text-slate-800 dark:text-slate-200">
                         {asg.maxMarks} pts
+                      </span>
+                    </div>
+
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-400">Assigned Faculty:</span>
+                      <span className="font-semibold text-indigo-600 dark:text-indigo-400 truncate max-w-[160px]">
+                        {storage.getAssignedFacultyForCourseOrAssignment(asg.courseId, asg.id).names.join(', ')}
                       </span>
                     </div>
                   </div>

@@ -45,11 +45,21 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   const { user } = useAuth();
   const [submissionSearchQuery, setSubmissionSearchQuery] = useState('');
   const [selectedReceiptSubmission, setSelectedReceiptSubmission] = useState<Submission | null>(null);
+  const [, setSyncTick] = useState(0);
+
+  React.useEffect(() => {
+    const onSynced = () => setSyncTick((t) => t + 1);
+    window.addEventListener('oass:db-synced', onSynced);
+    window.addEventListener('oass:submissions-updated', onSynced);
+    return () => {
+      window.removeEventListener('oass:db-synced', onSynced);
+      window.removeEventListener('oass:submissions-updated', onSynced);
+    };
+  }, []);
 
   if (!user) return null;
 
-  const allCourses = storage.getCourses();
-  const enrolledCourses = allCourses;
+  const enrolledCourses = storage.getCoursesForUser(user);
 
   const allAssignments = storage
     .getAssignments(user)
@@ -610,6 +620,11 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                 </tr>
               ) : (
                 filteredSubmissions.map((sub) => {
+                  const evaluator = storage.getAssignedFacultyForCourseOrAssignment(
+                    sub.courseId,
+                    sub.assignmentId,
+                    sub.facultyNames
+                  );
                   let statusBadge = (
                     <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
                       On-Time
@@ -643,6 +658,9 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                           <span className="font-bold text-blue-600 dark:text-blue-400">{sub.courseCode}</span>
                           <span>·</span>
                           <span className="truncate max-w-[140px]">{sub.courseName}</span>
+                        </p>
+                        <p className="text-[10px] text-indigo-600 dark:text-indigo-400 font-medium mt-0.5 truncate max-w-[220px]">
+                          Evaluator: {sub.grade?.gradedByName || evaluator.names.join(', ')}
                         </p>
                       </td>
 

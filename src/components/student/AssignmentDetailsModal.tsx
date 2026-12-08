@@ -1,5 +1,6 @@
 import React from 'react';
 import { Assignment, Submission } from '../../types';
+import { storage } from '../../services/storage';
 import {
   X,
   Calendar,
@@ -61,7 +62,12 @@ export const AssignmentDetailsModal: React.FC<AssignmentDetailsModalProps> = ({
             </h2>
             <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 mt-1">
               <User className="w-3.5 h-3.5" />
-              <span>Instructor: {assignment.facultyName}</span>
+              <span>
+                Instructor:{' '}
+                {storage
+                  .getAssignedFacultyForCourseOrAssignment(assignment.courseId, assignment.id)
+                  .names.join(', ') || assignment.facultyName}
+              </span>
             </div>
           </div>
           <button

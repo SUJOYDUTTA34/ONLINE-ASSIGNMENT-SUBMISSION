@@ -39,6 +39,7 @@ import {
   fetchBootstrapResponseFromApi,
   getApiUrl,
   getAuthHeaders,
+  syncCourseToApi,
   syncSubmissionToApi,
   syncToApi,
   sendAccountCreatedEmail,
@@ -212,13 +213,26 @@ export const storage = {
   },
 
   /**
-   * Hydrates the client cache from the Express/MySQL backend when available.
+   * Hydrates the client cache from the Express/MySQL backend with detailed auth/network status.
    */
-  async syncFromDatabase(): Promise<boolean> {
+  async syncFromDatabaseDetailed(): Promise<{
+    ok: boolean;
+    authenticated: boolean;
+    mode?: string;
+    assignmentsCount: number;
+    submissionsCount: number;
+  }> {
     const response = await fetchBootstrapResponseFromApi();
-    if (!response) return false;
+    if (!response) {
+      return {
+        ok: false,
+        authenticated: false,
+        assignmentsCount: 0,
+        submissionsCount: 0,
+      };
+    }
 
-    const { authenticated, data } = response;
+    const { authenticated, mode, data } = response;
     if (data.departments.length > 0) setItem(KEYS.DEPARTMENTS, data.departments);
     if (data.courses.length > 0) setItem(KEYS.COURSES, data.courses);
 
@@ -227,7 +241,13 @@ export const storage = {
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('oass:db-synced'));
       }
-      return true;
+      return {
+        ok: true,
+        authenticated: false,
+        mode,
+        assignmentsCount: 0,
+        submissionsCount: 0,
+      };
     }
 
     // Retry any locally queued submissions belonging to the active user
@@ -281,7 +301,21 @@ export const storage = {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('oass:db-synced'));
     }
-    return true;
+    return {
+      ok: true,
+      authenticated: true,
+      mode,
+      assignmentsCount: data.assignments.length,
+      submissionsCount: mergedSubmissions.length,
+    };
+  },
+
+  /**
+   * Hydrates the client cache from the Express/MySQL backend when available.
+   */
+  async syncFromDatabase(): Promise<boolean> {
+    const res = await this.syncFromDatabaseDetailed();
+    return res.ok;
   },
 
   resetAll() {
@@ -1006,17 +1040,122 @@ export const storage = {
     const deletedIds = getItem<string[]>('oass_deleted_course_ids', []);
     return list
       .filter((c) => !deletedIds.includes(c.id))
-      .map((c) => ({
-        ...c,
-        code: c.code || c.courseCode,
-        title: c.title || c.courseName,
-        facultyId: c.facultyId || (c.facultyIds && c.facultyIds[0]) || '',
-        facultyName: c.facultyName || (c.facultyNames && c.facultyNames[0]) || '',
-      }));
+      .map((c) => {
+        const facultyIds =
+          Array.isArray(c.facultyIds) && c.facultyIds.length > 0
+            ? c.facultyIds
+            : c.facultyId
+            ? [c.facultyId]
+            : [];
+        return {
+          ...c,
+          code: c.code || c.courseCode,
+          title: c.title || c.courseName,
+          facultyId: c.facultyId || facultyIds[0] || '',
+          facultyIds,
+          facultyName: c.facultyName || (c.facultyNames && c.facultyNames[0]) || '',
+        };
+      });
+  },
+
+  isCourseAssignedToFaculty(course: Course, facultyId: string): boolean {
+    if (!course || !facultyId) return false;
+    return (
+      course.facultyId === facultyId ||
+      (Array.isArray(course.facultyIds) && course.facultyIds.includes(facultyId))
+    );
+  },
+
+  isCourseVisibleToStudent(course: Course, student: User): boolean {
+    if (!course || !student) return false;
+    const isEnrolled =
+      (Array.isArray(course.enrolledStudentIds) && course.enrolledStudentIds.includes(student.id)) ||
+      (Array.isArray(student.enrolledCourseIds) && student.enrolledCourseIds.includes(course.id));
+    if (!student.departmentId || !course.departmentId) return true;
+    return course.departmentId === student.departmentId || isEnrolled;
+  },
+
+  getCoursesForUser(requester?: User): Course[] {
+    const active = requester || this.getCurrentUser();
+    const all = this.getCourses();
+    if (!active) return [];
+    if (active.role === 'admin') return all;
+    if (active.role === 'faculty') {
+      return all.filter((c) => this.isCourseAssignedToFaculty(c, active.id));
+    }
+    return all.filter((c) => this.isCourseVisibleToStudent(c, active));
+  },
+
+  getAssignedFacultyForCourseOrAssignment(
+    courseId?: string,
+    assignmentId?: string,
+    fallbackNames?: string[]
+  ): {
+    names: string[];
+    primaryName: string;
+    facultyIds: string[];
+    departmentId?: string;
+    departmentName?: string;
+  } {
+    const courses = this.getCourses();
+    const users = getItem<User[]>(KEYS.USERS, INITIAL_USERS);
+    const assignments = getItem<Assignment[]>(KEYS.ASSIGNMENTS, INITIAL_ASSIGNMENTS);
+    const course = courseId ? courses.find((c) => c.id === courseId) : undefined;
+    const assignment = assignmentId ? assignments.find((a) => a.id === assignmentId) : undefined;
+
+    const rawIds =
+      course?.facultyIds && course.facultyIds.length > 0
+        ? course.facultyIds
+        : course?.facultyId
+        ? [course.facultyId]
+        : assignment?.facultyId
+        ? [assignment.facultyId]
+        : [];
+    const facultyIds = Array.from(new Set(rawIds.filter(Boolean)));
+
+    const userNames = facultyIds
+      .map((fid) => users.find((u) => u.id === fid)?.name)
+      .filter((n): n is string => Boolean(n && n.trim()));
+
+    const courseNames =
+      Array.isArray(course?.facultyNames) && course.facultyNames.length > 0
+        ? course.facultyNames.filter((n) => n && n.trim())
+        : course?.facultyName
+        ? [course.facultyName]
+        : [];
+
+    const names = Array.from(
+      new Set(
+        userNames.length > 0
+          ? userNames
+          : courseNames.length > 0
+          ? courseNames
+          : assignment?.facultyName
+          ? [assignment.facultyName]
+          : (fallbackNames || []).filter((n) => n && n.trim())
+      )
+    );
+
+    const departments = this.getDepartments();
+    const deptObj = course?.departmentId
+      ? departments.find((d) => d.id === course.departmentId)
+      : undefined;
+
+    return {
+      names,
+      primaryName: names[0] || 'Assigned Department Faculty',
+      facultyIds,
+      departmentId: course?.departmentId,
+      departmentName: course?.departmentName || deptObj?.name,
+    };
   },
 
   getCourseById(id: string): Course | undefined {
     return this.getCourses().find((c) => c.id === id);
+  },
+
+  async syncCourseToServer(course: Course): Promise<{ success: boolean; error?: string }> {
+    return syncCourseToApi(course);
   },
 
   createCourse(courseData: Partial<Course>, creator?: User): Course {
@@ -1026,17 +1165,40 @@ export const storage = {
     }
 
     const courses = this.getCourses();
+    const allUsers = getItem<User[]>(KEYS.USERS, INITIAL_USERS);
+    const departments = this.getDepartments();
     const id = courseData.id || `course-${Date.now()}`;
     const code = sanitizeTextInput(courseData.code || courseData.courseCode || '').toUpperCase();
     const title = sanitizeTextInput(courseData.title || courseData.courseName || '');
-    const facultyId =
+
+    const rawFacultyIds =
       resolvedCreator.role === 'faculty'
-        ? resolvedCreator.id
-        : courseData.facultyId || (courseData.facultyIds && courseData.facultyIds[0]) || (resolvedCreator.role === 'admin' ? '' : resolvedCreator.id);
-    const facultyName =
-      resolvedCreator.role === 'faculty'
-        ? resolvedCreator.name
-        : courseData.facultyName || (resolvedCreator.role === 'admin' ? 'Department Faculty' : resolvedCreator.name);
+        ? [resolvedCreator.id]
+        : Array.isArray(courseData.facultyIds) && courseData.facultyIds.length > 0
+        ? courseData.facultyIds
+        : courseData.facultyId
+        ? [courseData.facultyId]
+        : resolvedCreator.role === 'admin'
+        ? []
+        : [resolvedCreator.id];
+    const facultyIds = Array.from(new Set(rawFacultyIds.filter(Boolean)));
+    const facultyId = facultyIds[0] || '';
+    const resolvedFacultyNames = facultyIds
+      .map((fid) => allUsers.find((u) => u.id === fid)?.name)
+      .filter((n): n is string => Boolean(n));
+    const facultyNames =
+      resolvedFacultyNames.length > 0
+        ? resolvedFacultyNames
+        : Array.isArray(courseData.facultyNames) && courseData.facultyNames.length > 0
+        ? courseData.facultyNames
+        : courseData.facultyName
+        ? [courseData.facultyName]
+        : resolvedCreator.role === 'faculty'
+        ? [resolvedCreator.name]
+        : [];
+    const facultyName = facultyNames[0] || (resolvedCreator.role === 'admin' ? 'Unassigned' : resolvedCreator.name);
+
+    const resolvedDept = departments.find((d) => d.id === courseData.departmentId);
 
     const initialEnrolled =
       resolvedCreator.role === 'student'
@@ -1050,14 +1212,14 @@ export const storage = {
       courseName: title,
       title,
       departmentId: courseData.departmentId || '',
-      departmentCode: courseData.departmentCode || '',
-      departmentName: courseData.departmentName || '',
+      departmentCode: courseData.departmentCode || resolvedDept?.code || '',
+      departmentName: courseData.departmentName || resolvedDept?.name || '',
       semester: courseData.semester || 1,
       academicYear: courseData.academicYear || '2026-2027',
       facultyId,
-      facultyIds: courseData.facultyIds || (facultyId ? [facultyId] : []),
+      facultyIds,
       facultyName,
-      facultyNames: [facultyName],
+      facultyNames,
       enrolledStudentIds: initialEnrolled,
       description: courseData.description ? sanitizeTextInput(courseData.description) : '',
       syllabus: courseData.syllabus ? sanitizeTextInput(courseData.syllabus) : undefined,
@@ -1081,6 +1243,10 @@ export const storage = {
           setItem(KEYS.USERS, users);
         }
       }
+    }
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('oass:db-synced'));
     }
 
     this.addAuditLog({
@@ -1107,24 +1273,64 @@ export const storage = {
     const index = courses.findIndex((c) => c.id === id);
     if (index < 0) throw new Error('Course not found');
 
-    const code = updates.code || updates.courseCode || courses[index].code || courses[index].courseCode;
-    const title = updates.title || updates.courseName || courses[index].title || courses[index].courseName;
-    const facultyId = updates.facultyId || (updates.facultyIds && updates.facultyIds[0]) || courses[index].facultyId;
+    const allUsers = getItem<User[]>(KEYS.USERS, INITIAL_USERS);
+    const departments = this.getDepartments();
+    const prev = courses[index];
+
+    const code = updates.code || updates.courseCode || prev.code || prev.courseCode;
+    const title = updates.title || updates.courseName || prev.title || prev.courseName;
+    const rawFacultyIds =
+      updates.facultyIds !== undefined
+        ? updates.facultyIds
+        : updates.facultyId !== undefined
+        ? (updates.facultyId ? [updates.facultyId] : [])
+        : prev.facultyIds && prev.facultyIds.length > 0
+        ? prev.facultyIds
+        : prev.facultyId
+        ? [prev.facultyId]
+        : [];
+    const facultyIds = Array.from(new Set(rawFacultyIds.filter(Boolean)));
+    const facultyId = facultyIds[0] || '';
+    const resolvedNames = facultyIds
+      .map((fid) => allUsers.find((u) => u.id === fid)?.name)
+      .filter((n): n is string => Boolean(n));
+    const facultyNames =
+      resolvedNames.length > 0
+        ? resolvedNames
+        : updates.facultyNames !== undefined
+        ? updates.facultyNames
+        : updates.facultyName
+        ? [updates.facultyName]
+        : facultyIds.length === 0
+        ? []
+        : prev.facultyNames || (prev.facultyName ? [prev.facultyName] : []);
+    const facultyName = facultyNames[0] || '';
+
+    const departmentId = updates.departmentId !== undefined ? updates.departmentId : prev.departmentId;
+    const deptObj = departments.find((d) => d.id === departmentId);
 
     const updated: Course = {
-      ...courses[index],
+      ...prev,
       ...updates,
       code,
       courseCode: code,
       title,
       courseName: title,
+      departmentId,
+      departmentCode: updates.departmentCode || deptObj?.code || prev.departmentCode || '',
+      departmentName: updates.departmentName || deptObj?.name || prev.departmentName || '',
       facultyId,
-      facultyIds: updates.facultyIds || (facultyId ? [facultyId] : courses[index].facultyIds),
+      facultyIds,
+      facultyName,
+      facultyNames,
     };
 
     courses[index] = updated;
     setItem(KEYS.COURSES, courses);
     syncToApi('/courses', 'POST', updated);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('oass:db-synced'));
+    }
 
     this.addAuditLog({
       userId: resolvedUpdater.id,
@@ -1248,27 +1454,27 @@ export const storage = {
     if (!active) return [];
 
     const courses = this.getCourses();
+    const courseMap = new Map(courses.map((c) => [c.id, c]));
 
     // System administrators see all assignments
     if (active.role === 'admin') return all;
 
-    // Faculty see assignments for courses they instruct or all available courses
+    // Faculty strictly see ONLY assignments for courses currently assigned to them
     if (active.role === 'faculty') {
-      const myCourses = courses.filter(
-        (c) => c.facultyId === active.id || c.facultyIds?.includes(active.id)
-      );
-      if (myCourses.length === 0) return all;
-      const myCourseIds = new Set(myCourses.map((c) => c.id));
-      const facultyAssignments = all.filter((a) => myCourseIds.has(a.courseId));
-      return facultyAssignments.length > 0 ? facultyAssignments : all;
+      return all.filter((a) => {
+        const course = courseMap.get(a.courseId);
+        if (course) return this.isCourseAssignedToFaculty(course, active.id);
+        return a.facultyId === active.id;
+      });
     }
 
-    // Students: View all published coursework for available courses
-    if (active.role === 'student') {
-      return all.filter((a) => a.status === 'published');
-    }
-
-    return all.filter((a) => a.status === 'published');
+    // Students: View published coursework for courses in their department or enrolled courses
+    return all.filter((a) => {
+      if (a.status !== 'published') return false;
+      const course = courseMap.get(a.courseId);
+      if (!course) return true;
+      return this.isCourseVisibleToStudent(course, active);
+    });
   },
 
   getAssignmentById(id: string, requester?: User): Assignment | undefined {
@@ -1327,12 +1533,20 @@ export const storage = {
       throw new Error('Unauthorized: Authentication required.');
     }
 
-    // If faculty creates assignment for a course, associate them with course if needed
+    // Only auto-associate if course currently has no assigned faculty
     if (resolvedCreator.role === 'faculty') {
       const course = this.getCourseById(assignment.courseId);
-      if (course && course.facultyId !== resolvedCreator.id && !course.facultyIds?.includes(resolvedCreator.id)) {
-        const updatedFacultyIds = Array.from(new Set([...(course.facultyIds || []), resolvedCreator.id]));
-        this.updateCourse(course.id, { facultyIds: updatedFacultyIds }, resolvedCreator);
+      if (course && !course.facultyId && (!course.facultyIds || course.facultyIds.length === 0)) {
+        this.updateCourse(
+          course.id,
+          {
+            facultyId: resolvedCreator.id,
+            facultyIds: [resolvedCreator.id],
+            facultyName: resolvedCreator.name,
+            facultyNames: [resolvedCreator.name],
+          },
+          resolvedCreator
+        );
       }
     }
 
@@ -1429,7 +1643,7 @@ export const storage = {
     return getItem<string[]>('oass_deleted_assignment_ids', []);
   },
 
-  // Submissions (Authorized & Ownership Enforcement to eliminate IDOR)
+  // Submissions (Authorized & Ownership Enforcement + Strict Subject/Department Scoping)
   getSubmissions(requester?: User): Submission[] {
     const active = requester || this.getCurrentUser();
     if (!active) return []; // Defense in Depth: Never leak submissions to unauthenticated callers
@@ -1438,20 +1652,27 @@ export const storage = {
     if (active.role === 'admin') return list;
 
     if (active.role === 'faculty') {
-      const facultyCourses = this.getCourses().filter(
-        (c) => c.facultyId === active.id || c.facultyIds?.includes(active.id)
+      const courseMap = new Map(this.getCourses().map((c) => [c.id, c]));
+      const userMap = new Map(getItem<User[]>(KEYS.USERS, INITIAL_USERS).map((u) => [u.id, u]));
+      const assignmentMap = new Map(
+        getItem<Assignment[]>(KEYS.ASSIGNMENTS, INITIAL_ASSIGNMENTS).map((a) => [a.id, a])
       );
-      const courseIds = new Set(facultyCourses.map((c) => c.id));
-      const assignmentIds = new Set(
-        this.getAssignments(active)
-          .filter((a) => a.facultyId === active.id)
-          .map((a) => a.id)
-      );
-      if (courseIds.size === 0 && assignmentIds.size === 0) return list;
-      const matched = list.filter(
-        (s) => courseIds.has(s.courseId) || assignmentIds.has(s.assignmentId) || s.grade?.facultyId === active.id
-      );
-      return matched.length > 0 ? matched : list;
+
+      return list.filter((s) => {
+        const course = courseMap.get(s.courseId);
+        if (course) {
+          if (!this.isCourseAssignedToFaculty(course, active.id)) return false;
+          const stu = userMap.get(s.studentId);
+          const stuDept = stu?.departmentId || s.departmentId;
+          const enrolled = Array.isArray(course.enrolledStudentIds) ? course.enrolledStudentIds : [];
+          if (course.departmentId && stuDept && course.departmentId !== stuDept && !enrolled.includes(s.studentId)) {
+            return false;
+          }
+          return true;
+        }
+        const asg = assignmentMap.get(s.assignmentId);
+        return asg?.facultyId === active.id;
+      });
     }
 
     // Students: Strictly access ONLY their own submissions with private faculty notes stripped
@@ -1476,11 +1697,19 @@ export const storage = {
     if (active.role === 'admin') return sub;
 
     if (active.role === 'faculty') {
-      const facultyCourses = this.getCourses().filter(
-        (c) => c.facultyId === active.id || c.facultyIds?.includes(active.id)
-      );
-      const courseIds = new Set(facultyCourses.map((c) => c.id));
-      return courseIds.has(sub.courseId) ? sub : undefined;
+      const course = this.getCourseById(sub.courseId);
+      if (course) {
+        if (!this.isCourseAssignedToFaculty(course, active.id)) return undefined;
+        const users = getItem<User[]>(KEYS.USERS, INITIAL_USERS);
+        const stuDept = users.find((u) => u.id === sub.studentId)?.departmentId || sub.departmentId;
+        const enrolled = Array.isArray(course.enrolledStudentIds) ? course.enrolledStudentIds : [];
+        if (course.departmentId && stuDept && course.departmentId !== stuDept && !enrolled.includes(sub.studentId)) {
+          return undefined;
+        }
+        return sub;
+      }
+      const asg = getItem<Assignment[]>(KEYS.ASSIGNMENTS, INITIAL_ASSIGNMENTS).find((a) => a.id === sub.assignmentId);
+      return asg?.facultyId === active.id ? sub : undefined;
     }
 
     if (active.role === 'student') {
@@ -1556,11 +1785,18 @@ export const storage = {
     const compactFileData =
       typeof rawFileData === 'string' && rawFileData.length <= 150_000 ? rawFileData : undefined;
 
+    const assignedEvaluator = this.getAssignedFacultyForCourseOrAssignment(assignment.courseId, assignment.id);
     const newSubmission: Submission = {
       ...restSubmissionData,
       ...(compactFileData ? { fileData: compactFileData } : {}),
       fileName: sanitizeFileName(submissionData.fileName),
       comments: submissionData.comments ? sanitizeTextInput(submissionData.comments) : undefined,
+      departmentId: activeStudent.departmentId || assignedEvaluator.departmentId,
+      departmentName: activeStudent.departmentName || assignedEvaluator.departmentName,
+      facultyId: assignedEvaluator.facultyIds[0] || assignment.facultyId,
+      facultyIds: assignedEvaluator.facultyIds,
+      facultyName: assignedEvaluator.primaryName,
+      facultyNames: assignedEvaluator.names,
       studentId: activeStudent.id, // Strictly bind to authenticated student ID
       studentName: activeStudent.name,
       studentIdNumber: activeStudent.studentIdNumber || 'STU-001',
