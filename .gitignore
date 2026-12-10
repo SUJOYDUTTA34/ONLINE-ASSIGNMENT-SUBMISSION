@@ -7,3 +7,6 @@ coverage/
 .env*
 !.env.example
 private_storage/
+
+# Keep a nested local checkout out of the project tree.
+/ONLINE-ASSIGNMENT-SUBMISSION/
