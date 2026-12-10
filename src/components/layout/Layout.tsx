@@ -91,8 +91,8 @@ export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding, onGoHome }) =
     window.addEventListener('storage', onStorage);
     document.addEventListener('visibilitychange', triggerSync);
 
-    // Real-time background polling every 5 seconds so separate browsers stay in sync automatically
-    const intervalId = window.setInterval(triggerSync, 5000);
+    // Real-time background polling every 10 seconds so separate browsers stay in sync automatically
+    const intervalId = window.setInterval(triggerSync, 10000);
 
     return () => {
       window.removeEventListener('oass:db-synced', onSynced);
@@ -195,6 +195,8 @@ export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding, onGoHome }) =
           return <StudentGrades />;
         case 'notifications':
           return <NotificationsView />;
+        case 'contact-authority':
+          return <ContactAuthorityView />;
         case 'profile':
           return <UserProfileView onNavigateToSettings={() => setActiveTab('settings')} />;
         case 'settings':
@@ -248,6 +250,8 @@ export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding, onGoHome }) =
           return <FacultyAnalytics />;
         case 'notifications':
           return <NotificationsView />;
+        case 'contact-authority':
+          return <ContactAuthorityView />;
         case 'profile':
           return <UserProfileView onNavigateToSettings={() => setActiveTab('settings')} />;
         case 'settings':
@@ -314,10 +318,14 @@ export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding, onGoHome }) =
           return <SystemReportsView />;
         case 'audit-logs':
           return <AuditLogsView />;
+        case 'visitor-logs':
+          return <VisitorLogsView />;
         case 'analytics':
           return <FacultyAnalytics />;
         case 'notifications':
           return <NotificationsView />;
+        case 'contact-authority':
+          return <ContactAuthorityView />;
         case 'profile':
           return <UserProfileView onNavigateToSettings={() => setActiveTab('settings')} />;
         case 'settings':

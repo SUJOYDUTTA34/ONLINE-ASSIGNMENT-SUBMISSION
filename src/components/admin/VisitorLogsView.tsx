@@ -10,6 +10,9 @@ import {
   Copy,
   Check,
   Download,
+  Activity,
+  Shield,
+  Radar,
 } from 'lucide-react';
 import {
   fetchVisitorLogsFromServer,
@@ -36,15 +39,18 @@ interface VisitorCompactTableProps {
   visitors: VisitorLogRecord[];
   loading?: boolean;
   maxRows?: number;
+  variant?: 'default' | 'telemetry';
 }
 
 export const VisitorCompactTable: React.FC<VisitorCompactTableProps> = ({
   visitors,
   loading = false,
   maxRows,
+  variant = 'default',
 }) => {
   const { showToast } = useNotifications();
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const isTelemetry = variant === 'telemetry';
 
   const visibleRows = useMemo(
     () => (typeof maxRows === 'number' ? visitors.slice(0, maxRows) : visitors),
@@ -69,7 +75,13 @@ export const VisitorCompactTable: React.FC<VisitorCompactTableProps> = ({
     <div className="overflow-x-auto">
       <table className="w-full text-left border-collapse text-xs">
         <thead>
-          <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 text-[11px] font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+          <tr
+            className={
+              isTelemetry
+                ? 'border-b border-teal-900/60 bg-slate-950/90 text-[11px] font-semibold uppercase tracking-wider text-teal-300'
+                : 'border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 text-[11px] font-semibold uppercase tracking-wide text-slate-600 dark:text-slate-300'
+            }
+          >
             <th className="py-2 px-2.5 whitespace-nowrap">Visited Time</th>
             <th className="py-2 px-2.5 whitespace-nowrap">Duration</th>
             <th className="py-2 px-2.5 whitespace-nowrap">IP Address</th>
@@ -307,68 +319,110 @@ export const VisitorLogsView: React.FC = () => {
     URL.revokeObjectURL(url);
   };
 
+  const stats = useMemo(() => {
+    const uniqueIps = new Set(visitors.map((v) => v.ip_address).filter(Boolean)).size;
+    const gpsTagged = visitors.filter((v) => v.latitude != null && v.longitude != null).length;
+    const guestCount = visitors.filter((v) => !v.user_role || v.user_role === 'visitor').length;
+    return { total: visitors.length, uniqueIps, gpsTagged, guestCount };
+  }, [visitors]);
+
   return (
-    <div id="admin-visitor-logs-view" className="space-y-4">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+    <div
+      id="admin-visitor-logs-view"
+      className="space-y-5 p-5 rounded-3xl bg-gradient-to-br from-slate-950 via-teal-950/95 to-emerald-950 text-slate-100 border border-teal-800/50 shadow-xl"
+    >
+      {/* Distinct Telemetry Header Banner */}
+      <div className="p-5 rounded-2xl bg-slate-900/80 border border-teal-700/40 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
-            <Globe className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+          <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-teal-500/15 border border-teal-400/30 text-teal-300 text-[11px] font-semibold mb-2">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            Live Network &amp; Geolocation Telemetry
+          </div>
+          <h1 className="text-xl font-black tracking-tight text-white flex items-center gap-2">
+            <Radar className="w-5 h-5 text-teal-400" />
             Visitor Telemetry &amp; Access Logs
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            All website visitors (guest &amp; signed-in): IP, lat/lng, Google Maps link, web browser, visit time &amp; duration.
+          <p className="text-xs text-teal-200/75 mt-0.5">
+            Dedicated real-time traffic monitor: IP addresses, GPS/IP coordinates, Google Maps links, browsers &amp; visit duration.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={handleExportCsv}
             disabled={filteredVisitors.length === 0}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-teal-700/60 bg-slate-950/70 text-xs font-semibold text-teal-200 hover:bg-teal-900/40 disabled:opacity-50 cursor-pointer transition-colors"
           >
-            <Download className="w-3.5 h-3.5" />
-            CSV
+            <Download className="w-3.5 h-3.5 text-teal-400" />
+            Export CSV
           </button>
           <button
+            id="visitor-logs-refresh-btn"
             type="button"
             onClick={() => void loadVisitors(false)}
             disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold disabled:opacity-60 cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-teal-500 hover:bg-teal-400 text-slate-950 text-xs font-bold disabled:opacity-60 cursor-pointer shadow-md shadow-teal-500/20 transition-colors"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            Refresh
+            Refresh Telemetry
           </button>
         </div>
       </div>
 
-      {/* Compact Filter & Summary Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-3 py-2">
+      {/* Telemetry KPI Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {[
+          { label: 'Total Visits Logged', value: stats.total, icon: Activity, accent: 'text-teal-400' },
+          { label: 'Unique IP Addresses', value: stats.uniqueIps, icon: Shield, accent: 'text-cyan-400' },
+          { label: 'Geo-Tagged Sessions', value: stats.gpsTagged, icon: MapPin, accent: 'text-emerald-400' },
+          { label: 'Guest Traffic', value: stats.guestCount, icon: Globe, accent: 'text-sky-400' },
+        ].map((card) => {
+          const CardIcon = card.icon;
+          return (
+            <div
+              key={card.label}
+              className="p-3.5 rounded-2xl bg-slate-900/75 border border-teal-800/40 flex items-center justify-between"
+            >
+              <div>
+                <p className="text-[11px] font-medium text-teal-200/70">{card.label}</p>
+                <p className="text-xl font-black text-white mt-0.5 tabular-nums">{card.value}</p>
+              </div>
+              <div className="w-9 h-9 rounded-xl bg-teal-950/80 border border-teal-700/40 flex items-center justify-center">
+                <CardIcon className={`w-4 h-4 ${card.accent}`} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Telemetry Filter & Summary Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-900/80 border border-teal-800/40 rounded-xl px-3.5 py-2.5">
         <div className="relative flex-1 max-w-md">
-          <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+          <Search className="w-3.5 h-3.5 text-teal-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Filter by IP, browser, coordinates, location, or user..."
-            className="w-full pl-8 pr-3 py-1 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500/40"
+            className="w-full pl-8 pr-3 py-1.5 text-xs rounded-lg border border-teal-800/60 bg-slate-950/80 text-slate-100 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-500/50"
           />
         </div>
-        <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-          Showing <span className="text-slate-800 dark:text-slate-200 font-semibold">{filteredVisitors.length}</span> of{' '}
+        <div className="text-[11px] text-teal-200/80 font-medium">
+          Showing <span className="text-teal-300 font-bold">{filteredVisitors.length}</span> of{' '}
           {visitors.length} visits
         </div>
       </div>
 
       {error && (
-        <div className="rounded-xl border border-rose-200 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/30 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+        <div className="rounded-xl border border-rose-500/40 bg-rose-950/50 px-3 py-2 text-xs text-rose-200">
           {error}
         </div>
       )}
 
-      {/* Compact Visitor Logs Table */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs overflow-hidden">
-        <VisitorCompactTable visitors={filteredVisitors} loading={loading} />
+      {/* Telemetry Table Surface */}
+      <div className="bg-slate-900/90 border border-teal-800/50 rounded-2xl shadow-inner overflow-hidden [&_tbody_tr]:border-slate-800 [&_tbody_tr:hover]:bg-teal-950/40 [&_td]:text-slate-200 [&_span.text-slate-400]:text-slate-400">
+        <VisitorCompactTable visitors={filteredVisitors} loading={loading} variant="telemetry" />
       </div>
     </div>
   );

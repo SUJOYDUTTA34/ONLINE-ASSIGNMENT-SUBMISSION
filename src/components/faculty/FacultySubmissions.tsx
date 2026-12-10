@@ -56,7 +56,7 @@ export const FacultySubmissions: React.FC<FacultySubmissionsProps> = ({
             showToast({
               type: 'error',
               title: 'Refresh Failed',
-              message: 'Could not connect to the backend server to fetch latest submissions.',
+              message: syncRes.error || 'Could not connect to the backend server to fetch latest submissions.',
             });
           } else if (!syncRes.authenticated) {
             showToast({

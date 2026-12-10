@@ -36,7 +36,7 @@ import {
   secureRandomInt,
 } from '../lib/security';
 import {
-  fetchBootstrapResponseFromApi,
+  fetchBootstrapResponseDetailedFromApi,
   getApiUrl,
   getAuthHeaders,
   syncCourseToApi,
@@ -110,6 +110,15 @@ function hydrateUserCustomPhotos(user: User): User {
     return user;
   }
 }
+
+let inFlightDbSyncPromise: Promise<{
+  ok: boolean;
+  authenticated: boolean;
+  mode?: string;
+  assignmentsCount: number;
+  submissionsCount: number;
+  error?: string;
+}> | null = null;
 
 // Storage API
 export const storage = {
@@ -214,6 +223,7 @@ export const storage = {
 
   /**
    * Hydrates the client cache from the Express/MySQL backend with detailed auth/network status.
+   * Deduplicates concurrent in-flight syncs to avoid flooding the API server.
    */
   async syncFromDatabaseDetailed(): Promise<{
     ok: boolean;
@@ -221,93 +231,107 @@ export const storage = {
     mode?: string;
     assignmentsCount: number;
     submissionsCount: number;
+    error?: string;
   }> {
-    const response = await fetchBootstrapResponseFromApi();
-    if (!response) {
-      return {
-        ok: false,
-        authenticated: false,
-        assignmentsCount: 0,
-        submissionsCount: 0,
-      };
+    if (inFlightDbSyncPromise) {
+      return inFlightDbSyncPromise;
     }
 
-    const { authenticated, mode, data } = response;
-    if (data.departments.length > 0) setItem(KEYS.DEPARTMENTS, data.departments);
-    if (data.courses.length > 0) setItem(KEYS.COURSES, data.courses);
+    inFlightDbSyncPromise = (async () => {
+      const { response, error } = await fetchBootstrapResponseDetailedFromApi();
+      if (!response) {
+        return {
+          ok: false,
+          authenticated: false,
+          assignmentsCount: 0,
+          submissionsCount: 0,
+          error: error || 'Could not reach backend server.',
+        };
+      }
 
-    // Never overwrite user/assignment/submission caches with empty unauthenticated public payload
-    if (!authenticated) {
+      const { authenticated, mode, data } = response;
+      if (data.departments.length > 0) setItem(KEYS.DEPARTMENTS, data.departments);
+      if (data.courses.length > 0) setItem(KEYS.COURSES, data.courses);
+
+      // Never overwrite user/assignment/submission caches with empty unauthenticated public payload
+      if (!authenticated) {
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('oass:db-synced'));
+        }
+        return {
+          ok: true,
+          authenticated: false,
+          mode,
+          assignmentsCount: 0,
+          submissionsCount: 0,
+        };
+      }
+
+      // Retry any locally queued submissions belonging to the active user
+      const activeUid = this.getCurrentUserId();
+      const pendingSubs = getItem<Submission[]>(KEYS.PENDING_SUBMISSIONS, []);
+      const remainingPending: Submission[] = [];
+      const serverSubIds = new Set((data.submissions || []).map((s) => s.id));
+      for (const pending of pendingSubs) {
+        if (serverSubIds.has(pending.id)) {
+          continue;
+        }
+        if (activeUid && pending.studentId !== activeUid) {
+          remainingPending.push(pending);
+          continue;
+        }
+        const res = await syncSubmissionToApi(pending);
+        if (res.success) {
+          serverSubIds.add(pending.id);
+          data.submissions = [pending, ...(data.submissions || [])];
+        } else {
+          remainingPending.push(pending);
+        }
+      }
+      setItem(KEYS.PENDING_SUBMISSIONS, remainingPending);
+
+      // Merge only the active user's still-pending local submissions (never leak across users)
+      const mergedSubmissions = [...(data.submissions || [])];
+      for (const pending of remainingPending) {
+        if (
+          (!activeUid || pending.studentId === activeUid) &&
+          !mergedSubmissions.some((s) => s.id === pending.id)
+        ) {
+          mergedSubmissions.unshift(pending);
+        }
+      }
+
+      // Preserve active user record if missing from server user list
+      const snapshot = this.getCurrentUserSnapshot();
+      const mergedUsers = data.users.length > 0 ? [...data.users] : [...INITIAL_USERS];
+      if (snapshot && !mergedUsers.some((u) => u.id === snapshot.id)) {
+        mergedUsers.unshift(snapshot);
+      }
+
+      setItem(KEYS.USERS, mergedUsers);
+      setItem(KEYS.ASSIGNMENTS, data.assignments);
+      setItem(KEYS.SUBMISSIONS, mergedSubmissions);
+      setItem(KEYS.NOTIFICATIONS, data.notifications);
+      setItem(KEYS.AUDIT_LOGS, data.auditLogs);
+      if (data.emailTemplates.length > 0) setItem(KEYS.EMAIL_TEMPLATES, data.emailTemplates);
+
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('oass:db-synced'));
       }
       return {
         ok: true,
-        authenticated: false,
+        authenticated: true,
         mode,
-        assignmentsCount: 0,
-        submissionsCount: 0,
+        assignmentsCount: data.assignments.length,
+        submissionsCount: mergedSubmissions.length,
       };
-    }
+    })();
 
-    // Retry any locally queued submissions belonging to the active user
-    const activeUid = this.getCurrentUserId();
-    const pendingSubs = getItem<Submission[]>(KEYS.PENDING_SUBMISSIONS, []);
-    const remainingPending: Submission[] = [];
-    const serverSubIds = new Set((data.submissions || []).map((s) => s.id));
-    for (const pending of pendingSubs) {
-      if (serverSubIds.has(pending.id)) {
-        continue;
-      }
-      if (activeUid && pending.studentId !== activeUid) {
-        remainingPending.push(pending);
-        continue;
-      }
-      const res = await syncSubmissionToApi(pending);
-      if (res.success) {
-        serverSubIds.add(pending.id);
-        data.submissions = [pending, ...(data.submissions || [])];
-      } else {
-        remainingPending.push(pending);
-      }
+    try {
+      return await inFlightDbSyncPromise;
+    } finally {
+      inFlightDbSyncPromise = null;
     }
-    setItem(KEYS.PENDING_SUBMISSIONS, remainingPending);
-
-    // Merge only the active user's still-pending local submissions (never leak across users)
-    const mergedSubmissions = [...(data.submissions || [])];
-    for (const pending of remainingPending) {
-      if (
-        (!activeUid || pending.studentId === activeUid) &&
-        !mergedSubmissions.some((s) => s.id === pending.id)
-      ) {
-        mergedSubmissions.unshift(pending);
-      }
-    }
-
-    // Preserve active user record if missing from server user list
-    const snapshot = this.getCurrentUserSnapshot();
-    const mergedUsers = data.users.length > 0 ? [...data.users] : [...INITIAL_USERS];
-    if (snapshot && !mergedUsers.some((u) => u.id === snapshot.id)) {
-      mergedUsers.unshift(snapshot);
-    }
-
-    setItem(KEYS.USERS, mergedUsers);
-    setItem(KEYS.ASSIGNMENTS, data.assignments);
-    setItem(KEYS.SUBMISSIONS, mergedSubmissions);
-    setItem(KEYS.NOTIFICATIONS, data.notifications);
-    setItem(KEYS.AUDIT_LOGS, data.auditLogs);
-    if (data.emailTemplates.length > 0) setItem(KEYS.EMAIL_TEMPLATES, data.emailTemplates);
-
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new CustomEvent('oass:db-synced'));
-    }
-    return {
-      ok: true,
-      authenticated: true,
-      mode,
-      assignmentsCount: data.assignments.length,
-      submissionsCount: mergedSubmissions.length,
-    };
   },
 
   /**

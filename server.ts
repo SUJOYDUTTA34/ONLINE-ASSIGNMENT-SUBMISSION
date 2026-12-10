@@ -52,16 +52,23 @@ async function startServer() {
           "http://127.0.0.1:3000",
           "http://localhost:5173",
           "http://127.0.0.1:5173",
+          "http://localhost:4173",
+          "http://127.0.0.1:4173",
         ])
       );
 
   app.use((req, res, next) => {
     const origin = (req.headers.origin || "").replace(/\/+$/, "");
-    if (origin && allowedOrigins.includes(origin)) {
+    const isKnownHostingOrigin =
+      /^https:\/\/[a-z0-9-]+\.(workers\.dev|netlify\.app|pages\.dev|vercel\.app)$/i.test(origin);
+    if (origin && (allowedOrigins.includes(origin) || isKnownHostingOrigin)) {
       res.setHeader("Access-Control-Allow-Origin", origin);
       res.setHeader("Vary", "Origin");
       res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
-      res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
+      res.setHeader(
+        "Access-Control-Allow-Headers",
+        "Content-Type, Authorization, Cache-Control, Pragma"
+      );
     }
     if (req.method === "OPTIONS") {
       return res.sendStatus(204);

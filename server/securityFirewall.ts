@@ -163,11 +163,20 @@ export function apiFirewallMiddleware(
     sanitizeObjectKeys(req.body);
   }
 
-  // Health & status endpoints get a lenient check
-  if (req.path === "/api/db/health" || req.path === "/api/db/email-status") {
-    const check = evaluateIpBucket(globalIpBuckets, clientIp, 180, 60_000, 60_000);
+  // Health, status & real-time read polling endpoints get a generous limit
+  if (
+    req.path === "/api/db/health" ||
+    req.path === "/api/db/email-status" ||
+    (req.method === "GET" &&
+      (req.path === "/api/db/bootstrap" ||
+        req.path === "/api/db/auth/session" ||
+        req.path === "/api/db/visitor-logs" ||
+        req.path === "/api/db/login-sessions" ||
+        req.path === "/api/db/account-deletion-requests"))
+  ) {
+    const check = evaluateIpBucket(globalIpBuckets, clientIp, 600, 60_000, 30_000);
     if (!check.allowed) {
-      res.setHeader("Retry-After", String(check.retryAfterSeconds || 60));
+      res.setHeader("Retry-After", String(check.retryAfterSeconds || 30));
       return res.status(429).json({
         success: false,
         error: `Too many requests. Please wait ${check.retryAfterSeconds}s.`,
@@ -176,8 +185,8 @@ export function apiFirewallMiddleware(
     return next();
   }
 
-  // General API DDoS protection: max 120 requests / 60s per IP
-  const globalCheck = evaluateIpBucket(globalIpBuckets, clientIp, 120, 60_000, 3 * 60_000);
+  // General API DDoS protection: max 240 write/mutation requests / 60s per IP
+  const globalCheck = evaluateIpBucket(globalIpBuckets, clientIp, 240, 60_000, 2 * 60_000);
   if (!globalCheck.allowed) {
     res.setHeader("Retry-After", String(globalCheck.retryAfterSeconds || 180));
     return res.status(429).json({

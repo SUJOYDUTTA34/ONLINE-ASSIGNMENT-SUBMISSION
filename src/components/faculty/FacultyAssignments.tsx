@@ -60,7 +60,7 @@ export const FacultyAssignments: React.FC<FacultyAssignmentsProps> = ({
             showToast({
               type: 'error',
               title: 'Refresh Failed',
-              message: 'Could not connect to the backend server to fetch latest assignments.',
+              message: syncRes.error || 'Could not connect to the backend server to fetch latest assignments.',
             });
           } else if (!syncRes.authenticated) {
             showToast({

@@ -84,7 +84,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           showToast({
             type: 'error',
             title: 'Sync DB Failed',
-            message: 'Could not reach the backend server. Please verify the server is running.',
+            message: syncRes.error || 'Could not reach the backend server. Please verify the server is running.',
           });
         } else if (!syncRes.authenticated) {
           showToast({

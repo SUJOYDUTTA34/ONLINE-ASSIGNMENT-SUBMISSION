@@ -26,8 +26,16 @@ const DEFAULT_RENDER_API = 'https://online-assignment-submission-n17w.onrender.c
 
 function resolveApiBase(): string {
   if (ENV_API_BASE) return ENV_API_BASE;
-  if (typeof window !== 'undefined' && window.location.hostname.endsWith('.workers.dev')) {
-    return DEFAULT_RENDER_API;
+  if (typeof window !== 'undefined') {
+    const host = (window.location.hostname || '').toLowerCase();
+    if (
+      host.endsWith('.workers.dev') ||
+      host.endsWith('.netlify.app') ||
+      host.endsWith('.pages.dev') ||
+      host.endsWith('.vercel.app')
+    ) {
+      return DEFAULT_RENDER_API;
+    }
   }
   return '';
 }
@@ -164,36 +172,96 @@ export interface BootstrapResponse {
   data: BootstrapPayload;
 }
 
+export interface BootstrapFetchDetailedResult {
+  response: BootstrapResponse | null;
+  error?: string;
+}
+
 /**
- * Fetches all database entities from the Express/MySQL backend along with auth status.
- * Returns null if the backend or MySQL is unavailable so localStorage fallback continues smoothly.
+ * Fetches all database entities from the Express/MySQL backend along with auth status & detailed errors.
+ * Avoids non-CORS-safelisted request headers (Cache-Control/Pragma) so cross-origin preflights always succeed.
  */
-export async function fetchBootstrapResponseFromApi(): Promise<BootstrapResponse | null> {
-  try {
-    const res = await fetchWithTimeout(
-      getApiUrl(`/api/db/bootstrap?_t=${Date.now()}`),
-      {
-        method: 'GET',
-        cache: 'no-store',
-        headers: getAuthHeaders({
-          Accept: 'application/json',
-          'Cache-Control': 'no-cache, no-store',
-          Pragma: 'no-cache',
-        }),
-      },
-      12000
-    );
-    if (!res.ok) return null;
-    const json = await res.json();
-    if (!json?.success || !json?.data) return null;
+export async function fetchBootstrapResponseDetailedFromApi(): Promise<BootstrapFetchDetailedResult> {
+  const tryFetch = async (url: string): Promise<{ res?: Response; error?: string }> => {
+    try {
+      const res = await fetchWithTimeout(
+        url,
+        {
+          method: 'GET',
+          cache: 'no-store',
+          headers: getAuthHeaders({
+            Accept: 'application/json',
+          }),
+        },
+        30000
+      );
+      return { res };
+    } catch (err: any) {
+      const isAbort = err?.name === 'AbortError';
+      return {
+        error: isAbort
+          ? 'Backend server took too long to respond (timeout after 30s).'
+          : err?.message || 'Network/CORS error reaching backend server.',
+      };
+    }
+  };
+
+  const primaryUrl = getApiUrl(`/api/db/bootstrap?_t=${Date.now()}`);
+  let attempt = await tryFetch(primaryUrl);
+
+  // If a static SPA host returned HTML fallback instead of API JSON, retry against DEFAULT_RENDER_API
+  if (
+    attempt.res &&
+    (attempt.res.headers.get('content-type') || '').toLowerCase().includes('text/html') &&
+    !primaryUrl.startsWith(DEFAULT_RENDER_API)
+  ) {
+    attempt = await tryFetch(`${DEFAULT_RENDER_API}/api/db/bootstrap?_t=${Date.now()}`);
+  }
+
+  if (!attempt.res) {
+    return { response: null, error: attempt.error || 'Could not reach backend server.' };
+  }
+
+  const res = attempt.res;
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  if (!res.ok) {
+    const errJson = contentType.includes('application/json') ? await res.json().catch(() => null) : null;
     return {
-      authenticated: Boolean(json.authenticated),
-      mode: json.mode,
-      data: json.data as BootstrapPayload,
+      response: null,
+      error: errJson?.error || `Backend server returned HTTP ${res.status}.`,
+    };
+  }
+
+  if (!contentType.includes('application/json')) {
+    return {
+      response: null,
+      error: 'Backend API endpoint is not running on this host (received non-JSON response).',
+    };
+  }
+
+  try {
+    const json = await res.json();
+    if (!json?.success || !json?.data) {
+      return {
+        response: null,
+        error: json?.error || 'Backend returned an invalid bootstrap payload.',
+      };
+    }
+    return {
+      response: {
+        authenticated: Boolean(json.authenticated),
+        mode: json.mode,
+        data: json.data as BootstrapPayload,
+      },
     };
   } catch {
-    return null;
+    return { response: null, error: 'Failed to parse JSON from backend server.' };
   }
+}
+
+export async function fetchBootstrapResponseFromApi(): Promise<BootstrapResponse | null> {
+  const { response } = await fetchBootstrapResponseDetailedFromApi();
+  return response;
 }
 
 export async function fetchBootstrapFromApi(): Promise<BootstrapPayload | null> {

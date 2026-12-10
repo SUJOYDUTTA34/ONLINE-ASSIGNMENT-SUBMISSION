@@ -77,7 +77,7 @@ export const StudentSubmissions: React.FC<StudentSubmissionsProps> = ({
         showToast({
           type: 'error',
           title: 'Refresh Failed',
-          message: 'Could not reach the backend server.',
+          message: res.error || 'Could not reach the backend server.',
         });
       } else if (!res.authenticated) {
         showToast({

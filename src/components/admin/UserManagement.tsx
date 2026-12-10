@@ -93,7 +93,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
           showToast({
             type: 'error',
             title: 'Database sync failed',
-            message: 'Could not reach the backend server. Please verify the API server is running.',
+            message: syncRes.error || 'Could not reach the backend server. Please verify the API server is running.',
           });
         } else if (!syncRes.authenticated) {
           showToast({

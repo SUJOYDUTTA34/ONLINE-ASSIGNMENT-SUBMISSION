@@ -46,7 +46,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
             showToast({
               type: 'error',
               title: 'Sync Failed',
-              message: 'Could not reach the backend server to refresh live submissions.',
+              message: res.error || 'Could not reach the backend server to refresh live submissions.',
             });
           } else if (!res.authenticated) {
             showToast({
