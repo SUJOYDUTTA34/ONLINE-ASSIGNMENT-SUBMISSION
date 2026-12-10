@@ -39,6 +39,7 @@ import {
   fetchBootstrapResponseDetailedFromApi,
   getApiUrl,
   getAuthHeaders,
+  getServerAuthToken,
   syncCourseToApi,
   syncSubmissionToApi,
   syncToApi,
@@ -111,14 +112,20 @@ function hydrateUserCustomPhotos(user: User): User {
   }
 }
 
-let inFlightDbSyncPromise: Promise<{
+interface DatabaseSyncResult {
   ok: boolean;
   authenticated: boolean;
   mode?: string;
   assignmentsCount: number;
   submissionsCount: number;
   error?: string;
-}> | null = null;
+}
+
+let inFlightDbSync: {
+  token: string | null;
+  userId: string;
+  promise: Promise<DatabaseSyncResult>;
+} | null = null;
 
 // Storage API
 export const storage = {
@@ -225,20 +232,21 @@ export const storage = {
    * Hydrates the client cache from the Express/MySQL backend with detailed auth/network status.
    * Deduplicates concurrent in-flight syncs to avoid flooding the API server.
    */
-  async syncFromDatabaseDetailed(): Promise<{
-    ok: boolean;
-    authenticated: boolean;
-    mode?: string;
-    assignmentsCount: number;
-    submissionsCount: number;
-    error?: string;
-  }> {
-    if (inFlightDbSyncPromise) {
-      return inFlightDbSyncPromise;
+  async syncFromDatabaseDetailed(): Promise<DatabaseSyncResult> {
+    const token = getServerAuthToken();
+    const activeUid = this.getCurrentUserId();
+    if (inFlightDbSync && inFlightDbSync.token === token && inFlightDbSync.userId === activeUid) {
+      return inFlightDbSync.promise;
     }
 
-    inFlightDbSyncPromise = (async () => {
+    const sessionChanged = () => token !== getServerAuthToken() || activeUid !== this.getCurrentUserId();
+    const superseded: DatabaseSyncResult = {
+      ok: false, authenticated: false, assignmentsCount: 0, submissionsCount: 0,
+      error: 'The sign-in session changed during refresh. Refresh again to load the current account.',
+    };
+    const promise = (async () => {
       const { response, error } = await fetchBootstrapResponseDetailedFromApi();
+      if (sessionChanged()) return superseded;
       if (!response) {
         return {
           ok: false,
@@ -250,11 +258,12 @@ export const storage = {
       }
 
       const { authenticated, mode, data } = response;
-      if (data.departments.length > 0) setItem(KEYS.DEPARTMENTS, data.departments);
-      if (data.courses.length > 0) setItem(KEYS.COURSES, data.courses);
-
-      // Never overwrite user/assignment/submission caches with empty unauthenticated public payload
       if (!authenticated) {
+        // A public catalog has no enrollment data. Preserve the signed-in user's cache.
+        if (!activeUid && !token) {
+          if (data.departments.length > 0) setItem(KEYS.DEPARTMENTS, data.departments);
+          if (data.courses.length > 0) setItem(KEYS.COURSES, data.courses);
+        }
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('oass:db-synced'));
         }
@@ -268,7 +277,6 @@ export const storage = {
       }
 
       // Retry any locally queued submissions belonging to the active user
-      const activeUid = this.getCurrentUserId();
       const pendingSubs = getItem<Submission[]>(KEYS.PENDING_SUBMISSIONS, []);
       const remainingPending: Submission[] = [];
       const serverSubIds = new Set((data.submissions || []).map((s) => s.id));
@@ -276,11 +284,12 @@ export const storage = {
         if (serverSubIds.has(pending.id)) {
           continue;
         }
-        if (activeUid && pending.studentId !== activeUid) {
+        if (!activeUid || pending.studentId !== activeUid) {
           remainingPending.push(pending);
           continue;
         }
         const res = await syncSubmissionToApi(pending);
+        if (sessionChanged()) return superseded;
         if (res.success) {
           serverSubIds.add(pending.id);
           data.submissions = [pending, ...(data.submissions || [])];
@@ -294,7 +303,7 @@ export const storage = {
       const mergedSubmissions = [...(data.submissions || [])];
       for (const pending of remainingPending) {
         if (
-          (!activeUid || pending.studentId === activeUid) &&
+          pending.studentId === activeUid &&
           !mergedSubmissions.some((s) => s.id === pending.id)
         ) {
           mergedSubmissions.unshift(pending);
@@ -308,6 +317,8 @@ export const storage = {
         mergedUsers.unshift(snapshot);
       }
 
+      setItem(KEYS.DEPARTMENTS, data.departments);
+      setItem(KEYS.COURSES, data.courses);
       setItem(KEYS.USERS, mergedUsers);
       setItem(KEYS.ASSIGNMENTS, data.assignments);
       setItem(KEYS.SUBMISSIONS, mergedSubmissions);
@@ -326,11 +337,12 @@ export const storage = {
         submissionsCount: mergedSubmissions.length,
       };
     })();
+    inFlightDbSync = { token, userId: activeUid, promise };
 
     try {
-      return await inFlightDbSyncPromise;
+      return await promise;
     } finally {
-      inFlightDbSyncPromise = null;
+      if (inFlightDbSync?.promise === promise) inFlightDbSync = null;
     }
   },
 
