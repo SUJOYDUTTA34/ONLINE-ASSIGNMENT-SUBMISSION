@@ -1,4 +1,5 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useLayoutEffect } from 'react';
+import { findResource, resourceGroups, sections } from './navigation';
 import { motion, AnimatePresence } from 'motion/react';
 import { useAuth } from '../../context/AuthContext';
 import { storage } from '../../services/storage';
@@ -21,6 +22,7 @@ import {
   Bell,
   TrendingUp,
   ArrowRight,
+  ArrowLeft,
   Sparkles,
   BookOpen,
   Award,
@@ -45,8 +47,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   onReturnToPortal,
 }) => {
   const { user, isAuthenticated } = useAuth();
-  const [howItWorksRole, setHowItWorksRole] = useState<'student' | 'faculty'>('student');
-  const [liveTab, setLiveTab] = useState<'courses' | 'submissions' | 'feedback'>('courses');
+  const resource = findResource(window.location.pathname);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const portalLabel =
@@ -55,6 +56,320 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       : user?.role === 'faculty'
       ? 'Teacher Portal'
       : 'Student Portal';
+
+  useLayoutEffect(() => {
+    if (!resource) return;
+    const previousTitle = document.title;
+    document.title = resource.title + ' | Scholaris Academic';
+    return () => { document.title = previousTitle; };
+  }, [resource]);
+
+  useLayoutEffect(() => {
+    if (!mobileMenuOpen) return;
+    const root = document.documentElement;
+    const previousOverflow = root.style.overflowY;
+    root.style.overflowY = 'hidden';
+    const closeMenu = () => setMobileMenuOpen(false);
+    const desktop = window.matchMedia('(min-width: 64rem)');
+    desktop.addEventListener('change', closeMenu);
+    window.addEventListener('pagehide', closeMenu);
+    window.addEventListener('popstate', closeMenu);
+    return () => {
+      root.style.overflowY = previousOverflow;
+      desktop.removeEventListener('change', closeMenu);
+      window.removeEventListener('pagehide', closeMenu);
+      window.removeEventListener('popstate', closeMenu);
+    };
+  }, [mobileMenuOpen]);
+
+  return (
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 selection:bg-blue-600 selection:text-white">
+      {/* Main Navbar */}
+      <nav className="sticky top-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
+        {/* Return to Dashboard Banner if user is logged in */}
+        {isAuthenticated && user && (
+          <div className="bg-blue-600 text-white text-xs font-semibold py-2 px-4 shadow-md flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-emerald-300 animate-pulse" />
+              <GraduationCap className="w-4 h-4" />
+              <span>
+                Signed in as <strong>{user.name}</strong> ({user.role.toUpperCase()})
+              </span>
+            </div>
+            <button
+              id="return-to-portal-banner-btn"
+              type="button"
+              onClick={onReturnToPortal}
+              className="px-3 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-white flex items-center gap-1 transition-all cursor-pointer"
+            >
+              <span>Return to {portalLabel}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 sm:h-18 flex items-center justify-between gap-2">
+          {/* Logo & Brand Identity */}
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <div className="relative w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl overflow-hidden shadow-xs border border-slate-200/80 dark:border-slate-700 bg-white flex items-center justify-center p-0.5 group shrink-0">
+              <img
+                src={webpageLogo}
+                alt="Scholaris Academic Crest"
+                className="w-full h-full object-cover rounded-[7px] sm:rounded-[9px] transition-transform duration-300 group-hover:scale-105"
+                referrerPolicy="no-referrer"
+              />
+              <svg className="sr-only" aria-hidden="true" viewBox="0 0 24 24">
+                <title>Scholaris Academic Crest</title>
+              </svg>
+            </div>
+            <div className="min-w-0">
+              <span className="text-base sm:text-xl font-black tracking-tight text-slate-900 dark:text-white flex items-center gap-1 sm:gap-1.5 leading-none">
+                Scholaris
+                <span className="text-[9px] sm:text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 tracking-normal font-sans">
+                  Academic
+                </span>
+              </span>
+              <p className="hidden sm:block text-[11px] font-semibold text-blue-600 dark:text-blue-400 uppercase tracking-wider mt-0.5 truncate">
+                Online Assignment Submission System
+              </p>
+            </div>
+          </div>
+
+          {/* Desktop Navigation Links */}
+          <div className="hidden lg:flex items-center gap-6 xl:gap-8 text-sm font-medium text-slate-600 dark:text-slate-300">
+            {sections.map(({ id, title }) => (
+              <a
+                key={id}
+                href={`/#${id}`}
+                className={`hover:text-blue-600 dark:hover:text-blue-400 transition-colors whitespace-nowrap ${id === 'contact-authority' ? 'font-semibold text-blue-600 dark:text-blue-400' : ''}`}
+              >
+                {title}
+              </a>
+            ))}
+          </div>
+
+          {/* Action Buttons & Mobile Menu Toggle */}
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+            <ThemeToggle
+              id="landing-navbar-theme-toggle"
+              variant="button"
+              className="h-8 w-8 sm:h-9 sm:w-9"
+            />
+            {isAuthenticated && user ? (
+              <ShinyButton
+                id="landing-return-portal-nav-btn"
+                type="button"
+                variant="primary"
+                size="compact"
+                onClick={onReturnToPortal}
+                icon={<ArrowRight className="w-3.5 h-3.5" />}
+                className="hidden sm:inline-flex px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs whitespace-nowrap"
+              >
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                  <span className="hidden sm:inline">{user.name.split(' ')[0]} ·</span>
+                  <span>{portalLabel}</span>
+                </span>
+              </ShinyButton>
+            ) : (
+              <>
+                <ShinyButton
+                  id="landing-login-btn"
+                  type="button"
+                  variant="outline"
+                  size="compact"
+                  onClick={() => { setMobileMenuOpen(false); onOpenLogin(); }}
+                  icon={<LogIn className="w-3.5 h-3.5" />}
+                  className="hidden sm:inline-flex px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs whitespace-nowrap"
+                >
+                  Sign In
+                </ShinyButton>
+                <ShinyButton
+                  id="landing-get-started-btn"
+                  type="button"
+                  variant="primary"
+                  size="compact"
+                  onClick={() => { setMobileMenuOpen(false); onOpenRegister(); }}
+                  icon={<UserPlus className="w-3.5 h-3.5" />}
+                  className="hidden sm:inline-flex px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs whitespace-nowrap"
+                >
+                  <span className="hidden sm:inline">Create Account</span>
+                  <span className="sm:hidden">Register</span>
+                </ShinyButton>
+              </>
+            )}
+
+            {/* Mobile / Tablet Hamburger Toggle */}
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+              className="lg:hidden p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              aria-label="Toggle Navigation Menu"
+              aria-controls="mobile-navigation"
+              aria-expanded={mobileMenuOpen}
+            >
+              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+            </button>
+          </div>
+        </div>
+
+        {/* Mobile / Tablet Dropdown Menu */}
+        <AnimatePresence>
+          {mobileMenuOpen && (
+            <motion.div
+              id="mobile-navigation"
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              className="absolute inset-x-0 top-full max-h-[calc(100dvh-100%)] overflow-y-auto overscroll-contain lg:hidden bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 py-4 space-y-3 shadow-xl"
+            >
+              {sections.map(({ id, title }) => (
+                <a
+                  key={id}
+                  href={`/#${id}`}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={id === 'contact-authority'
+                    ? 'block text-sm font-semibold text-blue-600 dark:text-blue-400 py-1.5'
+                    : 'block text-sm font-medium text-slate-700 dark:text-slate-200 py-1.5 hover:text-blue-600'}
+                >
+                  {title}
+                </a>
+              ))}
+
+              {/* Mobile Auth Action Buttons */}
+              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-col gap-2 sm:hidden">
+                {isAuthenticated && user ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      if (onReturnToPortal) onReturnToPortal();
+                    }}
+                    className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white flex items-center justify-center gap-2 shadow-sm"
+                  >
+                    <ArrowRight className="w-4 h-4" />
+                    Open {portalLabel} ({user.name})
+                  </button>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        onOpenLogin();
+                      }}
+                      className="w-full py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center justify-center gap-2"
+                    >
+                      <LogIn className="w-4 h-4" />
+                      Sign In
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        onOpenRegister();
+                      }}
+                      className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white flex items-center justify-center gap-2 shadow-sm"
+                    >
+                      <UserPlus className="w-4 h-4" />
+                      Create Account
+                    </button>
+                  </>
+                )}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </nav>
+
+      {resource ? (
+        <main className="max-w-4xl mx-auto px-4 sm:px-6 py-16 min-h-[65vh]">
+          <a href="/" className="inline-flex items-center gap-2 text-sm font-semibold text-blue-600 dark:text-blue-400 hover:underline">
+            <ArrowLeft className="w-4 h-4" /> Back to Home
+          </a>
+          <article className="mt-6 p-6 sm:p-10 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">{resource.title}</h1>
+            <p className="mt-4 text-sm text-slate-600 dark:text-slate-300">Draft placeholder</p>
+          </article>
+        </main>
+      ) : (
+        <HomeSections
+          portalLabel={portalLabel}
+          onOpenLogin={onOpenLogin}
+          onOpenRegister={onOpenRegister}
+          onReturnToPortal={onReturnToPortal}
+        />
+      )}
+
+      {/* Footer */}
+      <footer className="relative bg-slate-900 text-slate-400 text-xs py-12 border-t border-slate-800 overflow-hidden">
+        <SonarGrid
+          spacing={32}
+          dotSize={1.1}
+          dotColor="rgba(255, 255, 255, 0.07)"
+          ringColor="rgba(96, 165, 250, "
+          enableClick
+          enableHover={false}
+          ambientInterval={6000}
+          className="absolute inset-0 z-0"
+        />
+        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 grid grid-cols-1 md:grid-cols-4 gap-8 mb-8">
+          <div>
+            <div className="flex items-center gap-2 mb-3">
+              <div className="w-7 h-7 rounded-lg overflow-hidden border border-slate-700 bg-white flex items-center justify-center">
+                <img
+                  src={webpageLogo}
+                  alt="Scholaris Logo"
+                  className="w-full h-full object-cover"
+                  referrerPolicy="no-referrer"
+                />
+              </div>
+              <span className="font-bold text-white text-sm tracking-tight">Scholaris Academic</span>
+            </div>
+            <p className="text-slate-400 leading-relaxed text-[11px]">
+              Institutional Online Assignment Submission, Assessment & Archival Portal.
+            </p>
+          </div>
+
+          {resourceGroups.map(group => (
+            <div key={group.title}>
+              <p className="font-bold text-white mb-2">{group.title}</p>
+              <ul className="space-y-1.5 text-[11px]">
+                {group.pages.map(page => (
+                  <li key={page.path}>
+                    <a href={page.path} className="hover:text-white transition-colors">{page.title}</a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </div>
+
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-4 text-[11px]">
+          <p>© 2026 Online Assignment Submission System. All rights reserved.</p>
+          <div className="flex items-center gap-1.5 font-medium text-slate-400">
+            <span>made by <strong className="text-white font-semibold tracking-wide">⁓SD</strong></span>
+            <span className="inline-block text-red-500 animate-pulse text-sm" role="img" aria-label="love">❤️</span>
+          </div>
+        </div>
+      </footer>
+    </div>
+  );
+};
+
+const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
+  onOpenLogin, onOpenRegister, onReturnToPortal, portalLabel,
+}) => {
+  const { user, isAuthenticated } = useAuth();
+  const [howItWorksRole, setHowItWorksRole] = useState<'student' | 'faculty'>('student');
+  const [liveTab, setLiveTab] = useState<'courses' | 'submissions' | 'feedback'>('courses');
+
+  // Browser fragment navigation can run before React restores the session.
+  useLayoutEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (sections.some(section => section.id === id)) {
+      document.getElementById(id)?.scrollIntoView();
+    }
+  }, []);
 
   const stats = useMemo(() => storage.getSystemStats(), []);
   const coursesList = useMemo(() => storage.getCourses(), []);
@@ -131,209 +446,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   ];
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 selection:bg-blue-600 selection:text-white">
-      {/* Main Navbar */}
-      <nav className="sticky top-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 sm:h-18 flex items-center justify-between gap-2">
-          {/* Logo & Brand Identity */}
-          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
-            <div className="relative w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl overflow-hidden shadow-xs border border-slate-200/80 dark:border-slate-700 bg-white flex items-center justify-center p-0.5 group shrink-0">
-              <img
-                src={webpageLogo}
-                alt="Scholaris Academic Crest"
-                className="w-full h-full object-cover rounded-[7px] sm:rounded-[9px] transition-transform duration-300 group-hover:scale-105"
-                referrerPolicy="no-referrer"
-              />
-              <svg className="sr-only" aria-hidden="true" viewBox="0 0 24 24">
-                <title>Scholaris Academic Crest</title>
-              </svg>
-            </div>
-            <div className="min-w-0">
-              <span className="text-base sm:text-xl font-black tracking-tight text-slate-900 dark:text-white flex items-center gap-1 sm:gap-1.5 leading-none">
-                Scholaris
-                <span className="text-[9px] sm:text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 tracking-normal font-sans">
-                  Academic
-                </span>
-              </span>
-              <p className="hidden sm:block text-[11px] font-semibold text-blue-600 dark:text-blue-400 uppercase tracking-wider mt-0.5 truncate">
-                Online Assignment Submission System
-              </p>
-            </div>
-          </div>
-
-          {/* Desktop Navigation Links */}
-          <div className="hidden lg:flex items-center gap-6 xl:gap-8 text-sm font-medium text-slate-600 dark:text-slate-300">
-            <a href="#features" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors whitespace-nowrap">
-              Features
-            </a>
-            <a href="#how-it-works" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors whitespace-nowrap">
-              How It Works
-            </a>
-            <a href="#statistics" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors whitespace-nowrap">
-              Statistics
-            </a>
-            <a href="#contact-authority" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors font-semibold text-blue-600 dark:text-blue-400 whitespace-nowrap">
-              Contact Authority
-            </a>
-            <a href="#about" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors whitespace-nowrap">
-              About
-            </a>
-          </div>
-
-          {/* Action Buttons & Mobile Menu Toggle */}
-          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-            <ThemeToggle
-              id="landing-navbar-theme-toggle"
-              variant="button"
-              className="h-8 w-8 sm:h-9 sm:w-9"
-            />
-            {isAuthenticated && user ? (
-              <ShinyButton
-                id="landing-return-portal-nav-btn"
-                type="button"
-                variant="primary"
-                size="compact"
-                onClick={onReturnToPortal}
-                icon={<ArrowRight className="w-3.5 h-3.5" />}
-                className="px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs whitespace-nowrap"
-              >
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                  <span className="hidden sm:inline">{user.name.split(' ')[0]} ·</span>
-                  <span>{portalLabel}</span>
-                </span>
-              </ShinyButton>
-            ) : (
-              <>
-                <ShinyButton
-                  id="landing-login-btn"
-                  type="button"
-                  variant="outline"
-                  size="compact"
-                  onClick={onOpenLogin}
-                  icon={<LogIn className="w-3.5 h-3.5" />}
-                  className="hidden sm:inline-flex px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs whitespace-nowrap"
-                >
-                  Sign In
-                </ShinyButton>
-                <ShinyButton
-                  id="landing-get-started-btn"
-                  type="button"
-                  variant="primary"
-                  size="compact"
-                  onClick={onOpenRegister}
-                  icon={<UserPlus className="w-3.5 h-3.5" />}
-                  className="hidden sm:inline-flex px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs whitespace-nowrap"
-                >
-                  <span className="hidden sm:inline">Create Account</span>
-                  <span className="sm:hidden">Register</span>
-                </ShinyButton>
-              </>
-            )}
-
-            {/* Mobile / Tablet Hamburger Toggle */}
-            <button
-              type="button"
-              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="lg:hidden p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-              aria-label="Toggle Navigation Menu"
-            >
-              {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-            </button>
-          </div>
-        </div>
-
-        {/* Mobile / Tablet Dropdown Menu */}
-        <AnimatePresence>
-          {mobileMenuOpen && (
-            <motion.div
-              initial={{ opacity: 0, height: 0 }}
-              animate={{ opacity: 1, height: 'auto' }}
-              exit={{ opacity: 0, height: 0 }}
-              className="lg:hidden bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 py-4 space-y-3 shadow-xl"
-            >
-              <a
-                href="#features"
-                onClick={() => setMobileMenuOpen(false)}
-                className="block text-sm font-medium text-slate-700 dark:text-slate-200 py-1.5 hover:text-blue-600"
-              >
-                Features
-              </a>
-              <a
-                href="#how-it-works"
-                onClick={() => setMobileMenuOpen(false)}
-                className="block text-sm font-medium text-slate-700 dark:text-slate-200 py-1.5 hover:text-blue-600"
-              >
-                How It Works
-              </a>
-              <a
-                href="#statistics"
-                onClick={() => setMobileMenuOpen(false)}
-                className="block text-sm font-medium text-slate-700 dark:text-slate-200 py-1.5 hover:text-blue-600"
-              >
-                Statistics
-              </a>
-              <a
-                href="#contact-authority"
-                onClick={() => setMobileMenuOpen(false)}
-                className="block text-sm font-semibold text-blue-600 dark:text-blue-400 py-1.5"
-              >
-                Contact Authority
-              </a>
-              <a
-                href="#about"
-                onClick={() => setMobileMenuOpen(false)}
-                className="block text-sm font-medium text-slate-700 dark:text-slate-200 py-1.5 hover:text-blue-600"
-              >
-                About
-              </a>
-
-              {/* Mobile Auth Action Buttons */}
-              <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex flex-col gap-2 sm:hidden">
-                {isAuthenticated && user ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMobileMenuOpen(false);
-                      if (onReturnToPortal) onReturnToPortal();
-                    }}
-                    className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white flex items-center justify-center gap-2 shadow-sm"
-                  >
-                    <ArrowRight className="w-4 h-4" />
-                    Open {portalLabel} ({user.name})
-                  </button>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileMenuOpen(false);
-                        onOpenLogin();
-                      }}
-                      className="w-full py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center justify-center gap-2"
-                    >
-                      <LogIn className="w-4 h-4" />
-                      Sign In
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileMenuOpen(false);
-                        onOpenRegister();
-                      }}
-                      className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white flex items-center justify-center gap-2 shadow-sm"
-                    >
-                      <UserPlus className="w-4 h-4" />
-                      Create Account
-                    </button>
-                  </>
-                )}
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </nav>
-
+    <main className={isAuthenticated ? "[&>section[id]]:scroll-mt-36" : "[&>section[id]]:scroll-mt-20"}>
       {/* Hero Section with Interactive SonarGrid */}
       <section className="relative overflow-hidden pt-12 pb-20 lg:pt-20 lg:pb-28">
         <SonarGrid
@@ -611,19 +724,19 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             className="text-center max-w-xl mx-auto mb-12"
           >
             <h2 className="text-xs font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-              Campus Scale & Engagement
+              Statistics
             </h2>
             <p className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-1">
-              Powering Higher Education Coursework
+              Portal Records on This Device
             </p>
           </motion.div>
 
           <div className="grid grid-cols-2 md:grid-cols-4 gap-6 text-center">
             {[
-              { val: '1,000+', title: 'Active Students', sub: `${stats.totalStudents} currently active in session`, color: 'text-blue-600 dark:text-blue-400' },
-              { val: '100+', title: 'Faculty Members', sub: `${stats.totalFaculty} professors on portal`, color: 'text-indigo-600 dark:text-indigo-400' },
-              { val: '500+', title: 'Assignments Handled', sub: `${stats.totalAssignments} active in catalog`, color: 'text-emerald-600 dark:text-emerald-400' },
-              { val: '50+', title: 'Accredited Courses', sub: `${stats.totalCourses} departmental offerings`, color: 'text-purple-600 dark:text-purple-400' },
+              { val: stats.totalStudents, title: 'Students', sub: 'Registered accounts', color: 'text-blue-600 dark:text-blue-400' },
+              { val: stats.totalFaculty, title: 'Faculty', sub: 'Registered accounts', color: 'text-indigo-600 dark:text-indigo-400' },
+              { val: stats.totalAssignments, title: 'Assignments', sub: 'In the catalog', color: 'text-emerald-600 dark:text-emerald-400' },
+              { val: stats.totalCourses, title: 'Courses', sub: 'In the catalog', color: 'text-purple-600 dark:text-purple-400' },
             ].map((statItem, idx) => (
               <motion.div
                 key={idx}
@@ -788,21 +901,21 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           >
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/50 text-emerald-700 dark:text-emerald-300 text-xs font-semibold mb-4 border border-emerald-200 dark:border-emerald-800">
               <ShieldCheck className="w-3.5 h-3.5" />
-              Accreditation & Compliance Ready
+              About Scholaris
             </div>
             <h2 className="text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">
               Built Specifically for Academic Integrity and Rigor
             </h2>
             <p className="mt-4 text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
-              EduSubmit eliminates common friction points in higher education. With server-authoritative timestamps, automated late penalties, tamper-evident audit logs, and secure restricted downloads, institutions maintain complete compliance with academic regulations.
+              Scholaris brings coursework, submissions, and feedback together. Students can track deadlines and review grades, while faculty can manage assignments and assess submitted work.
             </p>
 
             <ul className="mt-6 space-y-3">
               {[
-                'Tamper-proof server timestamps prevent device time manipulation',
-                'Downloadable submission receipts with cryptographic hash IDs',
+                'Submission timestamps for deadline tracking',
+                'Downloadable submission receipts',
                 'Role-Based Access Control (RBAC) separating Students, Faculty, and Admins',
-                'Full audit trail recording all grade changes and document access',
+                'Grade history and administrative audit logs',
               ].map((item, i) => (
                 <li key={i} className="flex items-start gap-3 text-xs text-slate-700 dark:text-slate-300 font-medium">
                   <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0 mt-0.5" />
@@ -912,76 +1025,6 @@ export const LandingPage: React.FC<LandingPageProps> = ({
           <ContactAuthorityView isEmbeddedInLanding={true} />
         </div>
       </section>
-
-      {/* Footer */}
-      <footer className="relative bg-slate-900 text-slate-400 text-xs py-12 border-t border-slate-800 overflow-hidden">
-        <SonarGrid
-          spacing={32}
-          dotSize={1.1}
-          dotColor="rgba(255, 255, 255, 0.07)"
-          ringColor="rgba(96, 165, 250, "
-          enableClick
-          enableHover={false}
-          ambientInterval={6000}
-          className="absolute inset-0 z-0"
-        />
-        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 grid grid-cols-1 md:grid-cols-4 gap-8 mb-8">
-          <div>
-            <div className="flex items-center gap-2 mb-3">
-              <div className="w-7 h-7 rounded-lg overflow-hidden border border-slate-700 bg-white flex items-center justify-center">
-                <img
-                  src={webpageLogo}
-                  alt="Scholaris Logo"
-                  className="w-full h-full object-cover"
-                  referrerPolicy="no-referrer"
-                />
-              </div>
-              <span className="font-bold text-white text-sm tracking-tight">Scholaris Academic</span>
-            </div>
-            <p className="text-slate-400 leading-relaxed text-[11px]">
-              Institutional Online Assignment Submission, Assessment & Archival Portal.
-            </p>
-          </div>
-
-          <div>
-            <p className="font-bold text-white mb-2">Student Services</p>
-            <ul className="space-y-1.5 text-[11px]">
-              <li><a href="#" className="hover:text-white transition-colors">Course Enrolment</a></li>
-              <li><a href="#" className="hover:text-white transition-colors">Assignment Guidelines</a></li>
-              <li><a href="#" className="hover:text-white transition-colors">Late Submission Rules</a></li>
-              <li><a href="#" className="hover:text-white transition-colors">Academic Appeal Policy</a></li>
-            </ul>
-          </div>
-
-          <div>
-            <p className="font-bold text-white mb-2">Faculty Resources</p>
-            <ul className="space-y-1.5 text-[11px]">
-              <li><a href="#" className="hover:text-white transition-colors">Rubric Standards</a></li>
-              <li><a href="#" className="hover:text-white transition-colors">Plagiarism Detection</a></li>
-              <li><a href="#" className="hover:text-white transition-colors">Grade Moderation</a></li>
-              <li><a href="#" className="hover:text-white transition-colors">Faculty Guidelines</a></li>
-            </ul>
-          </div>
-
-          <div>
-            <p className="font-bold text-white mb-2">Security & Compliance</p>
-            <ul className="space-y-1.5 text-[11px]">
-              <li><a href="#" className="hover:text-white transition-colors">FERPA / GDPR Compliance</a></li>
-              <li><a href="#" className="hover:text-white transition-colors">Audit Logging Policy</a></li>
-              <li><a href="#" className="hover:text-white transition-colors">Server-Side Timestamping</a></li>
-              <li><a href="#" className="hover:text-white transition-colors">Institutional Privacy</a></li>
-            </ul>
-          </div>
-        </div>
-
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-4 text-[11px]">
-          <p>© 2026 Online Assignment Submission System. All rights reserved.</p>
-          <div className="flex items-center gap-1.5 font-medium text-slate-400">
-            <span>made by <strong className="text-white font-semibold tracking-wide">⁓SD</strong></span>
-            <span className="inline-block text-red-500 animate-pulse text-sm" role="img" aria-label="love">❤️</span>
-          </div>
-        </div>
-      </footer>
-    </div>
+    </main>
   );
 };

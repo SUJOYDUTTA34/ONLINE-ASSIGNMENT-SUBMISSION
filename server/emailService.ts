@@ -197,7 +197,7 @@ export async function sendHtmlEmail(options: {
         const explicitSuccess =
           json !== null
             ? json.success === true || json.sent === true || json.ok === true
-            : /^ok|sent|success$/i.test(trimmedBody);
+            : /^(?:ok|sent|success)$/i.test(trimmedBody);
 
         if (res.ok && explicitSuccess) {
           return { sent: true, provider: "webhook_http" };

@@ -4,6 +4,8 @@ import { getDbPool, isMysqlAvailable, markMysqlUnavailable } from "./db";
 import { getLocalStore } from "./localStore";
 import {
   sendHtmlEmail,
+  escapeHtml,
+  isEmailConfigured,
   getRequestTelemetry,
   buildPasswordChangedEmail,
   buildMobileChangedEmail,
@@ -15,8 +17,51 @@ import {
   buildFacultyPermissionEmail,
 } from "./emailService";
 
+import {
+  formatInquiry,
+  INQUIRY_CATEGORIES,
+  INQUIRY_RECIPIENT,
+  URGENCY_LEVELS,
+} from "../src/lib/inquiry";
+
 export function createEmailRouter(): express.Router {
   const router = express.Router();
+
+  // Public contact form. Only the server selects the recipient and renders HTML.
+  router.post("/inquiry", async (req, res) => {
+    const { fullName, email, studentId = "", category, urgency, subject, message } = req.body || {};
+    const validLine = (value: unknown, max: number) =>
+      typeof value === "string" && value.trim().length > 0 &&
+      value.length <= max && !/[\r\n\0]/.test(value);
+
+    if (
+      !validLine(fullName, 200) || !validLine(email, 254) ||
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) ||
+      (studentId !== "" && !validLine(studentId, 200)) ||
+      !INQUIRY_CATEGORIES.includes(category) || !URGENCY_LEVELS.includes(urgency) ||
+      !validLine(subject, 300) || typeof message !== "string" ||
+      !message.trim() || message.length > 20000
+    ) {
+      return res.status(400).json({ success: false, sent: false });
+    }
+    if (!isEmailConfigured()) {
+      return res.status(503).json({ success: false, sent: false, code: "EMAIL_NOT_CONFIGURED" });
+    }
+
+    const mail = formatInquiry({ fullName, email, studentId, category, urgency, subject, message });
+    try {
+      const result = await sendHtmlEmail({
+        to: INQUIRY_RECIPIENT,
+        ...mail,
+        html: `<pre style="white-space:pre-wrap">${escapeHtml(mail.text)}</pre>`,
+        skipCloudRelay: true,
+      });
+      if (result.sent) return res.json({ success: true, sent: true });
+    } catch {
+      // Keep transport diagnostics and form contents out of public responses.
+    }
+    return res.status(502).json({ success: false, sent: false });
+  });
 
   // 1. Password Changed Confirmation (Student / Faculty / Admin)
   router.post("/password-changed", requireAuth, async (req, res) => {

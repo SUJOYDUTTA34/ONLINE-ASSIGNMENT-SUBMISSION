@@ -1,0 +1,47 @@
+export const sections = [
+  { id: 'features', title: 'Features' },
+  { id: 'how-it-works', title: 'How It Works' },
+  { id: 'statistics', title: 'Statistics' },
+  { id: 'contact-authority', title: 'Contact Authority' },
+  { id: 'about', title: 'About' },
+];
+
+export const resourceGroups = [
+  {
+    title: 'Student Services',
+    pages: [
+      { path: '/course-enrolment', title: 'Course Enrolment' },
+      { path: '/assignment-guidelines', title: 'Assignment Guidelines' },
+      { path: '/late-submission-rules', title: 'Late Submission Rules' },
+      { path: '/academic-appeal-policy', title: 'Academic Appeal Policy' },
+    ],
+  },
+  {
+    title: 'Faculty Resources',
+    pages: [
+      { path: '/rubric-standards', title: 'Rubric Standards' },
+      { path: '/plagiarism-detection', title: 'Plagiarism Detection' },
+      { path: '/grade-moderation', title: 'Grade Moderation' },
+      { path: '/faculty-guidelines', title: 'Faculty Guidelines' },
+    ],
+  },
+  {
+    title: 'Security & Compliance',
+    pages: [
+      { path: '/ferpa-gdpr-compliance', title: 'FERPA / GDPR Compliance' },
+      { path: '/audit-logging-policy', title: 'Audit Logging Policy' },
+      { path: '/server-side-timestamping', title: 'Server-Side Timestamping' },
+      { path: '/institutional-privacy', title: 'Institutional Privacy' },
+    ],
+  },
+];
+
+export function findResource(pathname: string) {
+  const path = pathname.replace(/\/$/, '');
+  return resourceGroups.flatMap(group => group.pages).find(page => page.path === path);
+}
+
+export function isPublicDestination() {
+  return !!findResource(window.location.pathname) ||
+    sections.some(section => window.location.hash === '#' + section.id);
+}

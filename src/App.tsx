@@ -3,7 +3,8 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { NotificationProvider } from './context/NotificationContext';
 import { initVisitorTracking } from './services/dbSync';
 import { LandingPage } from './components/public/LandingPage';
-import { GraduationCap, ArrowRight, Eye } from 'lucide-react';
+import { Eye } from 'lucide-react';
+import { isPublicDestination } from './components/public/navigation';
 
 const AuthModal = lazy(() =>
   import('./components/public/AuthModal').then((m) => ({ default: m.AuthModal }))
@@ -89,7 +90,8 @@ const AppContent: React.FC = () => {
   const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false);
 
   // Allow authenticated users to view the marketing landing page if they wish
-  const [viewLandingWhenAuth, setViewLandingWhenAuthState] = useState<boolean>(() => {
+  const [viewLandingWhenAuth, setViewLandingWhenAuth] = useState<boolean>(() => {
+    if (isRestoring && isPublicDestination()) return true;
     try {
       return sessionStorage.getItem(VIEW_LANDING_KEY) === '1';
     } catch {
@@ -97,16 +99,31 @@ const AppContent: React.FC = () => {
     }
   });
 
-  const setViewLandingWhenAuth = (val: boolean) => {
-    setViewLandingWhenAuthState(val);
+  // Keep deep links open during session restoration and clear the public
+  // URL when returning to the dashboard or signing in.
+  useEffect(() => {
+    if (isRestoring) return;
     try {
-      if (val) {
+      if (isAuthenticated && viewLandingWhenAuth) {
         sessionStorage.setItem(VIEW_LANDING_KEY, '1');
       } else {
         sessionStorage.removeItem(VIEW_LANDING_KEY);
       }
     } catch {}
-  };
+    if (isAuthenticated && !viewLandingWhenAuth && isPublicDestination()) {
+      window.history.replaceState(null, '', '/');
+    }
+  }, [isRestoring, isAuthenticated, viewLandingWhenAuth]);
+
+  // A section URL can also be opened while the dashboard is already mounted.
+  useEffect(() => {
+    if (!isAuthenticated || viewLandingWhenAuth) return;
+    const openSection = () => {
+      if (isPublicDestination()) setViewLandingWhenAuth(true);
+    };
+    window.addEventListener('hashchange', openSection);
+    return () => window.removeEventListener('hashchange', openSection);
+  }, [isAuthenticated, viewLandingWhenAuth]);
 
   // Track visitor IP, GPS/IP coordinates, geolocation & Google Maps link into MySQL (deferred so first paint is instant)
   useEffect(() => {
@@ -180,38 +197,9 @@ const AppContent: React.FC = () => {
     );
   }
 
-  const portalLabel =
-    user?.role === 'admin'
-      ? 'Admin Portal'
-      : user?.role === 'faculty'
-      ? 'Teacher Portal'
-      : 'Student Portal';
-
   // Public Landing Page View (Unauthenticated OR user chose to view landing page)
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors">
-      {/* Return to Dashboard Banner if user is logged in */}
-      {isAuthenticated && user && (
-        <div className="sticky top-0 z-50 bg-blue-600 text-white text-xs font-semibold py-2 px-4 shadow-md flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-emerald-300 animate-pulse" />
-            <GraduationCap className="w-4 h-4" />
-            <span>
-              Signed in as <strong>{user.name}</strong> ({user.role.toUpperCase()})
-            </span>
-          </div>
-          <button
-            id="return-to-portal-banner-btn"
-            type="button"
-            onClick={() => setViewLandingWhenAuth(false)}
-            className="px-3 py-1 rounded-lg bg-white/20 hover:bg-white/30 text-white flex items-center gap-1 transition-all cursor-pointer"
-          >
-            <span>Return to {portalLabel}</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      )}
-
       {/* Main Landing Page */}
       <LandingPage
         onOpenLogin={handleOpenLogin}

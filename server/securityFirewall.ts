@@ -149,6 +149,7 @@ export function apiFirewallMiddleware(
   const isAuthSensitive =
     req.path.startsWith("/api/db/auth/") ||
     req.path === "/api/send-email" ||
+    req.path === "/api/email/inquiry" ||
     (req.path === "/api/db/users" && req.method === "POST");
 
   if (isAuthSensitive && req.method === "POST" && !userAgent) {
