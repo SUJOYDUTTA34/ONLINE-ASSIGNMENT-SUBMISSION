@@ -22,7 +22,6 @@ import {
   Bell,
   TrendingUp,
   ArrowRight,
-  ArrowLeft,
   Sparkles,
   BookOpen,
   Award,
@@ -34,6 +33,8 @@ import {
   Menu,
   X,
 } from 'lucide-react';
+
+const ResourcePage = React.lazy(() => import('./ResourcePage'));
 
 interface LandingPageProps {
   onOpenLogin: () => void;
@@ -282,15 +283,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
       </nav>
 
       {resource ? (
-        <main className="max-w-4xl mx-auto px-4 sm:px-6 py-16 min-h-[65vh]">
-          <a href="/" className="inline-flex items-center gap-2 text-sm font-semibold text-blue-600 dark:text-blue-400 hover:underline">
-            <ArrowLeft className="w-4 h-4" /> Back to Home
-          </a>
-          <article className="mt-6 p-6 sm:p-10 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">{resource.title}</h1>
-            <p className="mt-4 text-sm text-slate-600 dark:text-slate-300">Draft placeholder</p>
-          </article>
-        </main>
+        <React.Suspense fallback={<div role="status" className="min-h-[65vh] py-16 text-center">Loading {resource.title}…</div>}>
+          <ResourcePage resource={resource} />
+        </React.Suspense>
       ) : (
         <HomeSections
           portalLabel={portalLabel}

@@ -34,11 +34,17 @@ export const resourceGroups = [
       { path: '/institutional-privacy', title: 'Institutional Privacy' },
     ],
   },
-];
+] as const;
+
+const resources = resourceGroups.flatMap(group =>
+  group.pages.map(page => ({ ...page, group: group.title }))
+);
+
+export type Resource = (typeof resources)[number];
 
 export function findResource(pathname: string) {
   const path = pathname.replace(/\/$/, '');
-  return resourceGroups.flatMap(group => group.pages).find(page => page.path === path);
+  return resources.find(page => page.path === path);
 }
 
 export function isPublicDestination() {
