@@ -4,6 +4,8 @@ import { useAuth } from '../../context/AuthContext';
 import { storage } from '../../services/storage';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
+import { MobileBottomNav } from './MobileBottomNav';
+import { registerAndroidBackHandler } from '../../lib/mobile';
 
 // Student Views
 import { StudentDashboard } from '../student/StudentDashboard';
@@ -117,6 +119,49 @@ export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding, onGoHome }) =
   // Admin Modals
   const [adminAddUserOpen, setAdminAddUserOpen] = useState(false);
   const [adminAddCourseOpen, setAdminAddCourseOpen] = useState(false);
+
+  useEffect(() => {
+    return registerAndroidBackHandler(() => {
+      if (submitModalAssignment) {
+        setSubmitModalAssignment(null);
+        return true;
+      }
+      if (detailsModalAssignment) {
+        setDetailsModalAssignment(null);
+        return true;
+      }
+      if (selectAssignmentModalOpen) {
+        setSelectAssignmentModalOpen(false);
+        return true;
+      }
+      if (createAssignmentOpen) {
+        setCreateAssignmentOpen(false);
+        return true;
+      }
+      if (mobileOpen) {
+        setMobileOpen(false);
+        return true;
+      }
+      if (activeTab !== 'dashboard') {
+        setActiveTab('dashboard');
+        if (tabStorageKey) {
+          try {
+            sessionStorage.setItem(tabStorageKey, 'dashboard');
+          } catch {}
+        }
+        return true;
+      }
+      return false;
+    });
+  }, [
+    submitModalAssignment,
+    detailsModalAssignment,
+    selectAssignmentModalOpen,
+    createAssignmentOpen,
+    mobileOpen,
+    activeTab,
+    tabStorageKey,
+  ]);
 
   if (!user) return null;
 
@@ -371,7 +416,7 @@ export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding, onGoHome }) =
         />
 
         {/* Main Content Area */}
-        <main className="flex-1 min-w-0 flex flex-col min-h-[calc(100vh-6rem)]">
+        <main className="flex-1 min-w-0 flex flex-col min-h-[calc(100vh-6rem)] pb-mobile-nav">
           <div className="flex-1 pb-6">
             <AnimatePresence mode="wait">
               <motion.div
@@ -400,6 +445,14 @@ export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding, onGoHome }) =
           </footer>
         </main>
       </div>
+
+      {/* Mobile Bottom Navigation */}
+      <MobileBottomNav
+        role={user.role}
+        activeTab={activeTab}
+        onSelectTab={handleTabChange}
+        onOpenMenu={() => setMobileOpen(true)}
+      />
 
       {/* Student Modals */}
       <SubmitAssignmentModal

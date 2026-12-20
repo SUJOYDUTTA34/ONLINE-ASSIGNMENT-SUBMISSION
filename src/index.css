@@ -2,10 +2,37 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+:root {
+  --app-safe-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
+  --app-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
+  --app-safe-left: max(env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px));
+  --app-safe-right: max(env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px));
+}
+
 html, body {
   overflow-x: clip;
+  overscroll-behavior-y: contain;
+  touch-action: manipulation;
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
+}
+
+.pt-safe {
+  padding-top: var(--app-safe-top);
+}
+
+.pb-safe {
+  padding-bottom: var(--app-safe-bottom);
+}
+
+.pb-mobile-nav {
+  padding-bottom: calc(4.5rem + var(--app-safe-bottom));
+}
+
+@media (min-width: 1024px) {
+  .pb-mobile-nav {
+    padding-bottom: 0px;
+  }
 }
 
 @keyframes shimmer {

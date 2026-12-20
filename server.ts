@@ -43,11 +43,18 @@ async function startServer() {
     .split(",")
     .map((o) => o.trim().replace(/\/+$/, ""))
     .filter((o) => Boolean(o) && o !== "*");
+  const CAPACITOR_ORIGINS = new Set([
+    "https://localhost",
+    "http://localhost",
+    "capacitor://localhost",
+    "ionic://localhost",
+  ]);
   const allowedOrigins = isProd
-    ? configuredOrigins
+    ? Array.from(new Set([...configuredOrigins, ...CAPACITOR_ORIGINS]))
     : Array.from(
         new Set([
           ...configuredOrigins,
+          ...CAPACITOR_ORIGINS,
           "http://localhost:3000",
           "http://127.0.0.1:3000",
           "http://localhost:5173",

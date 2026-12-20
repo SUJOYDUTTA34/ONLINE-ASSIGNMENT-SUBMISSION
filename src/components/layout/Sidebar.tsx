@@ -102,7 +102,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       : studentNav;
 
   const content = (
-    <div className="flex flex-col h-full bg-slate-900 text-slate-300">
+    <div className="flex flex-col h-full bg-slate-900 text-slate-300 pt-safe pb-safe lg:pt-0 lg:pb-0">
       {/* Sidebar Header */}
       <div className="p-4 border-b border-slate-800 flex items-center justify-between">
         <button

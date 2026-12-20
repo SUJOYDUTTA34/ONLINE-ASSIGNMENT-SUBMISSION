@@ -84,8 +84,8 @@ export const Header: React.FC<HeaderProps> = ({
   const isOnline = user.status === 'active';
 
   return (
-    <header id="app-header" className="sticky top-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 h-16 transition-colors">
-      <div className="h-full px-4 sm:px-6 flex items-center justify-between gap-4">
+    <header id="app-header" className="sticky top-0 z-30 pt-safe bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 transition-colors">
+      <div className="h-16 px-4 sm:px-6 flex items-center justify-between gap-4">
         {/* Left: Mobile Toggle & App Identity */}
         <div className="flex items-center gap-3">
           <button

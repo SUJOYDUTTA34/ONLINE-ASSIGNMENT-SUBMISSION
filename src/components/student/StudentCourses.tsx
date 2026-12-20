@@ -4,6 +4,7 @@ import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
 import { getApiUrl, getAuthHeaders, getAuthenticatedFileUrl } from '../../services/dbSync';
 import { playAudioEffect } from '../../lib/audio';
+import { openFileUrl } from '../../lib/mobile';
 import { Course, Assignment } from '../../types';
 import { UploadDocumentModal } from '../common/UploadDocumentModal';
 import { AddCourseModal } from '../common/AddCourseModal';
@@ -468,7 +469,7 @@ export const StudentCourses: React.FC<StudentCoursesProps> = ({
                                 const previewUrl = (doc as any).fileKey
                                   ? getAuthenticatedFileUrl('preview', (doc as any).fileKey)
                                   : (doc as any).dataUrl;
-                                if (previewUrl) window.open(previewUrl, '_blank');
+                                if (previewUrl) openFileUrl(previewUrl, 'preview', (doc as any).fileName || (doc as any).name);
                               }}
                               className="p-1.5 rounded-lg hover:bg-blue-100 dark:hover:bg-blue-950/40 text-blue-600 dark:text-blue-400 transition-colors cursor-pointer"
                               title={`Preview ${(doc as any).fileName || (doc as any).name}`}

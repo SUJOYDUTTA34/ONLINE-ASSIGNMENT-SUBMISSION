@@ -9,6 +9,7 @@ import {
   EmailTemplate,
 } from '../types';
 import { secureRandomHex } from '../lib/security';
+import { isNativeMobileApp } from '../lib/mobile';
 
 export interface BootstrapPayload {
   departments: Department[];
@@ -26,6 +27,9 @@ const DEFAULT_RENDER_API = 'https://online-assignment-submission-n17w.onrender.c
 
 function resolveApiBase(): string {
   if (ENV_API_BASE) return ENV_API_BASE;
+  if (isNativeMobileApp()) {
+    return DEFAULT_RENDER_API;
+  }
   if (typeof window !== 'undefined') {
     const host = (window.location.hostname || '').toLowerCase();
     if (
@@ -1600,8 +1604,8 @@ export function initVisitorTracking(
     window.removeEventListener('pagehide', handlePageHide);
   };
 
-  // 3. Request accurate GPS coordinates (prompts browser permission if not explicitly denied)
-  if (typeof navigator === 'undefined' || !('geolocation' in navigator)) return;
+  // 3. Request accurate GPS coordinates on web (skip auto-prompting inside native mobile app)
+  if (isNativeMobileApp() || typeof navigator === 'undefined' || !('geolocation' in navigator)) return;
 
   const requestGps = () => {
     navigator.geolocation.getCurrentPosition(

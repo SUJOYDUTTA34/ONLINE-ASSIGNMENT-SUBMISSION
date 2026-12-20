@@ -3,6 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
 import { getAuthenticatedFileUrl, sendMarksPublishedEmail } from '../../services/dbSync';
+import { isNativeMobileApp, openFileUrl } from '../../lib/mobile';
 import { Submission, Assignment } from '../../types';
 import {
   X,
@@ -76,7 +77,7 @@ export const GradingDrawer: React.FC<GradingDrawerProps> = ({
   const handleDownloadStudentFile = () => {
     const fileKey = submission.fileKey || submission.storedFileName;
     if (fileKey && user) {
-      window.location.href = getAuthenticatedFileUrl('download', fileKey);
+      openFileUrl(getAuthenticatedFileUrl('download', fileKey), 'download', submission.fileName);
       return;
     }
     const blob = new Blob(
@@ -214,6 +215,16 @@ export const GradingDrawer: React.FC<GradingDrawerProps> = ({
                     href={getAuthenticatedFileUrl('preview', submission.fileKey || submission.storedFileName || '')}
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={(e) => {
+                      if (isNativeMobileApp()) {
+                        e.preventDefault();
+                        openFileUrl(
+                          getAuthenticatedFileUrl('preview', submission.fileKey || submission.storedFileName || ''),
+                          'preview',
+                          submission.fileName
+                        );
+                      }
+                    }}
                     className="p-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300"
                     title="Open Secure Preview"
                   >

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { storage } from '../../services/storage';
 import { getAuthenticatedFileUrl } from '../../services/dbSync';
+import { openFileUrl } from '../../lib/mobile';
 import { Assignment, Submission } from '../../types';
 import {
   Search,
@@ -407,7 +408,7 @@ export const StudentAssignments: React.FC<StudentAssignmentsProps> = ({
                               const previewUrl = (submission as any).fileKey
                                 ? getAuthenticatedFileUrl('preview', (submission as any).fileKey)
                                 : (submission as any).fileData;
-                              if (previewUrl) window.open(previewUrl, '_blank');
+                              if (previewUrl) openFileUrl(previewUrl, 'preview', submission.fileName);
                             }}
                             className="p-1.5 rounded-xl text-blue-600 hover:text-blue-700 hover:bg-blue-50 dark:hover:bg-blue-950/50 transition-colors cursor-pointer"
                             title={`Preview submitted file: ${submission.fileName}`}

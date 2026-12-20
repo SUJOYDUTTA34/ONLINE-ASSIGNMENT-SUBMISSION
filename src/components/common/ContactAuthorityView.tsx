@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
 import { getApiUrl } from '../../services/dbSync';
+import { isNativeMobileApp, openExternalUrl } from '../../lib/mobile';
 import {
   formatInquiry,
   INQUIRY_CATEGORIES as CATEGORIES,
@@ -242,6 +243,12 @@ export const ContactAuthorityView: React.FC<ContactAuthorityViewProps> = ({
                   href="https://wa.me/918348227487"
                   target="_blank"
                   rel="noopener noreferrer"
+                  onClick={(e) => {
+                    if (isNativeMobileApp()) {
+                      e.preventDefault();
+                      void openExternalUrl('https://wa.me/918348227487');
+                    }
+                  }}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs transition-colors shadow-xs cursor-pointer"
                 >
                   <MessageSquare className="w-3.5 h-3.5" />

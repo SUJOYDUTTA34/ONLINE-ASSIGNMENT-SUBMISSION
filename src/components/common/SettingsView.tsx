@@ -4,6 +4,7 @@ import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
 import { playAudioEffect } from '../../lib/audio';
 import { hashPassword, generateStrongPassword } from '../../lib/security';
+import { isNativeMobileApp, openExternalUrl } from '../../lib/mobile';
 import {
   fetchAccountDeletionRequests,
   createAccountDeletionRequest,
@@ -312,7 +313,7 @@ export const SettingsView: React.FC = () => {
     try {
       sessionStorage.setItem(`oass_tg_pending_${user.id}`, JSON.stringify(pendingInfo));
     } catch {}
-    window.open(res.deepLink, '_blank', 'noopener,noreferrer');
+    void openExternalUrl(res.deepLink);
   };
 
   const handleManualVerifyTelegram = async () => {
@@ -901,6 +902,12 @@ export const SettingsView: React.FC = () => {
                       href={tgLinkState.deepLink}
                       target="_blank"
                       rel="noopener noreferrer"
+                      onClick={(e) => {
+                        if (isNativeMobileApp()) {
+                          e.preventDefault();
+                          void openExternalUrl(tgLinkState.deepLink);
+                        }
+                      }}
                       className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />

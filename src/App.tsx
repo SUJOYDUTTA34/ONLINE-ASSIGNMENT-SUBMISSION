@@ -5,6 +5,7 @@ import { initVisitorTracking } from './services/dbSync';
 import { LandingPage } from './components/public/LandingPage';
 import { Eye } from 'lucide-react';
 import { isPublicDestination } from './components/public/navigation';
+import { registerAndroidBackHandler } from './lib/mobile';
 
 const AuthModal = lazy(() =>
   import('./components/public/AuthModal').then((m) => ({ default: m.AuthModal }))
@@ -139,6 +140,25 @@ const AppContent: React.FC = () => {
     };
   }, [user?.id, user?.email]);
 
+  // Handle Android hardware back button for auth modals and landing preview
+  useEffect(() => {
+    return registerAndroidBackHandler(() => {
+      if (forgotPasswordOpen) {
+        setForgotPasswordOpen(false);
+        return true;
+      }
+      if (authModalOpen) {
+        setAuthModalOpen(false);
+        return true;
+      }
+      if (isAuthenticated && viewLandingWhenAuth) {
+        setViewLandingWhenAuth(false);
+        return true;
+      }
+      return false;
+    });
+  }, [forgotPasswordOpen, authModalOpen, isAuthenticated, viewLandingWhenAuth]);
+
   if (isRestoring) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200">
@@ -182,8 +202,8 @@ const AppContent: React.FC = () => {
           />
         </Suspense>
 
-        {/* Floating preview button to view public university landing page */}
-        <div className="fixed bottom-4 left-4 z-40">
+        {/* Floating preview button to view public university landing page (desktop only; mobile uses header/drawer crest) */}
+        <div className="hidden lg:block fixed bottom-4 left-4 z-40">
           <button
             onClick={() => setViewLandingWhenAuth(true)}
             className="px-3 py-1.5 rounded-full bg-slate-900/90 hover:bg-slate-800 text-white dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-semibold shadow-lg border border-slate-700 flex items-center gap-1.5 backdrop-blur-xs transition-all hover:scale-105 cursor-pointer"

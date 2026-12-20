@@ -15,6 +15,7 @@ import {
 import { Submission } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { getAuthenticatedFileUrl } from '../../services/dbSync';
+import { openFileUrl } from '../../lib/mobile';
 
 interface FileMetadataModalProps {
   isOpen: boolean;
@@ -36,7 +37,7 @@ export const FileMetadataModal: React.FC<FileMetadataModalProps> = ({
 
   const handleDownload = () => {
     if (fileKey && user) {
-      window.location.href = getAuthenticatedFileUrl('download', fileKey);
+      openFileUrl(getAuthenticatedFileUrl('download', fileKey), 'download', submission.fileName);
     }
   };
 

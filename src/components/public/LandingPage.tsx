@@ -11,6 +11,7 @@ import { SonarGrid } from '@/components/ui/sonar-grid';
 import webpageLogo from '../../assets/images/webpage_logo_1791176307030.jpg';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { ContactAuthorityView } from '../common/ContactAuthorityView';
+import { registerAndroidBackHandler } from '../../lib/mobile';
 import {
   GraduationCap,
   UploadCloud,
@@ -67,6 +68,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
 
   useLayoutEffect(() => {
     if (!mobileMenuOpen) return;
+    const unregisterBack = registerAndroidBackHandler(() => {
+      setMobileMenuOpen(false);
+      return true;
+    });
     const root = document.documentElement;
     const previousOverflow = root.style.overflowY;
     root.style.overflowY = 'hidden';
@@ -76,6 +81,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
     window.addEventListener('pagehide', closeMenu);
     window.addEventListener('popstate', closeMenu);
     return () => {
+      unregisterBack();
       root.style.overflowY = previousOverflow;
       desktop.removeEventListener('change', closeMenu);
       window.removeEventListener('pagehide', closeMenu);
@@ -84,9 +90,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   }, [mobileMenuOpen]);
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 selection:bg-blue-600 selection:text-white">
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 selection:bg-blue-600 selection:text-white pb-safe">
       {/* Main Navbar */}
-      <nav className="sticky top-0 z-40 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
+      <nav className="sticky top-0 z-40 pt-safe bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
         {/* Return to Dashboard Banner if user is logged in */}
         {isAuthenticated && user && (
           <div className="bg-blue-600 text-white text-xs font-semibold py-2 px-4 shadow-md flex items-center justify-between">

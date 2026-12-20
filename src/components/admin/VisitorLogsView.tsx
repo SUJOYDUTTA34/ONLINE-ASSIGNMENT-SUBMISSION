@@ -19,6 +19,7 @@ import {
   VisitorLogRecord,
 } from '../../services/dbSync';
 import { useNotifications } from '../../context/NotificationContext';
+import { isNativeMobileApp, openExternalUrl } from '../../lib/mobile';
 
 export function formatVisitDuration(secondsInput?: number): string {
   const total = Math.max(0, Math.round(Number(secondsInput || 0)));
@@ -178,6 +179,12 @@ export const VisitorCompactTable: React.FC<VisitorCompactTableProps> = ({
                           href={mapsUrl}
                           target="_blank"
                           rel="noopener noreferrer"
+                          onClick={(e) => {
+                            if (isNativeMobileApp()) {
+                              e.preventDefault();
+                              void openExternalUrl(mapsUrl);
+                            }
+                          }}
                           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/50 font-medium text-[11px]"
                           title={mapsUrl}
                         >

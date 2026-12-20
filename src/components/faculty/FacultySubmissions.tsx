@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { storage } from '../../services/storage';
 import { getAuthenticatedFileUrl } from '../../services/dbSync';
+import { isNativeMobileApp, openFileUrl } from '../../lib/mobile';
 import { Submission, Assignment } from '../../types';
 import { GradingDrawer } from './GradingDrawer';
 import { ReceiptModal } from '../common/ReceiptModal';
@@ -170,7 +171,7 @@ export const FacultySubmissions: React.FC<FacultySubmissionsProps> = ({
   const handleDownloadFile = (s: Submission) => {
     const fileKey = s.fileKey || s.storedFileName;
     if (fileKey && user) {
-      window.location.href = getAuthenticatedFileUrl('download', fileKey);
+      openFileUrl(getAuthenticatedFileUrl('download', fileKey), 'download', s.fileName);
       return;
     }
     const blob = new Blob([`Coursework file for ${s.fileName}\nSubmitted by ${s.studentName}`], {
@@ -415,6 +416,16 @@ export const FacultySubmissions: React.FC<FacultySubmissionsProps> = ({
                             href={getAuthenticatedFileUrl('preview', s.fileKey || s.storedFileName || '')}
                             target="_blank"
                             rel="noopener noreferrer"
+                            onClick={(e) => {
+                              if (isNativeMobileApp()) {
+                                e.preventDefault();
+                                openFileUrl(
+                                  getAuthenticatedFileUrl('preview', s.fileKey || s.storedFileName || ''),
+                                  'preview',
+                                  s.fileName
+                                );
+                              }
+                            }}
                             className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 dark:text-slate-400 flex items-center"
                             title="Secure Sandboxed Preview"
                           >
