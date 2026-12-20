@@ -6,6 +6,7 @@ import { storage } from '../../services/storage';
 import {
   fetchAccountDeletionRequests,
   reviewAccountDeletionRequest,
+  deleteAccountDeletionRequest,
   fetchDeletedAccounts,
   sendFacultyPermissionEmail,
   AccountDeletionRequestRecord,
@@ -48,6 +49,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
   const { showToast } = useNotifications();
 
   const [users, setUsers] = useState<User[]>(() => storage.getUsers(currentUser));
+  const [deletingDeletionId, setDeletingDeletionId] = useState<string | null>(null);
   const departments = storage.getDepartments();
 
   // Search and Filters
@@ -140,6 +142,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
       setDeletionRequests((prev) =>
         prev.map((r) => (r.id === reqItem.id ? { ...r, status: decision } : r))
       );
+      window.dispatchEvent(new CustomEvent('oass:deletion-requests-updated'));
       showToast({
         type: decision === 'approved' ? 'success' : 'info',
         title: decision === 'approved' ? 'Deletion Request Approved' : 'Deletion Request Declined',
@@ -151,6 +154,31 @@ export const UserManagement: React.FC<UserManagementProps> = ({
         title: 'Action Failed',
         message: res.error || 'Could not process deletion review.',
       });
+    }
+  };
+
+  const handleDeleteDeletionRequest = async (reqItem: AccountDeletionRequestRecord) => {
+    if (deletingDeletionId) return;
+    setDeletingDeletionId(reqItem.id);
+    try {
+      const res = await deleteAccountDeletionRequest(reqItem.id);
+      if (res.success) {
+        setDeletionRequests((prev) => prev.filter((r) => r.id !== reqItem.id));
+        window.dispatchEvent(new CustomEvent('oass:deletion-requests-updated'));
+        showToast({
+          type: 'success',
+          title: 'Deletion Request Removed',
+          message: `Removed request for ${reqItem.userName} (${reqItem.userEmail}).`,
+        });
+      } else {
+        showToast({
+          type: 'error',
+          title: 'Delete Failed',
+          message: res.error || 'Could not delete account deletion request.',
+        });
+      }
+    } finally {
+      setDeletingDeletionId(null);
     }
   };
 
@@ -436,17 +464,29 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                 reqItem.status === 'approved' ? (
                   <div
                     key={reqItem.id}
-                    className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-amber-200/80 dark:border-slate-800 flex flex-wrap items-center gap-3 text-xs"
+                    className="p-3 rounded-xl bg-white dark:bg-slate-900 border border-amber-200/80 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs"
                   >
-                    <span className="font-mono font-bold px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200">
-                      {reqItem.studentIdNumber || reqItem.userId || reqItem.id}
-                    </span>
-                    <span className="font-bold text-slate-900 dark:text-white">
-                      {reqItem.userName}
-                    </span>
-                    <span className="text-slate-500 dark:text-slate-400">
-                      {reqItem.userEmail}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-3 min-w-0">
+                      <span className="font-mono font-bold px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200">
+                        {reqItem.studentIdNumber || reqItem.userId || reqItem.id}
+                      </span>
+                      <span className="font-bold text-slate-900 dark:text-white">
+                        {reqItem.userName}
+                      </span>
+                      <span className="text-slate-500 dark:text-slate-400">
+                        {reqItem.userEmail}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      id={`delete-deletion-req-${reqItem.id}`}
+                      onClick={() => handleDeleteDeletionRequest(reqItem)}
+                      disabled={deletingDeletionId === reqItem.id}
+                      className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/60 text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold flex items-center gap-1 disabled:opacity-50 cursor-pointer shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Delete
+                    </button>
                   </div>
                 ) : (
                   <div
@@ -482,7 +522,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                       )}
                     </div>
 
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
                       <button
                         type="button"
                         onClick={() => handleReviewDeletion(reqItem, 'approved')}
@@ -498,6 +538,16 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                       >
                         <XCircle className="w-3.5 h-3.5" />
                         Decline
+                      </button>
+                      <button
+                        type="button"
+                        id={`delete-deletion-req-${reqItem.id}`}
+                        onClick={() => handleDeleteDeletionRequest(reqItem)}
+                        disabled={deletingDeletionId === reqItem.id}
+                        className="px-2.5 py-1.5 rounded-lg bg-slate-100 dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950/60 text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold flex items-center gap-1 disabled:opacity-50 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Delete
                       </button>
                     </div>
                   </div>

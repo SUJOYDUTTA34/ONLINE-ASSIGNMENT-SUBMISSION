@@ -734,10 +734,23 @@ export function createDbRouter(): express.Router {
       };
     };
 
+    const filterScopedNotifications = (list: any[]) => {
+      const uid = authUser.id;
+      const role = authUser.role;
+      return (list || []).filter((n: any) => {
+        const targetUid = typeof n.userId === "string" ? n.userId.trim() : "";
+        if (targetUid && targetUid !== "all") {
+          return targetUid === uid;
+        }
+        return n.roleScope === "all" || n.roleScope === role;
+      });
+    };
+
     if (authUser.role === "admin") {
       return {
         ...payload,
         submissions: (payload.submissions || []).map(enrichSubmissionMeta),
+        notifications: filterScopedNotifications(payload.notifications),
       };
     }
 
@@ -785,10 +798,7 @@ export function createDbRouter(): express.Router {
           return scopedAssignmentIds.has(s.assignmentId);
         })
         .map(enrichSubmissionMeta);
-      const scopedNotifications = (payload.notifications || []).filter(
-        (n: any) =>
-          n.userId === authUser.id || n.roleScope === "faculty" || n.roleScope === "all"
-      );
+      const scopedNotifications = filterScopedNotifications(payload.notifications);
       return {
         ...payload,
         users: safeUsers,
@@ -856,9 +866,7 @@ export function createDbRouter(): express.Router {
         return { ...enriched, grade: safeGrade };
       });
 
-    const ownNotifications = (payload.notifications || []).filter(
-      (n: any) => n.userId === authUser.id || n.roleScope === "student" || n.roleScope === "all"
-    );
+    const ownNotifications = filterScopedNotifications(payload.notifications);
 
     return {
       ...payload,
@@ -2937,14 +2945,104 @@ export function createDbRouter(): express.Router {
   // =========================================================================
   // NOTIFICATIONS, AUDIT LOGS & EMAIL TEMPLATES
   // =========================================================================
-  router.post("/notifications", requireAuth, async (req, res) => {
-    const n = req.body;
-    const upsertLocal = () => {
+  const isNotificationVisibleToUser = (
+    n: { userId?: string | null; user_id?: string | null; roleScope?: string | null; role_scope?: string | null },
+    authUser: { id: string; role: string }
+  ): boolean => {
+    const rawUid = n.userId ?? n.user_id ?? "";
+    const targetUid = typeof rawUid === "string" ? rawUid.trim() : "";
+    const scope = (n.roleScope ?? n.role_scope ?? "all") as string;
+    if (targetUid && targetUid !== "all") {
+      return targetUid === authUser.id;
+    }
+    return scope === "all" || scope === authUser.role;
+  };
+
+  router.get("/notifications", requireAuth, async (req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    const authUser = req.authUser!;
+
+    const readFromLocal = () => {
       const store = getLocalStore();
+      return (store.notifications || []).filter((n) => isNotificationVisibleToUser(n, authUser));
+    };
+
+    if (!(await isMysqlAvailable())) {
+      return res.json({ success: true, mode: "local-store", notifications: readFromLocal() });
+    }
+
+    try {
+      await ensureTwoFactorColumns();
+      const db = getDbPool();
+      const [rows]: any = await db.query(
+        `SELECT * FROM notifications
+         WHERE user_id = ?
+            OR ((user_id IS NULL OR user_id = '' OR user_id = 'all') AND role_scope IN ('all', ?))
+         ORDER BY created_at DESC
+         LIMIT 200`,
+        [authUser.id, authUser.role]
+      );
+      return res.json({
+        success: true,
+        mode: "mysql",
+        notifications: (rows || []).map((n: any) => ({
+          id: n.id,
+          userId: n.user_id,
+          roleScope: n.role_scope,
+          title: n.title,
+          message: n.message,
+          type: n.type,
+          isRead: Boolean(n.is_read),
+          actionTab: n.action_tab || undefined,
+          createdAt: toIsoString(n.created_at),
+        })),
+      });
+    } catch {
+      markMysqlUnavailable();
+      return res.json({ success: true, mode: "local-store", notifications: readFromLocal() });
+    }
+  });
+
+  router.post("/notifications", requireAuth, async (req, res) => {
+    const n = req.body || {};
+    const targetUid = typeof n.userId === "string" ? n.userId.trim() : "";
+    const hasSpecificTarget = Boolean(targetUid && targetUid !== "all");
+    const store = getLocalStore();
+    const resolveEffectiveRoleScope = async (): Promise<"all" | "student" | "faculty" | "admin"> => {
+      const requested = String(n.roleScope || "").toLowerCase();
+      if (!hasSpecificTarget) {
+        if (requested === "student" || requested === "faculty" || requested === "admin" || requested === "all") {
+          return requested;
+        }
+        return "all";
+      }
+      if (requested === "student" || requested === "faculty" || requested === "admin") {
+        return requested;
+      }
+      const localTarget = store.users.find((u) => u.id === targetUid);
+      if (localTarget?.role === "admin" || localTarget?.role === "faculty" || localTarget?.role === "student") {
+        return localTarget.role;
+      }
+      if (await isMysqlAvailable()) {
+        try {
+          const db = getDbPool();
+          const [uRows]: any = await db.query("SELECT role FROM users WHERE id = ? LIMIT 1", [targetUid]);
+          const dbRole = String(uRows?.[0]?.role || "").toLowerCase();
+          if (dbRole === "admin" || dbRole === "faculty" || dbRole === "student") {
+            return dbRole;
+          }
+        } catch {}
+      }
+      return req.authUser!.role === "admin" ? "admin" : "student";
+    };
+
+    const effectiveRoleScope = await resolveEffectiveRoleScope();
+    const upsertLocal = () => {
       const idx = store.notifications.findIndex((item) => item.id === n.id);
       const record = {
         ...n,
-        roleScope: n.roleScope || "all",
+        userId: hasSpecificTarget ? targetUid : null,
+        roleScope: effectiveRoleScope,
         type: n.type || "system",
         isRead: Boolean(n.isRead),
         createdAt: toIsoString(n.createdAt),
@@ -2971,8 +3069,8 @@ export function createDbRouter(): express.Router {
          ON DUPLICATE KEY UPDATE is_read = VALUES(is_read)`,
         [
           n.id,
-          n.userId,
-          n.roleScope || "all",
+          hasSpecificTarget ? targetUid : null,
+          effectiveRoleScope,
           n.title,
           n.message,
           n.type || "system",
@@ -2989,40 +3087,14 @@ export function createDbRouter(): express.Router {
     }
   });
 
-  router.patch("/notifications/:id/read", requireAuth, async (req, res) => {
-    const markReadLocal = () => {
-      const store = getLocalStore();
-      const notif = store.notifications.find((n) => n.id === req.params.id);
-      if (notif) {
-        notif.isRead = true;
-        saveLocalStore();
-      }
-    };
-
-    if (!(await isMysqlAvailable())) {
-      markReadLocal();
-      return res.json({ success: true });
-    }
-
-    try {
-      await ensureTwoFactorColumns();
-      const db = getDbPool();
-      await db.query("UPDATE notifications SET is_read = 1 WHERE id = ?", [req.params.id]);
-      return res.json({ success: true });
-    } catch {
-      markMysqlUnavailable();
-      markReadLocal();
-      return res.json({ success: true });
-    }
-  });
-
   router.patch("/notifications/read-all", requireAuth, async (req, res) => {
+    const authUser = req.authUser!;
     const userId =
-      req.authUser!.role === "admin" && req.body?.userId ? String(req.body.userId) : req.authUser!.id;
+      authUser.role === "admin" && req.body?.userId ? String(req.body.userId) : authUser.id;
     const markAllLocal = () => {
       const store = getLocalStore();
       store.notifications.forEach((n) => {
-        if (n.userId === userId || n.roleScope === "all") {
+        if (isNotificationVisibleToUser(n, { id: userId, role: authUser.role })) {
           n.isRead = true;
         }
       });
@@ -3037,7 +3109,13 @@ export function createDbRouter(): express.Router {
     try {
       await ensureTwoFactorColumns();
       const db = getDbPool();
-      await db.query("UPDATE notifications SET is_read = 1 WHERE user_id = ? OR role_scope = 'all'", [userId]);
+      await db.query(
+        `UPDATE notifications
+         SET is_read = 1
+         WHERE user_id = ?
+            OR ((user_id IS NULL OR user_id = '' OR user_id = 'all') AND role_scope IN ('all', ?))`,
+        [userId, authUser.role]
+      );
       return res.json({ success: true });
     } catch {
       markMysqlUnavailable();
@@ -3046,15 +3124,92 @@ export function createDbRouter(): express.Router {
     }
   });
 
-  router.delete("/notifications", requireAuth, async (req, res) => {
-    const userId =
-      req.authUser!.role === "admin" && req.query.userId
-        ? String(req.query.userId)
-        : req.authUser!.id;
+  router.patch("/notifications/:id/read", requireAuth, async (req, res) => {
+    const authUser = req.authUser!;
+    const notifId = String(req.params.id || "").trim();
+    const markReadLocal = () => {
+      const store = getLocalStore();
+      const notif = store.notifications.find(
+        (n) => n.id === notifId && isNotificationVisibleToUser(n, authUser)
+      );
+      if (notif) {
+        notif.isRead = true;
+        saveLocalStore();
+      }
+    };
+
+    if (!(await isMysqlAvailable())) {
+      markReadLocal();
+      return res.json({ success: true });
+    }
+
+    try {
+      await ensureTwoFactorColumns();
+      const db = getDbPool();
+      await db.query(
+        `UPDATE notifications
+         SET is_read = 1
+         WHERE id = ?
+           AND (
+             user_id = ?
+             OR ((user_id IS NULL OR user_id = '' OR user_id = 'all') AND role_scope IN ('all', ?))
+           )`,
+        [notifId, authUser.id, authUser.role]
+      );
+      return res.json({ success: true });
+    } catch {
+      markMysqlUnavailable();
+      markReadLocal();
+      return res.json({ success: true });
+    }
+  });
+
+  router.delete("/notifications/:id", requireAuth, async (req, res) => {
+    const authUser = req.authUser!;
+    const notifId = String(req.params.id || "").trim();
     const deleteLocal = () => {
       const store = getLocalStore();
       store.notifications = store.notifications.filter(
-        (n) => n.userId !== userId && n.roleScope !== "all"
+        (n) => !(n.id === notifId && isNotificationVisibleToUser(n, authUser))
+      );
+      saveLocalStore();
+    };
+
+    if (!(await isMysqlAvailable())) {
+      deleteLocal();
+      return res.json({ success: true, id: notifId });
+    }
+
+    try {
+      await ensureTwoFactorColumns();
+      const db = getDbPool();
+      await db.query(
+        `DELETE FROM notifications
+         WHERE id = ?
+           AND (
+             user_id = ?
+             OR ((user_id IS NULL OR user_id = '' OR user_id = 'all') AND role_scope IN ('all', ?))
+           )`,
+        [notifId, authUser.id, authUser.role]
+      );
+      return res.json({ success: true, id: notifId });
+    } catch {
+      markMysqlUnavailable();
+      deleteLocal();
+      return res.json({ success: true, id: notifId });
+    }
+  });
+
+  router.delete("/notifications", requireAuth, async (req, res) => {
+    const authUser = req.authUser!;
+    const userId =
+      authUser.role === "admin" && req.query.userId
+        ? String(req.query.userId)
+        : authUser.id;
+    const deleteLocal = () => {
+      const store = getLocalStore();
+      store.notifications = store.notifications.filter(
+        (n) => !isNotificationVisibleToUser(n, { id: userId, role: authUser.role })
       );
       saveLocalStore();
     };
@@ -3067,7 +3222,12 @@ export function createDbRouter(): express.Router {
     try {
       await ensureTwoFactorColumns();
       const db = getDbPool();
-      await db.query("DELETE FROM notifications WHERE user_id = ? OR role_scope = 'all'", [userId]);
+      await db.query(
+        `DELETE FROM notifications
+         WHERE user_id = ?
+            OR ((user_id IS NULL OR user_id = '' OR user_id = 'all') AND role_scope IN ('all', ?))`,
+        [userId, authUser.role]
+      );
       return res.json({ success: true });
     } catch {
       markMysqlUnavailable();
@@ -5120,6 +5280,38 @@ export function createDbRouter(): express.Router {
     }
   });
 
+  router.delete("/account-deletion-requests/:id", requireRole("admin"), async (req, res) => {
+    try {
+      const requestId = String(req.params.id || "").trim();
+      if (!requestId) {
+        return res.status(400).json({ success: false, error: "Request ID is required." });
+      }
+
+      const store = getLocalStore();
+      store.accountDeletionRequests = (store.accountDeletionRequests || []).filter(
+        (r) => r.id !== requestId
+      );
+      saveLocalStore();
+
+      if (await isMysqlAvailable()) {
+        try {
+          await ensureAccountDeletionTables();
+          const db = getDbPool();
+          await db.query("DELETE FROM account_deletion_requests WHERE id = ?", [requestId]);
+        } catch {
+          markMysqlUnavailable();
+        }
+      }
+
+      return res.json({ success: true, id: requestId });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || "Failed to delete account deletion request.",
+      });
+    }
+  });
+
   router.get("/deleted-accounts", requireRole("admin"), async (_req, res) => {
     if (!(await isMysqlAvailable())) {
       const store = getLocalStore();
@@ -7031,17 +7223,55 @@ export function createDbRouter(): express.Router {
     };
   };
 
-  const readAndNormalizeRateLimit = async (adminId: string) => {
+  const rateLimitCache = new Map<
+    string,
+    {
+      usageDate: string;
+      generateCount: number;
+      revokeCount: number;
+      lockedUntil: string | null;
+      fetchedAt: number;
+    }
+  >();
+  const RATE_LIMIT_CACHE_TTL_MS = 30_000;
+
+  const normalizeUsageDateStr = (rawDate: any, fallback: string) => {
+    if (rawDate instanceof Date) return rawDate.toISOString().slice(0, 10);
+    if (typeof rawDate === "string" && rawDate.trim()) return rawDate.trim().slice(0, 10);
+    return fallback;
+  };
+
+  const readAndNormalizeRateLimit = async (
+    adminId: string,
+    options?: { allowCache?: boolean; mysqlReady?: boolean }
+  ) => {
     const todayKey = getCurrentInviteDayKey();
     const nowMs = Date.now();
     const store = getLocalStore();
     store.facultyInviteLimits = store.facultyInviteLimits || {};
 
+    if (options?.allowCache) {
+      const cached = rateLimitCache.get(adminId);
+      if (
+        cached &&
+        cached.usageDate === todayKey &&
+        nowMs - cached.fetchedAt < RATE_LIMIT_CACHE_TTL_MS
+      ) {
+        const lockMs = cached.lockedUntil ? new Date(cached.lockedUntil).getTime() : 0;
+        return {
+          usageDate: cached.usageDate,
+          generateCount: cached.generateCount,
+          revokeCount: cached.revokeCount,
+          lockedUntil: lockMs > nowMs ? cached.lockedUntil : null,
+        };
+      }
+    }
+
     const normalizeState = (raw?: any) => {
       const lockStr = raw?.locked_until ?? raw?.lockedUntil ?? null;
       const lockMs = lockStr ? new Date(lockStr).getTime() : 0;
       const stillLocked = lockMs > nowMs;
-      const rawDate = raw?.usage_date ?? raw?.usageDate ?? todayKey;
+      const rawDate = normalizeUsageDateStr(raw?.usage_date ?? raw?.usageDate, todayKey);
       const sameDay = rawDate === todayKey;
       return {
         usageDate: todayKey,
@@ -7051,7 +7281,8 @@ export function createDbRouter(): express.Router {
       };
     };
 
-    if (await isMysqlAvailable()) {
+    const mysqlReady = options?.mysqlReady ?? (await isMysqlAvailable());
+    if (mysqlReady) {
       try {
         await ensureFacultyInviteSchema();
         const db = getDbPool();
@@ -7061,7 +7292,7 @@ export function createDbRouter(): express.Router {
         );
         const state = normalizeState(rows?.[0]);
         store.facultyInviteLimits[adminId] = { adminId, ...state };
-        saveLocalStore();
+        rateLimitCache.set(adminId, { ...state, fetchedAt: nowMs });
         return state;
       } catch {
         markMysqlUnavailable();
@@ -7070,9 +7301,25 @@ export function createDbRouter(): express.Router {
 
     const state = normalizeState(store.facultyInviteLimits[adminId]);
     store.facultyInviteLimits[adminId] = { adminId, ...state };
-    saveLocalStore();
+    rateLimitCache.set(adminId, { ...state, fetchedAt: nowMs });
     return state;
   };
+
+  const buildRateLimitUpsertParams = (
+    adminId: string,
+    state: {
+      usageDate: string;
+      generateCount: number;
+      revokeCount: number;
+      lockedUntil: string | null;
+    }
+  ) => [
+    adminId,
+    state.usageDate,
+    state.generateCount,
+    state.revokeCount,
+    state.lockedUntil ? toMysqlDatetime(state.lockedUntil) : null,
+  ];
 
   const writeRateLimitState = async (
     adminId: string,
@@ -7081,14 +7328,19 @@ export function createDbRouter(): express.Router {
       generateCount: number;
       revokeCount: number;
       lockedUntil: string | null;
-    }
+    },
+    options?: { skipLocalSave?: boolean; mysqlReady?: boolean }
   ) => {
     const store = getLocalStore();
     store.facultyInviteLimits = store.facultyInviteLimits || {};
     store.facultyInviteLimits[adminId] = { adminId, ...state };
-    saveLocalStore();
+    rateLimitCache.set(adminId, { ...state, fetchedAt: Date.now() });
+    if (!options?.skipLocalSave) {
+      saveLocalStore();
+    }
 
-    if (await isMysqlAvailable()) {
+    const mysqlReady = options?.mysqlReady ?? (await isMysqlAvailable());
+    if (mysqlReady) {
       try {
         await ensureFacultyInviteSchema();
         const db = getDbPool();
@@ -7102,13 +7354,7 @@ export function createDbRouter(): express.Router {
             revoke_count = VALUES(revoke_count),
             locked_until = VALUES(locked_until),
             updated_at = NOW()`,
-          [
-            adminId,
-            state.usageDate,
-            state.generateCount,
-            state.revokeCount,
-            state.lockedUntil ? toMysqlDatetime(state.lockedUntil) : null,
-          ]
+          buildRateLimitUpsertParams(adminId, state)
         );
       } catch {
         markMysqlUnavailable();
@@ -7130,42 +7376,59 @@ export function createDbRouter(): express.Router {
   });
 
   router.get("/admin/faculty-invites", requireRole("admin"), async (req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
     const adminId = req.authUser!.id;
-    const rateState = await readAndNormalizeRateLimit(adminId);
-    const quota = toQuotaResponse(rateState);
+    const mysqlReady = await isMysqlAvailable();
     const store = getLocalStore();
 
-    if (!(await isMysqlAvailable())) {
+    if (!mysqlReady) {
+      const rateState = await readAndNormalizeRateLimit(adminId, { mysqlReady: false });
       const invites = [...(store.facultyInviteCodes || [])]
         .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
         .map(mapInviteRow);
-      return res.json({ success: true, mode: "local-store", invites, quota });
+      return res.json({
+        success: true,
+        mode: "local-store",
+        invites,
+        quota: toQuotaResponse(rateState),
+      });
     }
     try {
       await ensureFacultyInviteSchema();
       const db = getDbPool();
-      const [rows]: any = await db.query(
-        "SELECT * FROM faculty_invite_codes ORDER BY created_at DESC LIMIT 200"
-      );
+      const [[rows], rateState]: any = await Promise.all([
+        db.query("SELECT * FROM faculty_invite_codes ORDER BY created_at DESC LIMIT 200"),
+        readAndNormalizeRateLimit(adminId, { mysqlReady: true }),
+      ]);
       return res.json({
         success: true,
         mode: "mysql",
         invites: (rows || []).map(mapInviteRow),
-        quota,
+        quota: toQuotaResponse(rateState),
       });
     } catch {
       markMysqlUnavailable();
+      const rateState = await readAndNormalizeRateLimit(adminId, { mysqlReady: false });
       const invites = [...(store.facultyInviteCodes || [])]
         .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
         .map(mapInviteRow);
-      return res.json({ success: true, mode: "local-store-fallback", invites, quota });
+      return res.json({
+        success: true,
+        mode: "local-store-fallback",
+        invites,
+        quota: toQuotaResponse(rateState),
+      });
     }
   });
 
   router.post("/admin/faculty-invites/generate", requireRole("admin"), async (req, res) => {
     try {
       const admin = req.authUser!;
-      const rateState = await readAndNormalizeRateLimit(admin.id);
+      const mysqlReady = await isMysqlAvailable();
+      const rateState = await readAndNormalizeRateLimit(admin.id, {
+        allowCache: true,
+        mysqlReady,
+      });
       const quotaNow = toQuotaResponse(rateState);
 
       if (quotaNow.remainingLockSeconds > 0) {
@@ -7183,7 +7446,7 @@ export function createDbRouter(): express.Router {
           ...rateState,
           lockedUntil: new Date(Date.now() + INVITE_LOCK_DURATION_MS).toISOString(),
         };
-        await writeRateLimitState(admin.id, lockedState);
+        await writeRateLimitState(admin.id, lockedState, { mysqlReady });
         return res.status(429).json({
           success: false,
           locked: true,
@@ -7213,32 +7476,48 @@ export function createDbRouter(): express.Router {
         usedAt: null,
       };
 
+      const nextRateState = {
+        ...rateState,
+        generateCount: rateState.generateCount + 1,
+      };
+
       const store = getLocalStore();
       store.facultyInviteCodes = [newInvite, ...(store.facultyInviteCodes || [])];
+      store.facultyInviteLimits = store.facultyInviteLimits || {};
+      store.facultyInviteLimits[admin.id] = { adminId: admin.id, ...nextRateState };
+      rateLimitCache.set(admin.id, { ...nextRateState, fetchedAt: Date.now() });
       saveLocalStore();
 
       let mode = "local-store";
-      if (await isMysqlAvailable()) {
+      if (mysqlReady) {
         try {
           await ensureFacultyInviteSchema();
           const db = getDbPool();
-          await db.query(
-            `INSERT INTO faculty_invite_codes (
-              id, code, status, created_by_admin_id, created_by_admin_name, created_at
-            ) VALUES (?, ?, 'active', ?, ?, ?)`,
-            [id, code, admin.id, admin.name || "Administrator", toMysqlDatetime(createdAt)]
-          );
+          await Promise.all([
+            db.query(
+              `INSERT INTO faculty_invite_codes (
+                id, code, status, created_by_admin_id, created_by_admin_name, created_at
+              ) VALUES (?, ?, 'active', ?, ?, ?)`,
+              [id, code, admin.id, admin.name || "Administrator", toMysqlDatetime(createdAt)]
+            ),
+            db.query(
+              `INSERT INTO faculty_invite_rate_limits (
+                admin_id, usage_date, generate_count, revoke_count, locked_until, updated_at
+              ) VALUES (?, ?, ?, ?, ?, NOW())
+              ON DUPLICATE KEY UPDATE
+                usage_date = VALUES(usage_date),
+                generate_count = VALUES(generate_count),
+                revoke_count = VALUES(revoke_count),
+                locked_until = VALUES(locked_until),
+                updated_at = NOW()`,
+              buildRateLimitUpsertParams(admin.id, nextRateState)
+            ),
+          ]);
           mode = "mysql";
         } catch {
           markMysqlUnavailable();
         }
       }
-
-      const nextRateState = {
-        ...rateState,
-        generateCount: rateState.generateCount + 1,
-      };
-      await writeRateLimitState(admin.id, nextRateState);
 
       return res.json({
         success: true,
@@ -7262,7 +7541,11 @@ export function createDbRouter(): express.Router {
         return res.status(400).json({ success: false, error: "Invite ID is required." });
       }
 
-      const rateState = await readAndNormalizeRateLimit(admin.id);
+      const mysqlReady = await isMysqlAvailable();
+      const rateState = await readAndNormalizeRateLimit(admin.id, {
+        allowCache: true,
+        mysqlReady,
+      });
       const quotaNow = toQuotaResponse(rateState);
       if (quotaNow.remainingLockSeconds > 0) {
         const mins = Math.ceil(quotaNow.remainingLockSeconds / 60);
@@ -7279,7 +7562,7 @@ export function createDbRouter(): express.Router {
           ...rateState,
           lockedUntil: new Date(Date.now() + INVITE_LOCK_DURATION_MS).toISOString(),
         };
-        await writeRateLimitState(admin.id, lockedState);
+        await writeRateLimitState(admin.id, lockedState, { mysqlReady });
         return res.status(429).json({
           success: false,
           locked: true,
@@ -7288,23 +7571,45 @@ export function createDbRouter(): express.Router {
         });
       }
 
+      const nextRateState = {
+        ...rateState,
+        revokeCount: rateState.revokeCount + 1,
+      };
+
       const store = getLocalStore();
       const localEntry = (store.facultyInviteCodes || []).find((c) => c.id === inviteId);
       let updatedInvite: any = null;
       if (localEntry) {
         localEntry.status = "revoked";
         updatedInvite = mapInviteRow(localEntry);
-        saveLocalStore();
       }
+      store.facultyInviteLimits = store.facultyInviteLimits || {};
+      store.facultyInviteLimits[admin.id] = { adminId: admin.id, ...nextRateState };
+      rateLimitCache.set(admin.id, { ...nextRateState, fetchedAt: Date.now() });
+      saveLocalStore();
 
-      if (await isMysqlAvailable()) {
+      if (mysqlReady) {
         try {
           await ensureFacultyInviteSchema();
           const db = getDbPool();
-          await db.query(
-            "UPDATE faculty_invite_codes SET status = 'revoked' WHERE id = ? AND status IN ('active', 'used')",
-            [inviteId]
-          );
+          await Promise.all([
+            db.query(
+              "UPDATE faculty_invite_codes SET status = 'revoked' WHERE id = ? AND status IN ('active', 'used')",
+              [inviteId]
+            ),
+            db.query(
+              `INSERT INTO faculty_invite_rate_limits (
+                admin_id, usage_date, generate_count, revoke_count, locked_until, updated_at
+              ) VALUES (?, ?, ?, ?, ?, NOW())
+              ON DUPLICATE KEY UPDATE
+                usage_date = VALUES(usage_date),
+                generate_count = VALUES(generate_count),
+                revoke_count = VALUES(revoke_count),
+                locked_until = VALUES(locked_until),
+                updated_at = NOW()`,
+              buildRateLimitUpsertParams(admin.id, nextRateState)
+            ),
+          ]);
           const [rows]: any = await db.query(
             "SELECT * FROM faculty_invite_codes WHERE id = ? LIMIT 1",
             [inviteId]
@@ -7316,12 +7621,6 @@ export function createDbRouter(): express.Router {
           markMysqlUnavailable();
         }
       }
-
-      const nextRateState = {
-        ...rateState,
-        revokeCount: rateState.revokeCount + 1,
-      };
-      await writeRateLimitState(admin.id, nextRateState);
 
       return res.json({
         success: true,

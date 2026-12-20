@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   KeyRound,
   Plus,
@@ -32,6 +32,9 @@ export const FacultyInvitePanel: React.FC = () => {
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const fetchSeqRef = useRef(0);
+  const activeMutationsRef = useRef(0);
+  const lastMutationAtRef = useRef(0);
 
   const applyQuota = useCallback((nextQuota?: FacultyInviteQuotaStatus | null) => {
     if (!nextQuota) return;
@@ -41,9 +44,19 @@ export const FacultyInvitePanel: React.FC = () => {
 
   const loadInvites = useCallback(
     async (silent = false) => {
+      if (silent && activeMutationsRef.current > 0) return;
+      const seq = ++fetchSeqRef.current;
+      const startedAt = Date.now();
       if (!silent) setLoading(true);
       try {
         const res = await fetchFacultyInviteCodes();
+        if (
+          seq !== fetchSeqRef.current ||
+          activeMutationsRef.current > 0 ||
+          startedAt < lastMutationAtRef.current
+        ) {
+          return;
+        }
         setInvites(res.invites);
         if (res.quota) applyQuota(res.quota);
       } finally {
@@ -53,7 +66,7 @@ export const FacultyInvitePanel: React.FC = () => {
     [applyQuota]
   );
 
-  // Real-time status refresh (Unused <-> Used) every 4 seconds + focus/db-sync listeners
+  // Real-time status refresh (Unused <-> Used) every 10 seconds + focus/db-sync listeners
   useEffect(() => {
     void loadInvites(false);
 
@@ -64,10 +77,13 @@ export const FacultyInvitePanel: React.FC = () => {
     window.addEventListener('oass:db-synced', onSync);
 
     const timer = window.setInterval(() => {
-      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+      if (
+        activeMutationsRef.current === 0 &&
+        (typeof document === 'undefined' || document.visibilityState === 'visible')
+      ) {
         void loadInvites(true);
       }
-    }, 4000);
+    }, 10000);
 
     return () => {
       window.removeEventListener('focus', onSync);
@@ -100,9 +116,19 @@ export const FacultyInvitePanel: React.FC = () => {
   const handleGenerate = async () => {
     if (generating || lockSecondsLeft > 0) return;
     setGenerating(true);
+    activeMutationsRef.current += 1;
+    fetchSeqRef.current += 1;
+    lastMutationAtRef.current = Date.now();
     try {
       const res = await generateFacultyInviteCode();
-      if (res.quota) applyQuota(res.quota);
+      lastMutationAtRef.current = Date.now();
+      if (res.quota) {
+        applyQuota(res.quota);
+      } else if (res.success) {
+        setQuota((prev) =>
+          prev ? { ...prev, generatedToday: prev.generatedToday + 1 } : prev
+        );
+      }
       if (!res.success || !res.invite) {
         showToast({
           type: 'error',
@@ -111,7 +137,10 @@ export const FacultyInvitePanel: React.FC = () => {
         });
         return;
       }
-      setInvites((prev) => [res.invite!, ...prev]);
+      setInvites((prev) => [
+        res.invite!,
+        ...prev.filter((item) => item.id !== res.invite!.id),
+      ]);
       setRevealedIds((prev) => ({ ...prev, [res.invite!.id]: true }));
       try {
         await navigator.clipboard?.writeText(res.invite.code);
@@ -124,6 +153,7 @@ export const FacultyInvitePanel: React.FC = () => {
         message: 'New Teacher / Faculty invite code saved to SQL and copied to clipboard.',
       });
     } finally {
+      activeMutationsRef.current = Math.max(0, activeMutationsRef.current - 1);
       setGenerating(false);
     }
   };
@@ -131,9 +161,19 @@ export const FacultyInvitePanel: React.FC = () => {
   const handleRevoke = async (inv: FacultyInviteCodeRecord) => {
     if (revokingId || lockSecondsLeft > 0) return;
     setRevokingId(inv.id);
+    activeMutationsRef.current += 1;
+    fetchSeqRef.current += 1;
+    lastMutationAtRef.current = Date.now();
     try {
       const res = await revokeFacultyInviteCode(inv.id);
-      if (res.quota) applyQuota(res.quota);
+      lastMutationAtRef.current = Date.now();
+      if (res.quota) {
+        applyQuota(res.quota);
+      } else if (res.success) {
+        setQuota((prev) =>
+          prev ? { ...prev, revokedToday: prev.revokedToday + 1 } : prev
+        );
+      }
       if (!res.success) {
         showToast({
           type: 'error',
@@ -151,6 +191,7 @@ export const FacultyInvitePanel: React.FC = () => {
         message: 'Code marked as Revoked. You can now click Delete to remove it permanently.',
       });
     } finally {
+      activeMutationsRef.current = Math.max(0, activeMutationsRef.current - 1);
       setRevokingId(null);
     }
   };
@@ -158,8 +199,12 @@ export const FacultyInvitePanel: React.FC = () => {
   const handleDelete = async (inv: FacultyInviteCodeRecord) => {
     if (deletingId) return;
     setDeletingId(inv.id);
+    activeMutationsRef.current += 1;
+    fetchSeqRef.current += 1;
+    lastMutationAtRef.current = Date.now();
     try {
       const res = await deleteFacultyInviteCode(inv.id);
+      lastMutationAtRef.current = Date.now();
       if (!res.success) {
         showToast({
           type: 'error',
@@ -175,6 +220,7 @@ export const FacultyInvitePanel: React.FC = () => {
         message: 'Revoked invite code permanently removed from database.',
       });
     } finally {
+      activeMutationsRef.current = Math.max(0, activeMutationsRef.current - 1);
       setDeletingId(null);
     }
   };

@@ -1208,18 +1208,6 @@ export const SettingsView: React.FC = () => {
                     setIsDeleting(false);
                     if (res.success && res.request) {
                       setDeletionRequest(res.request);
-                      storage
-                        .getUsers(user)
-                        .filter((u) => u.role === 'admin')
-                        .forEach((adminUser) => {
-                          storage.addNotification({
-                            userId: adminUser.id,
-                            title: `Account Deletion Request (${user.role === 'faculty' ? 'Faculty' : 'Student'})`,
-                            message: `${user.name} (${user.email}) requested to delete their account.`,
-                            type: 'system',
-                            actionTab: 'users',
-                          });
-                        });
                       showToast({
                         type: 'info',
                         title: 'Deletion Request Sent',

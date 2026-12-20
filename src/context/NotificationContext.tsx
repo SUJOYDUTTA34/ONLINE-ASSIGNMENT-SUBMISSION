@@ -16,6 +16,7 @@ interface NotificationContextType {
   unreadCount: number;
   markAsRead: (id: string) => void;
   markAllAsRead: () => void;
+  deleteNotification: (id: string) => void;
   clearAll: () => void;
   refreshNotifications: () => void;
   showToast: (toast: Omit<ToastMessage, 'id'>) => void;
@@ -28,34 +29,82 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
-  const refreshNotifications = () => {
+  const refreshNotifications = useCallback(() => {
     if (user) {
-      const list = storage.getNotifications(user.id);
+      const list = storage.getNotifications(user.id, user.role);
       setNotifications(list);
     } else {
       setNotifications([]);
     }
-  };
+  }, [user]);
+
+  const refreshFromServer = useCallback(() => {
+    if (!user) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+    void storage.refreshNotificationsFromServer(user.id, user.role);
+  }, [user]);
 
   useEffect(() => {
     refreshNotifications();
-  }, [user]);
+    if (!user) return;
+
+    const handleLocalUpdate = () => refreshNotifications();
+    const handleStorage = (ev: StorageEvent) => {
+      if (
+        !ev.key ||
+        ev.key === 'oass_notifications_v1' ||
+        ev.key === 'oass_notif_sync_guards_v1'
+      ) {
+        refreshNotifications();
+      }
+    };
+    const handleVisibilityOrFocus = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        refreshFromServer();
+      }
+    };
+
+    window.addEventListener('oass:db-synced', handleLocalUpdate);
+    window.addEventListener('oass:notifications-updated', handleLocalUpdate);
+    window.addEventListener('storage', handleStorage);
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    window.addEventListener('online', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    const pollId = window.setInterval(refreshFromServer, 10000);
+
+    return () => {
+      window.removeEventListener('oass:db-synced', handleLocalUpdate);
+      window.removeEventListener('oass:notifications-updated', handleLocalUpdate);
+      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      window.removeEventListener('online', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.clearInterval(pollId);
+    };
+  }, [user, refreshNotifications, refreshFromServer]);
 
   const markAsRead = (id: string) => {
-    storage.markNotificationAsRead(id);
+    storage.markNotificationAsRead(id, user?.id);
     refreshNotifications();
   };
 
   const markAllAsRead = () => {
     if (user) {
-      storage.markAllNotificationsAsRead(user.id);
+      storage.markAllNotificationsAsRead(user.id, user.role);
       refreshNotifications();
     }
   };
 
+  const deleteNotification = (id: string) => {
+    storage.deleteNotification(id, user?.id);
+    refreshNotifications();
+  };
+
   const clearAll = () => {
     if (user) {
-      storage.clearNotifications(user.id);
+      storage.clearNotifications(user.id, user.role);
       refreshNotifications();
     }
   };
@@ -83,6 +132,7 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
         unreadCount,
         markAsRead,
         markAllAsRead,
+        deleteNotification,
         clearAll,
         refreshNotifications,
         showToast,

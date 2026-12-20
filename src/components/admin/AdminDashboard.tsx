@@ -110,11 +110,18 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   useEffect(() => {
     void loadLiveAdminFeeds(false);
     const onSynced = () => setRefreshTick((t) => t + 1);
+    const onDeletionUpdate = () => {
+      void fetchAccountDeletionRequests().then((reqs) =>
+        setPendingDeletions(reqs.filter((r) => r.status === 'pending'))
+      );
+    };
     window.addEventListener('oass:db-synced', onSynced);
     window.addEventListener('oass:submissions-updated', onSynced);
+    window.addEventListener('oass:deletion-requests-updated', onDeletionUpdate);
     return () => {
       window.removeEventListener('oass:db-synced', onSynced);
       window.removeEventListener('oass:submissions-updated', onSynced);
+      window.removeEventListener('oass:deletion-requests-updated', onDeletionUpdate);
     };
   }, [loadLiveAdminFeeds]);
 

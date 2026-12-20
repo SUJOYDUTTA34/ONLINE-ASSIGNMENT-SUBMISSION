@@ -8,6 +8,7 @@ import {
   GraduationCap,
   Bell,
   CheckCheck,
+  Trash2,
   User as UserIcon,
   Settings,
   LogOut,
@@ -61,7 +62,8 @@ export const Header: React.FC<HeaderProps> = ({
   onGoHome,
 }) => {
   const { user, logout } = useAuth();
-  const { notifications, unreadCount, markAsRead, markAllAsRead } = useNotifications();
+  const { notifications, unreadCount, markAsRead, markAllAsRead, deleteNotification, clearAll } =
+    useNotifications();
 
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -202,7 +204,13 @@ export const Header: React.FC<HeaderProps> = ({
             <motion.button
               whileTap={{ scale: 0.92 }}
               id="notifications-dropdown-btn"
-              onClick={() => setNotifOpen(!notifOpen)}
+              onClick={() => {
+                const next = !notifOpen;
+                setNotifOpen(next);
+                if (next && user) {
+                  void storage.refreshNotificationsFromServer(user.id, user.role);
+                }
+              }}
               className="relative p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
               aria-label="Notifications"
             >
@@ -275,9 +283,24 @@ export const Header: React.FC<HeaderProps> = ({
                             <p className={`text-xs ${!n.isRead ? 'font-bold text-slate-900 dark:text-white' : 'font-medium text-slate-700 dark:text-slate-300'}`}>
                               {n.title}
                             </p>
-                            {!n.isRead && (
-                              <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0 mt-1" />
-                            )}
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {!n.isRead && (
+                                <span className="w-2 h-2 rounded-full bg-blue-600 mt-0.5" />
+                              )}
+                              <button
+                                type="button"
+                                id={`header-notif-delete-${n.id}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  deleteNotification(n.id);
+                                }}
+                                aria-label="Delete notification"
+                                title="Delete notification"
+                                className="p-1 rounded-md text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </div>
                           <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
                             {n.message}
@@ -290,7 +313,7 @@ export const Header: React.FC<HeaderProps> = ({
                     )}
                   </div>
 
-                  <div className="p-2 border-t border-slate-100 dark:border-slate-700/60 bg-slate-50 dark:bg-slate-800/40">
+                  <div className="p-2 border-t border-slate-100 dark:border-slate-700/60 bg-slate-50 dark:bg-slate-800/40 space-y-1">
                     <button
                       id="header-view-all-notifs-btn"
                       onClick={() => {
@@ -300,6 +323,16 @@ export const Header: React.FC<HeaderProps> = ({
                       className="w-full py-1.5 px-3 rounded-lg text-xs font-semibold text-center text-blue-600 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors cursor-pointer"
                     >
                       View All Notifications
+                    </button>
+                    <button
+                      type="button"
+                      id="header-delete-all-notifs-btn"
+                      onClick={() => clearAll()}
+                      disabled={notifications.length === 0}
+                      className="w-full py-1.5 px-3 rounded-lg text-xs font-semibold text-center text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors flex items-center justify-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Delete All Notifications
                     </button>
                   </div>
                 </motion.div>

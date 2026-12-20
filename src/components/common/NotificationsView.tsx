@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNotifications } from '../../context/NotificationContext';
 import { useAuth } from '../../context/AuthContext';
+import { storage } from '../../services/storage';
 import {
   Bell,
   CheckCircle2,
@@ -20,9 +21,16 @@ interface NotificationsViewProps {
 export const NotificationsView: React.FC<NotificationsViewProps> = ({
   onSelectNotificationTarget,
 }) => {
-  const { notifications, markAsRead, markAllAsRead, clearAll } = useNotifications();
+  const { notifications, markAsRead, markAllAsRead, deleteNotification, clearAll } =
+    useNotifications();
   const { user } = useAuth();
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
+
+  useEffect(() => {
+    if (user) {
+      void storage.refreshNotificationsFromServer(user.id, user.role);
+    }
+  }, [user]);
 
   if (!user) return null;
 
@@ -153,9 +161,24 @@ export const NotificationsView: React.FC<NotificationsViewProps> = ({
                   {item.message}
                 </p>
               </div>
-              {!item.isRead && (
-                <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0 mt-2" />
-              )}
+              <div className="flex items-center gap-2 shrink-0 mt-0.5">
+                {!item.isRead && (
+                  <span className="w-2 h-2 rounded-full bg-blue-600" />
+                )}
+                <button
+                  type="button"
+                  id={`notif-delete-${item.id}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    deleteNotification(item.id);
+                  }}
+                  aria-label="Delete notification"
+                  title="Delete notification"
+                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           ))
         )}

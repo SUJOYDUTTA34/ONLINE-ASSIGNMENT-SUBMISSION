@@ -37,6 +37,12 @@ import {
 } from '../lib/security';
 import {
   fetchBootstrapResponseDetailedFromApi,
+  fetchNotificationsFromServer,
+  createNotificationOnServer,
+  markNotificationReadOnServer,
+  markAllNotificationsReadOnServer,
+  deleteNotificationOnServer,
+  clearNotificationsOnServer,
   getApiUrl,
   getAuthHeaders,
   getServerAuthToken,
@@ -54,12 +60,148 @@ const KEYS = {
   ASSIGNMENTS: 'oass_assignments_v1',
   SUBMISSIONS: 'oass_submissions_v1',
   NOTIFICATIONS: 'oass_notifications_v1',
+  NOTIF_SYNC_GUARDS: 'oass_notif_sync_guards_v1',
   AUDIT_LOGS: 'oass_audit_logs_v1',
   EMAIL_TEMPLATES: 'oass_email_templates_v1',
   CURRENT_USER_ID: 'oass_current_user_id_v1',
   CURRENT_USER_SNAPSHOT: 'oass_current_user_snapshot_v1',
   PENDING_SUBMISSIONS: 'oass_pending_sync_submissions_v1',
 };
+
+interface NotifSyncGuard {
+  readIds: string[];
+  deletedIds: string[];
+  readAllBeforeMs?: number;
+  clearedBeforeMs?: number;
+}
+
+let inFlightNotifMutations = 0;
+let lastNotifMutationAt = 0;
+
+function emitNotificationsUpdated(): void {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('oass:notifications-updated'));
+  }
+}
+
+function isNotificationForUser(
+  n: AppNotification,
+  userId: string,
+  userRole?: string
+): boolean {
+  const targetUid = typeof n.userId === 'string' ? n.userId.trim() : '';
+  if (targetUid && targetUid !== 'all') {
+    return targetUid === userId;
+  }
+  return n.roleScope === 'all' || (Boolean(userRole) && n.roleScope === userRole);
+}
+
+function getAllNotifGuards(): Record<string, NotifSyncGuard> {
+  return getItem<Record<string, NotifSyncGuard>>(KEYS.NOTIF_SYNC_GUARDS, {});
+}
+
+function getUserNotifGuard(userId: string): NotifSyncGuard {
+  if (!userId) return { readIds: [], deletedIds: [] };
+  const all = getAllNotifGuards();
+  const entry = all[userId];
+  return {
+    readIds: Array.isArray(entry?.readIds) ? entry.readIds : [],
+    deletedIds: Array.isArray(entry?.deletedIds) ? entry.deletedIds : [],
+    readAllBeforeMs: typeof entry?.readAllBeforeMs === 'number' ? entry.readAllBeforeMs : 0,
+    clearedBeforeMs: typeof entry?.clearedBeforeMs === 'number' ? entry.clearedBeforeMs : 0,
+  };
+}
+
+function updateUserNotifGuard(
+  userId: string,
+  updater: (prev: NotifSyncGuard) => NotifSyncGuard
+): void {
+  if (!userId) return;
+  const all = getAllNotifGuards();
+  const prev = getUserNotifGuard(userId);
+  const next = updater(prev);
+  all[userId] = {
+    readIds: Array.from(new Set(next.readIds || [])).slice(-300),
+    deletedIds: Array.from(new Set(next.deletedIds || [])).slice(-300),
+    readAllBeforeMs: next.readAllBeforeMs || 0,
+    clearedBeforeMs: next.clearedBeforeMs || 0,
+  };
+  setItem(KEYS.NOTIF_SYNC_GUARDS, all);
+}
+
+function applyGuardAndSortNotifications(
+  list: AppNotification[],
+  userId: string,
+  userRole?: string
+): AppNotification[] {
+  const guard = getUserNotifGuard(userId);
+  const readSet = new Set(guard.readIds);
+  const deletedSet = new Set(guard.deletedIds);
+  const readAllBefore = guard.readAllBeforeMs || 0;
+  const clearedBefore = guard.clearedBeforeMs || 0;
+
+  const deduped = new Map<string, AppNotification>();
+  for (const item of list) {
+    if (!item || !item.id) continue;
+    if (!isNotificationForUser(item, userId, userRole)) continue;
+    const createdMs = new Date(item.createdAt).getTime() || 0;
+    if (deletedSet.has(item.id) || (clearedBefore > 0 && createdMs <= clearedBefore)) {
+      continue;
+    }
+    const isRead =
+      Boolean(item.isRead) ||
+      readSet.has(item.id) ||
+      (readAllBefore > 0 && createdMs <= readAllBefore);
+    deduped.set(item.id, { ...item, isRead });
+  }
+
+  return Array.from(deduped.values()).sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
+}
+
+function mergeServerNotificationsIntoLocal(
+  serverNotifications: AppNotification[],
+  userId: string,
+  userRole: string | undefined,
+  fetchStartedAtMs: number
+): void {
+  if (!userId) return;
+  if (inFlightNotifMutations > 0 || fetchStartedAtMs < lastNotifMutationAt) {
+    return;
+  }
+
+  const currentLocal = getItem<AppNotification[]>(KEYS.NOTIFICATIONS, INITIAL_NOTIFICATIONS);
+  const serverIds = new Set((serverNotifications || []).map((n) => n.id));
+  const recentLocalAdditions = currentLocal.filter((n) => {
+    if (serverIds.has(n.id)) return false;
+    if (!isNotificationForUser(n, userId, userRole)) return false;
+    const createdMs = new Date(n.createdAt).getTime() || 0;
+    return createdMs >= fetchStartedAtMs - 15000;
+  });
+
+  const mergedForUser = applyGuardAndSortNotifications(
+    [...recentLocalAdditions, ...(serverNotifications || [])],
+    userId,
+    userRole
+  );
+
+  // Prune guard IDs once server state reflects them cleanly
+  if (Date.now() - lastNotifMutationAt > 15000) {
+    const serverById = new Map((serverNotifications || []).map((n) => [n.id, n]));
+    updateUserNotifGuard(userId, (prev) => ({
+      ...prev,
+      readIds: prev.readIds.filter((id) => {
+        const srv = serverById.get(id);
+        return Boolean(srv && !srv.isRead);
+      }),
+      deletedIds: prev.deletedIds.filter((id) => serverById.has(id)),
+    }));
+  }
+
+  setItem(KEYS.NOTIFICATIONS, mergedForUser);
+  emitNotificationsUpdated();
+}
 
 function getItem<T>(key: string, fallback: T): T {
   try {
@@ -253,6 +395,7 @@ export const storage = {
       ok: false, authenticated: false, assignmentsCount: 0, submissionsCount: 0,
       error: 'The sign-in session changed during refresh. Refresh again to load the current account.',
     };
+    const fetchStartedAtMs = Date.now();
     const promise = (async () => {
       const { response, error } = await fetchBootstrapResponseDetailedFromApi();
       if (sessionChanged()) return superseded;
@@ -326,12 +469,20 @@ export const storage = {
         mergedUsers.unshift(snapshot);
       }
 
+      const activeRole =
+        snapshot?.role || mergedUsers.find((u) => u.id === activeUid)?.role;
+
       setItem(KEYS.DEPARTMENTS, data.departments);
       setItem(KEYS.COURSES, data.courses);
       setItem(KEYS.USERS, mergedUsers);
       setItem(KEYS.ASSIGNMENTS, data.assignments);
       setItem(KEYS.SUBMISSIONS, mergedSubmissions);
-      setItem(KEYS.NOTIFICATIONS, data.notifications);
+      mergeServerNotificationsIntoLocal(
+        data.notifications || [],
+        activeUid,
+        activeRole,
+        fetchStartedAtMs
+      );
       setItem(KEYS.AUDIT_LOGS, data.auditLogs);
       if (data.emailTemplates.length > 0) setItem(KEYS.EMAIL_TEMPLATES, data.emailTemplates);
 
@@ -2111,15 +2262,49 @@ export const storage = {
   },
 
   // Notifications
-  getNotifications(userId: string): AppNotification[] {
+  getNotifications(userId: string, userRole?: string): AppNotification[] {
+    if (!userId) return [];
+    const resolvedRole =
+      userRole ||
+      this.getCurrentUserSnapshot()?.role ||
+      this.getUserById(userId)?.role;
     const all = getItem<AppNotification[]>(KEYS.NOTIFICATIONS, INITIAL_NOTIFICATIONS);
-    return all.filter((n) => n.userId === userId || n.roleScope === 'all');
+    return applyGuardAndSortNotifications(all, userId, resolvedRole);
+  },
+
+  async refreshNotificationsFromServer(userId: string, userRole?: string): Promise<AppNotification[]> {
+    if (!userId) return [];
+    if (
+      inFlightNotifMutations > 0 ||
+      (typeof navigator !== 'undefined' && navigator.onLine === false)
+    ) {
+      return this.getNotifications(userId, userRole);
+    }
+    const resolvedRole =
+      userRole ||
+      this.getCurrentUserSnapshot()?.role ||
+      this.getUserById(userId)?.role;
+    const startMs = Date.now();
+    const res = await fetchNotificationsFromServer();
+    if (res.success) {
+      mergeServerNotificationsIntoLocal(res.notifications, userId, resolvedRole, startMs);
+    }
+    return this.getNotifications(userId, resolvedRole);
   },
 
   addNotification(notifData: Omit<AppNotification, 'id' | 'createdAt' | 'isRead'>): AppNotification {
     const all = getItem<AppNotification[]>(KEYS.NOTIFICATIONS, INITIAL_NOTIFICATIONS);
+    const targetUid = typeof notifData.userId === 'string' ? notifData.userId.trim() : '';
+    const hasSpecificTarget = Boolean(targetUid && targetUid !== 'all');
+    const inferredRole =
+      notifData.roleScope && notifData.roleScope !== 'all'
+        ? notifData.roleScope
+        : hasSpecificTarget
+        ? this.getUserById(targetUid)?.role || 'student'
+        : 'all';
     const newNotif: AppNotification = {
       ...notifData,
+      roleScope: inferredRole,
       title: sanitizeTextInput(notifData.title),
       message: sanitizeTextInput(notifData.message),
       id: `notif-${Date.now()}-${secureRandomHex(3)}`,
@@ -2128,37 +2313,123 @@ export const storage = {
     };
     all.unshift(newNotif);
     setItem(KEYS.NOTIFICATIONS, all);
-    syncToApi('/notifications', 'POST', newNotif);
+    emitNotificationsUpdated();
+
+    lastNotifMutationAt = Date.now();
+    inFlightNotifMutations += 1;
+    void createNotificationOnServer(newNotif).finally(() => {
+      inFlightNotifMutations = Math.max(0, inFlightNotifMutations - 1);
+    });
 
     return newNotif;
   },
 
-  markNotificationAsRead(id: string): void {
+  markNotificationAsRead(id: string, userId?: string): void {
+    const activeUid = userId || this.getCurrentUserId() || this.getCurrentUserSnapshot()?.id || '';
     const all = getItem<AppNotification[]>(KEYS.NOTIFICATIONS, INITIAL_NOTIFICATIONS);
     const target = all.find((n) => n.id === id);
     if (target) {
       target.isRead = true;
       setItem(KEYS.NOTIFICATIONS, all);
-      syncToApi(`/notifications/${id}/read`, 'PATCH');
     }
+    if (activeUid) {
+      updateUserNotifGuard(activeUid, (prev) => ({
+        ...prev,
+        readIds: [...prev.readIds, id],
+      }));
+    }
+    lastNotifMutationAt = Date.now();
+    emitNotificationsUpdated();
+    inFlightNotifMutations += 1;
+    void markNotificationReadOnServer(id).finally(() => {
+      inFlightNotifMutations = Math.max(0, inFlightNotifMutations - 1);
+    });
   },
 
-  markAllNotificationsAsRead(userId: string): void {
+  markAllNotificationsAsRead(userId: string, userRole?: string): void {
+    if (!userId) return;
+    const resolvedRole =
+      userRole ||
+      this.getCurrentUserSnapshot()?.role ||
+      this.getUserById(userId)?.role;
     const all = getItem<AppNotification[]>(KEYS.NOTIFICATIONS, INITIAL_NOTIFICATIONS);
+    let maxVisibleCreatedMs = Date.now();
+    const visibleIds: string[] = [];
     all.forEach((n) => {
-      if (n.userId === userId || n.roleScope === 'all') {
+      if (isNotificationForUser(n, userId, resolvedRole)) {
         n.isRead = true;
+        visibleIds.push(n.id);
+        const ts = new Date(n.createdAt).getTime();
+        if (Number.isFinite(ts) && ts > maxVisibleCreatedMs) {
+          maxVisibleCreatedMs = ts;
+        }
       }
     });
     setItem(KEYS.NOTIFICATIONS, all);
-    syncToApi('/notifications/read-all', 'PATCH', { userId });
+    updateUserNotifGuard(userId, (prev) => ({
+      ...prev,
+      readIds: [...prev.readIds, ...visibleIds],
+      readAllBeforeMs: Math.max(prev.readAllBeforeMs || 0, maxVisibleCreatedMs),
+    }));
+    lastNotifMutationAt = Date.now();
+    emitNotificationsUpdated();
+    inFlightNotifMutations += 1;
+    void markAllNotificationsReadOnServer(userId).finally(() => {
+      inFlightNotifMutations = Math.max(0, inFlightNotifMutations - 1);
+    });
   },
 
-  clearNotifications(userId: string): void {
+  deleteNotification(id: string, userId?: string): void {
+    const activeUid = userId || this.getCurrentUserId() || this.getCurrentUserSnapshot()?.id || '';
     const all = getItem<AppNotification[]>(KEYS.NOTIFICATIONS, INITIAL_NOTIFICATIONS);
-    const filtered = all.filter((n) => n.userId !== userId && n.roleScope !== 'all');
+    const filtered = all.filter((n) => n.id !== id);
     setItem(KEYS.NOTIFICATIONS, filtered);
-    syncToApi(`/notifications?userId=${encodeURIComponent(userId)}`, 'DELETE');
+    if (activeUid) {
+      updateUserNotifGuard(activeUid, (prev) => ({
+        ...prev,
+        deletedIds: [...prev.deletedIds, id],
+      }));
+    }
+    lastNotifMutationAt = Date.now();
+    emitNotificationsUpdated();
+    inFlightNotifMutations += 1;
+    void deleteNotificationOnServer(id).finally(() => {
+      inFlightNotifMutations = Math.max(0, inFlightNotifMutations - 1);
+    });
+  },
+
+  clearNotifications(userId: string, userRole?: string): void {
+    if (!userId) return;
+    const resolvedRole =
+      userRole ||
+      this.getCurrentUserSnapshot()?.role ||
+      this.getUserById(userId)?.role;
+    const all = getItem<AppNotification[]>(KEYS.NOTIFICATIONS, INITIAL_NOTIFICATIONS);
+    let maxVisibleCreatedMs = Date.now();
+    const removedIds: string[] = [];
+    const filtered = all.filter((n) => {
+      if (isNotificationForUser(n, userId, resolvedRole)) {
+        removedIds.push(n.id);
+        const ts = new Date(n.createdAt).getTime();
+        if (Number.isFinite(ts) && ts > maxVisibleCreatedMs) {
+          maxVisibleCreatedMs = ts;
+        }
+        return false;
+      }
+      return true;
+    });
+    setItem(KEYS.NOTIFICATIONS, filtered);
+    updateUserNotifGuard(userId, (prev) => ({
+      ...prev,
+      deletedIds: [...prev.deletedIds, ...removedIds],
+      clearedBeforeMs: Math.max(prev.clearedBeforeMs || 0, maxVisibleCreatedMs),
+    }));
+    lastNotifMutationAt = Date.now();
+    emitNotificationsUpdated();
+    inFlightNotifMutations += 1;
+    void clearNotificationsOnServer(userId).finally(() => {
+      inFlightNotifMutations = Math.max(0, inFlightNotifMutations - 1);
+    });
   },
 
   // Audit Logs (Strict Admin-Only Access Guard to Prevent Internal Exposure)

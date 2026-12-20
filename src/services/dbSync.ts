@@ -1042,6 +1042,113 @@ export async function reviewAccountDeletionRequest(
   }
 }
 
+export async function deleteAccountDeletionRequest(
+  requestId: string
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const res = await fetch(getApiUrl(`/api/db/account-deletion-requests/${encodeURIComponent(requestId)}`), {
+      method: 'DELETE',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+    });
+    return await res.json();
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Failed to delete deletion request' };
+  }
+}
+
+export async function fetchNotificationsFromServer(): Promise<{
+  success: boolean;
+  notifications: AppNotification[];
+}> {
+  try {
+    const token = getServerAuthToken();
+    if (!token) return { success: false, notifications: [] };
+    const res = await fetchWithTimeout(
+      getApiUrl('/api/db/notifications'),
+      {
+        headers: getAuthHeaders({ Accept: 'application/json' }),
+        cache: 'no-store',
+      },
+      10000
+    );
+    if (!res.ok) return { success: false, notifications: [] };
+    const json = await safeJsonResponse<any>(res);
+    return {
+      success: Boolean(json?.success),
+      notifications: Array.isArray(json?.notifications) ? json.notifications : [],
+    };
+  } catch {
+    return { success: false, notifications: [] };
+  }
+}
+
+export async function createNotificationOnServer(notification: AppNotification): Promise<boolean> {
+  try {
+    const res = await fetch(getApiUrl('/api/db/notifications'), {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(notification),
+      keepalive: true,
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function markNotificationReadOnServer(id: string): Promise<boolean> {
+  try {
+    const res = await fetch(getApiUrl(`/api/db/notifications/${encodeURIComponent(id)}/read`), {
+      method: 'PATCH',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      keepalive: true,
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function markAllNotificationsReadOnServer(userId: string): Promise<boolean> {
+  try {
+    const res = await fetch(getApiUrl('/api/db/notifications/read-all'), {
+      method: 'PATCH',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ userId }),
+      keepalive: true,
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function deleteNotificationOnServer(id: string): Promise<boolean> {
+  try {
+    const res = await fetch(getApiUrl(`/api/db/notifications/${encodeURIComponent(id)}`), {
+      method: 'DELETE',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      keepalive: true,
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function clearNotificationsOnServer(userId: string): Promise<boolean> {
+  try {
+    const res = await fetch(getApiUrl(`/api/db/notifications?userId=${encodeURIComponent(userId)}`), {
+      method: 'DELETE',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      keepalive: true,
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function fetchDeletedAccounts(): Promise<DeletedAccountRecord[]> {
   try {
     const res = await fetch(getApiUrl('/api/db/deleted-accounts'), {
