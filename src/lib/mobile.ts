@@ -4,6 +4,10 @@ import { Browser } from '@capacitor/browser';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { StatusBar, Style } from '@capacitor/status-bar';
 
+export const ANDROID_APK_DOWNLOAD_URL =
+  ((import.meta as any).env?.VITE_ANDROID_APK_URL || '').trim() ||
+  'https://github.com/SUJOYDUTTA34/ONLINE-ASSIGNMENT-SUBMISSION/releases/latest/download/Scholaris.apk';
+
 const backHandlers: Array<() => boolean> = [];
 let bridgeInitialized = false;
 
