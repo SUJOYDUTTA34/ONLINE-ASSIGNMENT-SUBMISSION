@@ -657,7 +657,7 @@ export const storage = {
     return safeUser as User;
   },
 
-  deleteUser(id: string, deleter?: User): boolean {
+  deleteUser(id: string, deleter?: User, skipRemote = false): boolean {
     const resolvedDeleter = deleter || this.getCurrentUser();
     if (resolvedDeleter && resolvedDeleter.role !== 'admin') {
       throw new Error('Unauthorized: Only system administrators can delete user accounts.');
@@ -676,15 +676,17 @@ export const storage = {
     removeStoredCredential(id);
 
     if (targetUser) {
-      completeAccountDeletionOnServer(id, {
-        userName: targetUser.name,
-        userEmail: targetUser.email,
-        userRole: targetUser.role,
-        studentIdNumber: targetUser.studentIdNumber,
-        departmentName: targetUser.departmentName,
-        deletedBy: resolvedDeleter?.name || 'Administrator',
-        actorId: resolvedDeleter?.id,
-      });
+      if (!skipRemote) {
+        void completeAccountDeletionOnServer(id, {
+          userName: targetUser.name,
+          userEmail: targetUser.email,
+          userRole: targetUser.role,
+          studentIdNumber: targetUser.studentIdNumber,
+          departmentName: targetUser.departmentName,
+          deletedBy: resolvedDeleter?.name || 'Administrator',
+          actorId: resolvedDeleter?.id,
+        });
+      }
       try {
         if (typeof localStorage !== 'undefined') localStorage.removeItem('oass_deleted_users_v1');
       } catch {}
@@ -725,6 +727,25 @@ export const storage = {
       });
     }
     return true;
+  },
+
+  async deleteUserAsync(id: string, deleter?: User): Promise<{ success: boolean; error?: string }> {
+    const resolvedDeleter = deleter || this.getCurrentUser();
+    const targetUser = this.getUserById(id);
+    this.deleteUser(id, resolvedDeleter || undefined, true);
+    if (!targetUser) {
+      return { success: true };
+    }
+    const serverRes = await completeAccountDeletionOnServer(id, {
+      userName: targetUser.name,
+      userEmail: targetUser.email,
+      userRole: targetUser.role,
+      studentIdNumber: targetUser.studentIdNumber || targetUser.employeeIdNumber,
+      departmentName: targetUser.departmentName,
+      deletedBy: resolvedDeleter?.name || 'Administrator',
+      actorId: resolvedDeleter?.id,
+    });
+    return serverRes;
   },
 
   /**

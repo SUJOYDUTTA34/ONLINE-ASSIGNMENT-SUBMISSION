@@ -197,6 +197,16 @@ export function createDbRouter(): express.Router {
           used_at DATETIME NULL
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
       `);
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS faculty_invite_rate_limits (
+          admin_id VARCHAR(64) PRIMARY KEY,
+          usage_date VARCHAR(16) NOT NULL,
+          generate_count INT NOT NULL DEFAULT 0,
+          revoke_count INT NOT NULL DEFAULT 0,
+          locked_until DATETIME NULL,
+          updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+      `);
       facultyInviteSchemaEnsured = true;
     } catch {
       // Non-fatal: continue gracefully
@@ -6983,6 +6993,129 @@ export function createDbRouter(): express.Router {
   // =========================================================================
   // ADMIN FACULTY INVITE CODE MANAGEMENT (MySQL Workbench + Local Store)
   // =========================================================================
+  const MAX_INVITE_GENERATES_PER_DAY = 5;
+  const MAX_INVITE_REVOKES_PER_DAY = 5;
+  const INVITE_LOCK_DURATION_MS = 60 * 60 * 1000; // 1 hour lock
+
+  const getCurrentInviteDayKey = () => {
+    try {
+      return new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Kolkata",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date());
+    } catch {
+      return new Date().toISOString().slice(0, 10);
+    }
+  };
+
+  const toQuotaResponse = (state: {
+    usageDate: string;
+    generateCount: number;
+    revokeCount: number;
+    lockedUntil: string | null;
+  }) => {
+    const nowMs = Date.now();
+    const lockMs = state.lockedUntil ? new Date(state.lockedUntil).getTime() : 0;
+    const remainingLockSeconds =
+      lockMs > nowMs ? Math.ceil((lockMs - nowMs) / 1000) : 0;
+    return {
+      date: state.usageDate,
+      generatedToday: state.generateCount,
+      maxGeneratePerDay: MAX_INVITE_GENERATES_PER_DAY,
+      revokedToday: state.revokeCount,
+      maxRevokePerDay: MAX_INVITE_REVOKES_PER_DAY,
+      lockedUntil: remainingLockSeconds > 0 ? state.lockedUntil : null,
+      remainingLockSeconds,
+    };
+  };
+
+  const readAndNormalizeRateLimit = async (adminId: string) => {
+    const todayKey = getCurrentInviteDayKey();
+    const nowMs = Date.now();
+    const store = getLocalStore();
+    store.facultyInviteLimits = store.facultyInviteLimits || {};
+
+    const normalizeState = (raw?: any) => {
+      const lockStr = raw?.locked_until ?? raw?.lockedUntil ?? null;
+      const lockMs = lockStr ? new Date(lockStr).getTime() : 0;
+      const stillLocked = lockMs > nowMs;
+      const rawDate = raw?.usage_date ?? raw?.usageDate ?? todayKey;
+      const sameDay = rawDate === todayKey;
+      return {
+        usageDate: todayKey,
+        generateCount: sameDay ? Number(raw?.generate_count ?? raw?.generateCount ?? 0) : 0,
+        revokeCount: sameDay ? Number(raw?.revoke_count ?? raw?.revokeCount ?? 0) : 0,
+        lockedUntil: stillLocked ? toIsoString(lockStr) : null,
+      };
+    };
+
+    if (await isMysqlAvailable()) {
+      try {
+        await ensureFacultyInviteSchema();
+        const db = getDbPool();
+        const [rows]: any = await db.query(
+          "SELECT * FROM faculty_invite_rate_limits WHERE admin_id = ? LIMIT 1",
+          [adminId]
+        );
+        const state = normalizeState(rows?.[0]);
+        store.facultyInviteLimits[adminId] = { adminId, ...state };
+        saveLocalStore();
+        return state;
+      } catch {
+        markMysqlUnavailable();
+      }
+    }
+
+    const state = normalizeState(store.facultyInviteLimits[adminId]);
+    store.facultyInviteLimits[adminId] = { adminId, ...state };
+    saveLocalStore();
+    return state;
+  };
+
+  const writeRateLimitState = async (
+    adminId: string,
+    state: {
+      usageDate: string;
+      generateCount: number;
+      revokeCount: number;
+      lockedUntil: string | null;
+    }
+  ) => {
+    const store = getLocalStore();
+    store.facultyInviteLimits = store.facultyInviteLimits || {};
+    store.facultyInviteLimits[adminId] = { adminId, ...state };
+    saveLocalStore();
+
+    if (await isMysqlAvailable()) {
+      try {
+        await ensureFacultyInviteSchema();
+        const db = getDbPool();
+        await db.query(
+          `INSERT INTO faculty_invite_rate_limits (
+            admin_id, usage_date, generate_count, revoke_count, locked_until, updated_at
+          ) VALUES (?, ?, ?, ?, ?, NOW())
+          ON DUPLICATE KEY UPDATE
+            usage_date = VALUES(usage_date),
+            generate_count = VALUES(generate_count),
+            revoke_count = VALUES(revoke_count),
+            locked_until = VALUES(locked_until),
+            updated_at = NOW()`,
+          [
+            adminId,
+            state.usageDate,
+            state.generateCount,
+            state.revokeCount,
+            state.lockedUntil ? toMysqlDatetime(state.lockedUntil) : null,
+          ]
+        );
+      } catch {
+        markMysqlUnavailable();
+      }
+    }
+  };
+
   const mapInviteRow = (r: any) => ({
     id: r.id,
     code: r.code,
@@ -6996,13 +7129,17 @@ export function createDbRouter(): express.Router {
     usedAt: r.used_at || r.usedAt ? toIsoString(r.used_at ?? r.usedAt) : undefined,
   });
 
-  router.get("/admin/faculty-invites", requireRole("admin"), async (_req, res) => {
+  router.get("/admin/faculty-invites", requireRole("admin"), async (req, res) => {
+    const adminId = req.authUser!.id;
+    const rateState = await readAndNormalizeRateLimit(adminId);
+    const quota = toQuotaResponse(rateState);
     const store = getLocalStore();
+
     if (!(await isMysqlAvailable())) {
       const invites = [...(store.facultyInviteCodes || [])]
         .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
         .map(mapInviteRow);
-      return res.json({ success: true, mode: "local-store", invites });
+      return res.json({ success: true, mode: "local-store", invites, quota });
     }
     try {
       await ensureFacultyInviteSchema();
@@ -7014,19 +7151,47 @@ export function createDbRouter(): express.Router {
         success: true,
         mode: "mysql",
         invites: (rows || []).map(mapInviteRow),
+        quota,
       });
     } catch {
       markMysqlUnavailable();
       const invites = [...(store.facultyInviteCodes || [])]
         .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
         .map(mapInviteRow);
-      return res.json({ success: true, mode: "local-store-fallback", invites });
+      return res.json({ success: true, mode: "local-store-fallback", invites, quota });
     }
   });
 
   router.post("/admin/faculty-invites/generate", requireRole("admin"), async (req, res) => {
     try {
       const admin = req.authUser!;
+      const rateState = await readAndNormalizeRateLimit(admin.id);
+      const quotaNow = toQuotaResponse(rateState);
+
+      if (quotaNow.remainingLockSeconds > 0) {
+        const mins = Math.ceil(quotaNow.remainingLockSeconds / 60);
+        return res.status(429).json({
+          success: false,
+          locked: true,
+          quota: quotaNow,
+          error: `Daily limit exceeded. Invite code actions are locked for 1 hour (${mins} minute${mins === 1 ? "" : "s"} remaining).`,
+        });
+      }
+
+      if (rateState.generateCount >= MAX_INVITE_GENERATES_PER_DAY) {
+        const lockedState = {
+          ...rateState,
+          lockedUntil: new Date(Date.now() + INVITE_LOCK_DURATION_MS).toISOString(),
+        };
+        await writeRateLimitState(admin.id, lockedState);
+        return res.status(429).json({
+          success: false,
+          locked: true,
+          quota: toQuotaResponse(lockedState),
+          error: `Daily limit of ${MAX_INVITE_GENERATES_PER_DAY} invite codes reached. Generating new codes is now locked for 1 hour.`,
+        });
+      }
+
       const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
       const randomPart = Array.from({ length: 8 }, () =>
         alphabet[crypto.randomInt(0, alphabet.length)]
@@ -7069,10 +7234,17 @@ export function createDbRouter(): express.Router {
         }
       }
 
+      const nextRateState = {
+        ...rateState,
+        generateCount: rateState.generateCount + 1,
+      };
+      await writeRateLimitState(admin.id, nextRateState);
+
       return res.json({
         success: true,
         mode,
         invite: mapInviteRow(newInvite),
+        quota: toQuotaResponse(nextRateState),
       });
     } catch (err: any) {
       return res.status(500).json({
@@ -7084,6 +7256,88 @@ export function createDbRouter(): express.Router {
 
   router.patch("/admin/faculty-invites/:id/revoke", requireRole("admin"), async (req, res) => {
     try {
+      const admin = req.authUser!;
+      const inviteId = String(req.params.id || "").trim();
+      if (!inviteId) {
+        return res.status(400).json({ success: false, error: "Invite ID is required." });
+      }
+
+      const rateState = await readAndNormalizeRateLimit(admin.id);
+      const quotaNow = toQuotaResponse(rateState);
+      if (quotaNow.remainingLockSeconds > 0) {
+        const mins = Math.ceil(quotaNow.remainingLockSeconds / 60);
+        return res.status(429).json({
+          success: false,
+          locked: true,
+          quota: quotaNow,
+          error: `Daily limit exceeded. Invite code actions are locked for 1 hour (${mins} minute${mins === 1 ? "" : "s"} remaining).`,
+        });
+      }
+
+      if (rateState.revokeCount >= MAX_INVITE_REVOKES_PER_DAY) {
+        const lockedState = {
+          ...rateState,
+          lockedUntil: new Date(Date.now() + INVITE_LOCK_DURATION_MS).toISOString(),
+        };
+        await writeRateLimitState(admin.id, lockedState);
+        return res.status(429).json({
+          success: false,
+          locked: true,
+          quota: toQuotaResponse(lockedState),
+          error: `Daily limit of ${MAX_INVITE_REVOKES_PER_DAY} code revokes reached. Invite actions are now locked for 1 hour.`,
+        });
+      }
+
+      const store = getLocalStore();
+      const localEntry = (store.facultyInviteCodes || []).find((c) => c.id === inviteId);
+      let updatedInvite: any = null;
+      if (localEntry) {
+        localEntry.status = "revoked";
+        updatedInvite = mapInviteRow(localEntry);
+        saveLocalStore();
+      }
+
+      if (await isMysqlAvailable()) {
+        try {
+          await ensureFacultyInviteSchema();
+          const db = getDbPool();
+          await db.query(
+            "UPDATE faculty_invite_codes SET status = 'revoked' WHERE id = ? AND status IN ('active', 'used')",
+            [inviteId]
+          );
+          const [rows]: any = await db.query(
+            "SELECT * FROM faculty_invite_codes WHERE id = ? LIMIT 1",
+            [inviteId]
+          );
+          if (rows && rows.length > 0) {
+            updatedInvite = mapInviteRow(rows[0]);
+          }
+        } catch {
+          markMysqlUnavailable();
+        }
+      }
+
+      const nextRateState = {
+        ...rateState,
+        revokeCount: rateState.revokeCount + 1,
+      };
+      await writeRateLimitState(admin.id, nextRateState);
+
+      return res.json({
+        success: true,
+        ...(updatedInvite ? { invite: updatedInvite } : {}),
+        quota: toQuotaResponse(nextRateState),
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || "Failed to revoke faculty invite code.",
+      });
+    }
+  });
+
+  router.delete("/admin/faculty-invites/:id", requireRole("admin"), async (req, res) => {
+    try {
       const inviteId = String(req.params.id || "").trim();
       if (!inviteId) {
         return res.status(400).json({ success: false, error: "Invite ID is required." });
@@ -7091,15 +7345,11 @@ export function createDbRouter(): express.Router {
 
       const store = getLocalStore();
       const localEntry = (store.facultyInviteCodes || []).find((c) => c.id === inviteId);
-      if (localEntry) {
-        if (localEntry.status === "used") {
-          return res.status(400).json({
-            success: false,
-            error: "Used invite codes cannot be revoked.",
-          });
-        }
-        localEntry.status = "revoked";
-        saveLocalStore();
+      if (localEntry && localEntry.status !== "revoked") {
+        return res.status(400).json({
+          success: false,
+          error: "Please revoke/remove the invite code first before permanently deleting it.",
+        });
       }
 
       if (await isMysqlAvailable()) {
@@ -7110,26 +7360,26 @@ export function createDbRouter(): express.Router {
             "SELECT id, status FROM faculty_invite_codes WHERE id = ? LIMIT 1",
             [inviteId]
           );
-          if (rows && rows.length > 0 && rows[0].status === "used") {
+          if (rows && rows.length > 0 && rows[0].status !== "revoked") {
             return res.status(400).json({
               success: false,
-              error: "Used invite codes cannot be revoked.",
+              error: "Please revoke/remove the invite code first before permanently deleting it.",
             });
           }
-          await db.query(
-            "UPDATE faculty_invite_codes SET status = 'revoked' WHERE id = ? AND status = 'active'",
-            [inviteId]
-          );
+          await db.query("DELETE FROM faculty_invite_codes WHERE id = ?", [inviteId]);
         } catch {
           markMysqlUnavailable();
         }
       }
 
+      store.facultyInviteCodes = (store.facultyInviteCodes || []).filter((c) => c.id !== inviteId);
+      saveLocalStore();
+
       return res.json({ success: true });
     } catch (err: any) {
       return res.status(500).json({
         success: false,
-        error: err?.message || "Failed to revoke faculty invite code.",
+        error: err?.message || "Failed to delete faculty invite code.",
       });
     }
   });

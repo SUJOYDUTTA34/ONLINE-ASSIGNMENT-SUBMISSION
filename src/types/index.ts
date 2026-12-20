@@ -50,6 +50,16 @@ export interface FacultyInviteCodeRecord {
   usedAt?: string;
 }
 
+export interface FacultyInviteQuotaStatus {
+  date: string;
+  generatedToday: number;
+  maxGeneratePerDay: number;
+  revokedToday: number;
+  maxRevokePerDay: number;
+  lockedUntil?: string | null;
+  remainingLockSeconds: number;
+}
+
 export interface Department {
   id: string;
   name: string;

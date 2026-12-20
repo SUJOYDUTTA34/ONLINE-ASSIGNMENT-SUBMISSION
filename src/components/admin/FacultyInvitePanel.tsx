@@ -8,48 +8,105 @@ import {
   Check,
   RefreshCw,
   Ban,
+  Trash2,
   ShieldCheck,
+  Lock,
 } from 'lucide-react';
 import {
   fetchFacultyInviteCodes,
   generateFacultyInviteCode,
   revokeFacultyInviteCode,
+  deleteFacultyInviteCode,
 } from '../../services/dbSync';
-import { FacultyInviteCodeRecord } from '../../types';
+import { FacultyInviteCodeRecord, FacultyInviteQuotaStatus } from '../../types';
 import { useNotifications } from '../../context/NotificationContext';
 
 export const FacultyInvitePanel: React.FC = () => {
   const { showToast } = useNotifications();
   const [invites, setInvites] = useState<FacultyInviteCodeRecord[]>([]);
+  const [quota, setQuota] = useState<FacultyInviteQuotaStatus | null>(null);
+  const [lockSecondsLeft, setLockSecondsLeft] = useState(0);
   const [loading, setLoading] = useState(true);
   const [generating, setGenerating] = useState(false);
   const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const loadInvites = useCallback(async () => {
-    setLoading(true);
-    try {
-      const list = await fetchFacultyInviteCodes();
-      setInvites(list);
-    } finally {
-      setLoading(false);
-    }
+  const applyQuota = useCallback((nextQuota?: FacultyInviteQuotaStatus | null) => {
+    if (!nextQuota) return;
+    setQuota(nextQuota);
+    setLockSecondsLeft(Math.max(0, Number(nextQuota.remainingLockSeconds || 0)));
   }, []);
 
+  const loadInvites = useCallback(
+    async (silent = false) => {
+      if (!silent) setLoading(true);
+      try {
+        const res = await fetchFacultyInviteCodes();
+        setInvites(res.invites);
+        if (res.quota) applyQuota(res.quota);
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [applyQuota]
+  );
+
+  // Real-time status refresh (Unused <-> Used) every 4 seconds + focus/db-sync listeners
   useEffect(() => {
-    void loadInvites();
+    void loadInvites(false);
+
+    const onSync = () => {
+      void loadInvites(true);
+    };
+    window.addEventListener('focus', onSync);
+    window.addEventListener('oass:db-synced', onSync);
+
+    const timer = window.setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        void loadInvites(true);
+      }
+    }, 4000);
+
+    return () => {
+      window.removeEventListener('focus', onSync);
+      window.removeEventListener('oass:db-synced', onSync);
+      window.clearInterval(timer);
+    };
   }, [loadInvites]);
 
+  // 1-second countdown ticker while 1-hour daily limit lock is active
+  useEffect(() => {
+    if (lockSecondsLeft <= 0) return;
+    const id = window.setInterval(() => {
+      setLockSecondsLeft((prev) => {
+        if (prev <= 1) {
+          void loadInvites(true);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [lockSecondsLeft, loadInvites]);
+
+  const formatCountdown = (totalSeconds: number) => {
+    const mins = Math.floor(totalSeconds / 60);
+    const secs = totalSeconds % 60;
+    return `${mins}m ${String(secs).padStart(2, '0')}s`;
+  };
+
   const handleGenerate = async () => {
-    if (generating) return;
+    if (generating || lockSecondsLeft > 0) return;
     setGenerating(true);
     try {
       const res = await generateFacultyInviteCode();
+      if (res.quota) applyQuota(res.quota);
       if (!res.success || !res.invite) {
         showToast({
           type: 'error',
-          title: 'Failed to Generate Invite Code',
+          title: res.locked ? 'Locked for 1 Hour' : 'Failed to Generate Invite Code',
           message: res.error || 'Could not generate invite code. Please check server connection.',
         });
         return;
@@ -64,7 +121,7 @@ export const FacultyInvitePanel: React.FC = () => {
       showToast({
         type: 'success',
         title: 'Faculty Invite Code Generated',
-        message: 'New single-use Teacher / Faculty invite code saved to database and copied to clipboard.',
+        message: 'New Teacher / Faculty invite code saved to SQL and copied to clipboard.',
       });
     } finally {
       setGenerating(false);
@@ -72,14 +129,15 @@ export const FacultyInvitePanel: React.FC = () => {
   };
 
   const handleRevoke = async (inv: FacultyInviteCodeRecord) => {
-    if (revokingId) return;
+    if (revokingId || lockSecondsLeft > 0) return;
     setRevokingId(inv.id);
     try {
       const res = await revokeFacultyInviteCode(inv.id);
+      if (res.quota) applyQuota(res.quota);
       if (!res.success) {
         showToast({
           type: 'error',
-          title: 'Revoke Failed',
+          title: res.locked ? 'Locked for 1 Hour' : 'Revoke Failed',
           message: res.error || 'Unable to revoke invite code.',
         });
         return;
@@ -90,10 +148,34 @@ export const FacultyInvitePanel: React.FC = () => {
       showToast({
         type: 'info',
         title: 'Invite Code Revoked',
-        message: 'The unused faculty invite code has been deactivated.',
+        message: 'Code marked as Revoked. You can now click Delete to remove it permanently.',
       });
     } finally {
       setRevokingId(null);
+    }
+  };
+
+  const handleDelete = async (inv: FacultyInviteCodeRecord) => {
+    if (deletingId) return;
+    setDeletingId(inv.id);
+    try {
+      const res = await deleteFacultyInviteCode(inv.id);
+      if (!res.success) {
+        showToast({
+          type: 'error',
+          title: 'Delete Failed',
+          message: res.error || 'Unable to delete invite code.',
+        });
+        return;
+      }
+      setInvites((prev) => prev.filter((item) => item.id !== inv.id));
+      showToast({
+        type: 'success',
+        title: 'Invite Code Deleted',
+        message: 'Revoked invite code permanently removed from database.',
+      });
+    } finally {
+      setDeletingId(null);
     }
   };
 
@@ -118,8 +200,9 @@ export const FacultyInvitePanel: React.FC = () => {
     }
   };
 
-  const activeCount = invites.filter((i) => i.status === 'active').length;
+  const unusedCount = invites.filter((i) => i.status === 'active').length;
   const usedCount = invites.filter((i) => i.status === 'used').length;
+  const isLocked = lockSecondsLeft > 0;
 
   return (
     <div
@@ -137,14 +220,19 @@ export const FacultyInvitePanel: React.FC = () => {
                 Teacher / Faculty Invite Codes
               </h2>
               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
-                {activeCount} Active
+                {unusedCount} Unused
               </span>
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300">
                 {usedCount} Used
               </span>
+              {quota && (
+                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                  Today: {quota.generatedToday}/{quota.maxGeneratePerDay} gen · {quota.revokedToday}/{quota.maxRevokePerDay} rev
+                </span>
+              )}
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              One-click generate SQL-backed invite codes required for new Teacher / Faculty sign-ups.
+              Live status updates automatically (max 5 codes &amp; 5 revokes/day before a 1-hour lock).
             </p>
           </div>
         </div>
@@ -152,7 +240,7 @@ export const FacultyInvitePanel: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
-            onClick={() => void loadInvites()}
+            onClick={() => void loadInvites(false)}
             disabled={loading}
             className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
           >
@@ -163,14 +251,27 @@ export const FacultyInvitePanel: React.FC = () => {
             id="admin-generate-invite-code-btn"
             type="button"
             onClick={() => void handleGenerate()}
-            disabled={generating}
+            disabled={generating || isLocked}
             className="px-4 py-2 rounded-xl bg-purple-600 hover:bg-purple-700 disabled:opacity-60 text-white text-xs font-bold shadow-xs flex items-center gap-1.5 cursor-pointer transition-colors"
           >
-            <Plus className="w-4 h-4" />
-            {generating ? 'Generating...' : 'Generate Invite Code'}
+            {isLocked ? <Lock className="w-3.5 h-3.5" /> : <Plus className="w-4 h-4" />}
+            {isLocked
+              ? `Locked (${formatCountdown(lockSecondsLeft)})`
+              : generating
+              ? 'Generating...'
+              : 'Generate Invite Code'}
           </button>
         </div>
       </div>
+
+      {isLocked && (
+        <div className="px-4 sm:px-5 py-2.5 bg-rose-50 dark:bg-rose-950/50 border-b border-rose-200 dark:border-rose-900/60 text-xs text-rose-700 dark:text-rose-300 flex items-center gap-2 font-semibold">
+          <Lock className="w-3.5 h-3.5 shrink-0" />
+          <span>
+            Daily limit exceeded (5/day). Code generation &amp; revoke are locked for {formatCountdown(lockSecondsLeft)}.
+          </span>
+        </div>
+      )}
 
       {loading && invites.length === 0 ? (
         <div className="py-8 px-4 text-center text-xs text-slate-400">
@@ -183,7 +284,7 @@ export const FacultyInvitePanel: React.FC = () => {
             No invite codes generated yet
           </p>
           <p className="text-[11px] text-slate-400 max-w-sm mx-auto">
-            Click &ldquo;Generate Invite Code&rdquo; above to issue a single-use code for a new teacher or faculty member.
+            Click &ldquo;Generate Invite Code&rdquo; above to issue a code for a new teacher or faculty member.
           </p>
         </div>
       ) : (
@@ -191,6 +292,12 @@ export const FacultyInvitePanel: React.FC = () => {
           {invites.map((inv) => {
             const isRevealed = Boolean(revealedIds[inv.id]);
             const isCopied = copiedId === inv.id;
+            const statusLabel =
+              inv.status === 'active'
+                ? 'Unused'
+                : inv.status === 'used'
+                ? 'Used'
+                : 'Revoked';
 
             return (
               <div
@@ -241,14 +348,14 @@ export const FacultyInvitePanel: React.FC = () => {
                           : 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300'
                       }`}
                     >
-                      {inv.status}
+                      {statusLabel}
                     </span>
                   </div>
 
                   <div className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {inv.status === 'used' && (inv.usedByName || inv.usedByEmail) ? (
+                    {inv.usedByName || inv.usedByEmail ? (
                       <span>
-                        Redeemed by <strong className="text-slate-700 dark:text-slate-200">{inv.usedByName || inv.usedByEmail}</strong>
+                        Used by <strong className="text-slate-700 dark:text-slate-200">{inv.usedByName || inv.usedByEmail}</strong>
                         {inv.usedByEmail && inv.usedByName ? ` (${inv.usedByEmail})` : ''}
                         {inv.usedAt ? ` · ${new Date(inv.usedAt).toLocaleString()}` : ''}
                       </span>
@@ -261,17 +368,29 @@ export const FacultyInvitePanel: React.FC = () => {
                   </div>
                 </div>
 
-                {inv.status === 'active' && (
-                  <button
-                    type="button"
-                    disabled={revokingId === inv.id}
-                    onClick={() => void handleRevoke(inv)}
-                    className="self-start sm:self-auto px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900/60 bg-rose-50/70 dark:bg-rose-950/30 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-[11px] font-semibold flex items-center gap-1 cursor-pointer shrink-0 disabled:opacity-60"
-                  >
-                    <Ban className="w-3 h-3" />
-                    Revoke
-                  </button>
-                )}
+                <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
+                  {inv.status !== 'revoked' ? (
+                    <button
+                      type="button"
+                      disabled={revokingId === inv.id || isLocked}
+                      onClick={() => void handleRevoke(inv)}
+                      className="px-2.5 py-1.5 rounded-lg border border-amber-200 dark:border-amber-900/60 bg-amber-50/80 dark:bg-amber-950/30 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50 text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <Ban className="w-3 h-3" />
+                      {revokingId === inv.id ? 'Revoking...' : 'Revoke'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={deletingId === inv.id}
+                      onClick={() => void handleDelete(inv)}
+                      className="px-2.5 py-1.5 rounded-lg border border-rose-200 dark:border-rose-900/60 bg-rose-50/80 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-[11px] font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      {deletingId === inv.id ? 'Deleting...' : 'Delete'}
+                    </button>
+                  )}
+                </div>
               </div>
             );
           })}

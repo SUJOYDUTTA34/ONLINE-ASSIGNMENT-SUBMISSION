@@ -8,6 +8,7 @@ import {
   AuditLog,
   EmailTemplate,
   FacultyInviteCodeRecord,
+  FacultyInviteQuotaStatus,
 } from '../types';
 import { secureRandomHex } from '../lib/security';
 import { isNativeMobileApp } from '../lib/mobile';
@@ -1396,24 +1397,32 @@ function dispatchEmailRoute(path: string, payload: Record<string, unknown>): voi
     });
 }
 
-export async function fetchFacultyInviteCodes(): Promise<FacultyInviteCodeRecord[]> {
+export async function fetchFacultyInviteCodes(): Promise<{
+  invites: FacultyInviteCodeRecord[];
+  quota: FacultyInviteQuotaStatus | null;
+}> {
   try {
     const res = await fetchWithTimeout(
       getApiUrl('/api/db/admin/faculty-invites'),
       { headers: getAuthHeaders({ Accept: 'application/json' }) },
       12000
     );
-    if (!res.ok) return [];
+    if (!res.ok) return { invites: [], quota: null };
     const json = await safeJsonResponse<any>(res);
-    return Array.isArray(json?.invites) ? json.invites : [];
+    return {
+      invites: Array.isArray(json?.invites) ? json.invites : [],
+      quota: json?.quota || null,
+    };
   } catch {
-    return [];
+    return { invites: [], quota: null };
   }
 }
 
 export async function generateFacultyInviteCode(): Promise<{
   success: boolean;
   invite?: FacultyInviteCodeRecord;
+  quota?: FacultyInviteQuotaStatus;
+  locked?: boolean;
   mode?: string;
   error?: string;
 }> {
@@ -1431,7 +1440,12 @@ export async function generateFacultyInviteCode(): Promise<{
       return { success: false, error: `Unexpected server response (HTTP ${res.status}).` };
     }
     if (!res.ok || !json.success) {
-      return { success: false, error: json.error || `Failed to generate code (HTTP ${res.status}).` };
+      return {
+        success: false,
+        locked: Boolean(json.locked || res.status === 429),
+        quota: json.quota,
+        error: json.error || `Failed to generate code (HTTP ${res.status}).`,
+      };
     }
     return json;
   } catch (err: any) {
@@ -1441,6 +1455,9 @@ export async function generateFacultyInviteCode(): Promise<{
 
 export async function revokeFacultyInviteCode(inviteId: string): Promise<{
   success: boolean;
+  invite?: FacultyInviteCodeRecord;
+  quota?: FacultyInviteQuotaStatus;
+  locked?: boolean;
   error?: string;
 }> {
   try {
@@ -1454,11 +1471,39 @@ export async function revokeFacultyInviteCode(inviteId: string): Promise<{
     );
     const json = await safeJsonResponse<any>(res);
     if (!res.ok || !json?.success) {
-      return { success: false, error: json?.error || `Failed to revoke code (HTTP ${res.status}).` };
+      return {
+        success: false,
+        locked: Boolean(json?.locked || res.status === 429),
+        quota: json?.quota,
+        error: json?.error || `Failed to revoke code (HTTP ${res.status}).`,
+      };
+    }
+    return { success: true, invite: json.invite, quota: json.quota };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Network error revoking invite code.' };
+  }
+}
+
+export async function deleteFacultyInviteCode(inviteId: string): Promise<{
+  success: boolean;
+  error?: string;
+}> {
+  try {
+    const res = await fetchWithTimeout(
+      getApiUrl(`/api/db/admin/faculty-invites/${encodeURIComponent(inviteId)}`),
+      {
+        method: 'DELETE',
+        headers: getAuthHeaders({ Accept: 'application/json' }),
+      },
+      12000
+    );
+    const json = await safeJsonResponse<any>(res);
+    if (!res.ok || !json?.success) {
+      return { success: false, error: json?.error || `Failed to delete code (HTTP ${res.status}).` };
     }
     return { success: true };
   } catch (err: any) {
-    return { success: false, error: err?.message || 'Network error revoking invite code.' };
+    return { success: false, error: err?.message || 'Network error deleting invite code.' };
   }
 }
 
