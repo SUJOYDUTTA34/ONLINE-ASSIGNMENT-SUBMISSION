@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Scholaris — Offline</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100dvh;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: #070b14;
+        color: #f8fafc;
+      }
+      .card {
+        width: 100%;
+        max-width: 380px;
+        background: #0f172a;
+        border: 1px solid #1e293b;
+        border-radius: 20px;
+        padding: 28px 24px;
+        text-align: center;
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.4);
+      }
+      .logo {
+        width: 64px;
+        height: 64px;
+        border-radius: 16px;
+        background: #ffffff;
+        padding: 6px;
+        margin: 0 auto 16px;
+        object-fit: cover;
+        display: block;
+      }
+      h1 {
+        margin: 0 0 8px;
+        font-size: 20px;
+        font-weight: 700;
+      }
+      p {
+        margin: 0 0 22px;
+        font-size: 13px;
+        line-height: 1.5;
+        color: #94a3b8;
+      }
+      button {
+        width: 100%;
+        border: none;
+        border-radius: 12px;
+        padding: 12px 16px;
+        font-size: 14px;
+        font-weight: 600;
+        color: #ffffff;
+        background: #2563eb;
+        cursor: pointer;
+      }
+      button:active {
+        transform: scale(0.98);
+      }
+      .status {
+        margin-top: 12px;
+        font-size: 11px;
+        color: #64748b;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <img src="/logo.jpg" alt="Scholaris Logo" class="logo" />
+      <h1>You are offline</h1>
+      <p>
+        Scholaris needs an internet connection to load the latest portal updates and assignments.
+        Please check Wi-Fi or mobile data and try again.
+      </p>
+      <button id="retry-btn" type="button">Try Again</button>
+      <div id="status" class="status"></div>
+    </main>
+    <script>
+      (function () {
+        var LIVE_URL = "https://online-assignment-submission.sujoydutta830.workers.dev/";
+        var btn = document.getElementById("retry-btn");
+        var status = document.getElementById("status");
+        function retry() {
+          if (status) status.textContent = "Reconnecting to Scholaris...";
+          window.location.replace(LIVE_URL);
+        }
+        if (btn) btn.addEventListener("click", retry);
+        window.addEventListener("online", retry);
+      })();
+    </script>
+  </body>
+</html>

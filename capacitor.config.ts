@@ -6,6 +6,8 @@ const config: CapacitorConfig = {
   webDir: 'dist-mobile',
   backgroundColor: '#070b14',
   server: {
+    url: 'https://online-assignment-submission.sujoydutta830.workers.dev',
+    errorPath: 'offline.html',
     androidScheme: 'https',
     hostname: 'localhost',
   },
@@ -17,7 +19,7 @@ const config: CapacitorConfig = {
   },
   plugins: {
     SplashScreen: {
-      launchShowDuration: 1200,
+      launchShowDuration: 2000,
       launchAutoHide: true,
       launchFadeOutDuration: 250,
       backgroundColor: '#070b14',
