@@ -6,7 +6,7 @@ import { StatusBar, Style } from '@capacitor/status-bar';
 
 export const ANDROID_APK_DOWNLOAD_URL =
   ((import.meta as any).env?.VITE_ANDROID_APK_URL || '').trim() ||
-  'https://github.com/SUJOYDUTTA34/ONLINE-ASSIGNMENT-SUBMISSION/releases/latest/download/Scholaris.apk';
+  '/downloads/Scholaris.apk';
 
 const backHandlers: Array<() => boolean> = [];
 let bridgeInitialized = false;
@@ -118,6 +118,8 @@ export function initMobileBridge(): void {
   bridgeInitialized = true;
 
   if (!isNativeMobileApp()) return;
+
+  document.documentElement.classList.add('native-mobile-app');
 
   const currentDark =
     document.documentElement.classList.contains('dark') ||

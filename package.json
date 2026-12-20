@@ -10,10 +10,10 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "mobile:build": "vite build --outDir dist-mobile && cap sync android",
+    "mobile:build": "vite build --mode mobile --outDir dist-mobile && cap sync android",
     "mobile:sync": "cap sync android",
     "mobile:open": "cap open android",
-    "mobile:run": "vite build --outDir dist-mobile && cap sync android && cap run android"
+    "mobile:run": "vite build --mode mobile --outDir dist-mobile && cap sync android && cap run android"
   },
   "dependencies": {
     "@capacitor/app": "^9.0.2",

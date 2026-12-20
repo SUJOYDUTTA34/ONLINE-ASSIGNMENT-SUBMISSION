@@ -488,6 +488,23 @@ async function startServer() {
     });
   });
 
+  // Direct Android APK download route
+  app.get("/downloads/Scholaris.apk", (_req, res) => {
+    const candidates = [
+      path.join(process.cwd(), "dist", "downloads", "Scholaris.apk"),
+      path.join(process.cwd(), "public", "downloads", "Scholaris.apk"),
+    ];
+    const apkPath = candidates.find((p) => fs.existsSync(p));
+    if (!apkPath) {
+      return res.status(404).json({ success: false, error: "Android APK not found." });
+    }
+    res.setHeader("Content-Type", "application/vnd.android.package-archive");
+    res.setHeader("Content-Disposition", 'attachment; filename="Scholaris.apk"');
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    return fs.createReadStream(apkPath).pipe(res);
+  });
+
   // Vite middleware for development
   if (process.env.NODE_ENV !== "production") {
     const vite = await createViteServer({

@@ -21,6 +21,30 @@ import {
 import { UserRole } from '../../types';
 import { UserAvatar } from '../common/UserAvatar';
 import { ThemeToggle } from '../common/ThemeToggle';
+import { isNativeMobileApp } from '../../lib/mobile';
+
+const TAB_TITLES: Record<string, string> = {
+  dashboard: 'Dashboard',
+  'my-courses': 'My Courses',
+  courses: 'Course Catalog',
+  assignments: 'Assignments',
+  'assignments-admin': 'All Assignments',
+  'my-submissions': 'My Submissions',
+  submissions: 'Submissions',
+  'submissions-admin': 'All Submissions',
+  grading: 'Grading Hub',
+  grades: 'Grades & GPA',
+  analytics: 'Analytics',
+  reports: 'System Reports',
+  users: 'User Directory',
+  departments: 'Departments',
+  'audit-logs': 'Audit Logs',
+  'visitor-logs': 'Visitor Logs',
+  notifications: 'Notifications',
+  'contact-authority': 'Contact Authority',
+  profile: 'My Profile',
+  settings: 'Settings',
+};
 
 interface HeaderProps {
   onToggleMobileSidebar: () => void;
@@ -32,6 +56,7 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({
   onToggleMobileSidebar,
+  activeTab,
   setActiveTab,
   onGoHome,
 }) => {
@@ -82,12 +107,14 @@ export const Header: React.FC<HeaderProps> = ({
 
   const currentRoleConfig = roleLabels[user.role];
   const isOnline = user.status === 'active';
+  const isNative = isNativeMobileApp();
+  const activeTabTitle = TAB_TITLES[activeTab] || 'Scholaris';
 
   return (
     <header id="app-header" className="sticky top-0 z-30 pt-safe bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 transition-colors">
       <div className="h-16 px-4 sm:px-6 flex items-center justify-between gap-4">
         {/* Left: Mobile Toggle & App Identity */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <button
             id="mobile-sidebar-toggle-btn"
             onClick={onToggleMobileSidebar}
@@ -100,17 +127,25 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             id="header-scholaris-home-btn"
             type="button"
-            onClick={onGoHome}
-            title="Go to Scholaris Home Page (stay signed in)"
-            className="flex items-center gap-2.5 text-left rounded-xl p-1 -ml-1 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 transition-colors cursor-pointer group focus:outline-none focus:ring-2 focus:ring-blue-500"
+            onClick={onGoHome || (() => setActiveTab('dashboard'))}
+            title={isNative ? 'Go to Dashboard' : 'Go to Scholaris Home Page (stay signed in)'}
+            className="flex items-center gap-2.5 text-left rounded-xl p-1 -ml-1 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 transition-colors cursor-pointer group focus:outline-none focus:ring-2 focus:ring-blue-500 min-w-0"
           >
-            <div className="relative w-9 h-9 rounded-xl overflow-hidden shadow-xs border border-slate-200/80 dark:border-slate-700 bg-white flex items-center justify-center p-0.5 group-hover:scale-105 transition-transform">
+            <div className="relative w-9 h-9 rounded-xl overflow-hidden shadow-xs border border-slate-200/80 dark:border-slate-700 bg-white flex items-center justify-center p-0.5 group-hover:scale-105 transition-transform shrink-0">
               <img
                 src={webpageLogo}
                 alt="Scholaris Crest"
                 className="w-full h-full object-cover rounded-[9px]"
                 referrerPolicy="no-referrer"
               />
+            </div>
+            <div className="sm:hidden min-w-0">
+              <p className="text-sm font-bold tracking-tight text-slate-900 dark:text-white truncate">
+                {activeTabTitle}
+              </p>
+              <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400 truncate">
+                Scholaris • {currentRoleConfig.portalName}
+              </p>
             </div>
             <div className="hidden sm:block">
               <h1 className="text-base font-bold tracking-tight text-slate-900 dark:text-white leading-none flex items-center gap-1.5 font-serif group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors">
@@ -120,7 +155,7 @@ export const Header: React.FC<HeaderProps> = ({
                 </span>
               </h1>
               <p className="text-[10px] font-medium text-slate-500 dark:text-slate-400 mt-0.5">
-                Online Assignment Submission System • Home
+                {isNative ? activeTabTitle : 'Online Assignment Submission System • Home'}
               </p>
             </div>
           </button>

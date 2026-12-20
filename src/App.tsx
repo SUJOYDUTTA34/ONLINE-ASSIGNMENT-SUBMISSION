@@ -5,7 +5,11 @@ import { initVisitorTracking } from './services/dbSync';
 import { LandingPage } from './components/public/LandingPage';
 import { Eye } from 'lucide-react';
 import { isPublicDestination } from './components/public/navigation';
-import { registerAndroidBackHandler } from './lib/mobile';
+import { isNativeMobileApp, registerAndroidBackHandler } from './lib/mobile';
+
+const MobileAppEntry = lazy(() =>
+  import('./components/mobile/MobileAppEntry').then((m) => ({ default: m.MobileAppEntry }))
+);
 
 const AuthModal = lazy(() =>
   import('./components/public/AuthModal').then((m) => ({ default: m.AuthModal }))
@@ -182,8 +186,10 @@ const AppContent: React.FC = () => {
     setAuthModalOpen(true);
   };
 
-  // If user is authenticated and hasn't chosen to view landing page
-  if (isAuthenticated && user && !viewLandingWhenAuth) {
+  const isNativeApp = isNativeMobileApp();
+
+  // If user is authenticated and hasn't chosen to view landing page (native app never leaves to marketing site)
+  if (isAuthenticated && user && (isNativeApp || !viewLandingWhenAuth)) {
     return (
       <div className="relative min-h-screen">
         <Suspense
@@ -198,21 +204,52 @@ const AppContent: React.FC = () => {
               logout();
               setViewLandingWhenAuth(false);
             }}
-            onGoHome={() => setViewLandingWhenAuth(true)}
+            onGoHome={isNativeApp ? undefined : () => setViewLandingWhenAuth(true)}
           />
         </Suspense>
 
-        {/* Floating preview button to view public university landing page (desktop only; mobile uses header/drawer crest) */}
-        <div className="hidden lg:block fixed bottom-4 left-4 z-40">
-          <button
-            onClick={() => setViewLandingWhenAuth(true)}
-            className="px-3 py-1.5 rounded-full bg-slate-900/90 hover:bg-slate-800 text-white dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-semibold shadow-lg border border-slate-700 flex items-center gap-1.5 backdrop-blur-xs transition-all hover:scale-105 cursor-pointer"
-            title="Preview public university landing page"
-          >
-            <Eye className="w-3.5 h-3.5 text-blue-400" />
-            View University Portal Home
-          </button>
-        </div>
+        {/* Floating preview button to view public university landing page (desktop web only) */}
+        {!isNativeApp && (
+          <div className="hidden lg:block fixed bottom-4 left-4 z-40">
+            <button
+              onClick={() => setViewLandingWhenAuth(true)}
+              className="px-3 py-1.5 rounded-full bg-slate-900/90 hover:bg-slate-800 text-white dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-semibold shadow-lg border border-slate-700 flex items-center gap-1.5 backdrop-blur-xs transition-all hover:scale-105 cursor-pointer"
+              title="Preview public university landing page"
+            >
+              <Eye className="w-3.5 h-3.5 text-blue-400" />
+              View University Portal Home
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // Native Mobile App Entry View (Sign In / Register directly without website marketing page)
+  if (isNativeApp) {
+    return (
+      <div className="min-h-dvh bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors">
+        <Suspense
+          fallback={
+            <div className="min-h-dvh flex items-center justify-center bg-slate-50 dark:bg-slate-950">
+              <div className="w-8 h-8 rounded-full border-3 border-blue-600 border-t-transparent animate-spin" />
+            </div>
+          }
+        >
+          <MobileAppEntry
+            onOpenForgotPassword={() => setForgotPasswordOpen(true)}
+          />
+        </Suspense>
+
+        {forgotPasswordOpen && (
+          <Suspense fallback={null}>
+            <ForgotPasswordModal
+              isOpen={forgotPasswordOpen}
+              onClose={() => setForgotPasswordOpen(false)}
+              onBackToLogin={() => setForgotPasswordOpen(false)}
+            />
+          </Suspense>
+        )}
       </div>
     );
   }

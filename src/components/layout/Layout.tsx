@@ -5,7 +5,7 @@ import { storage } from '../../services/storage';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
 import { MobileBottomNav } from './MobileBottomNav';
-import { registerAndroidBackHandler } from '../../lib/mobile';
+import { isNativeMobileApp, registerAndroidBackHandler } from '../../lib/mobile';
 
 // Student Views
 import { StudentDashboard } from '../student/StudentDashboard';
@@ -395,6 +395,9 @@ export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding, onGoHome }) =
     return null;
   };
 
+  const handleHomeAction = onGoHome || (() => handleTabChange('dashboard'));
+  const isNative = isNativeMobileApp();
+
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors">
       {/* Top Academic Header */}
@@ -402,7 +405,7 @@ export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding, onGoHome }) =
         activeTab={activeTab}
         setActiveTab={handleTabChange}
         onToggleMobileSidebar={() => setMobileOpen(!mobileOpen)}
-        onGoHome={onGoHome}
+        onGoHome={handleHomeAction}
       />
 
       <div className="flex-1 flex w-full max-w-[1600px] mx-auto px-2 sm:px-4 lg:px-6 py-4 gap-6">
@@ -412,7 +415,7 @@ export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding, onGoHome }) =
           setActiveTab={handleTabChange}
           mobileOpen={mobileOpen}
           setMobileOpen={setMobileOpen}
-          onGoHome={onGoHome}
+          onGoHome={handleHomeAction}
         />
 
         {/* Main Content Area */}
@@ -431,18 +434,20 @@ export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding, onGoHome }) =
             </AnimatePresence>
           </div>
 
-          {/* Portal Footer Bar */}
-          <footer className="mt-auto pt-6 pb-6 border-t border-slate-200/80 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
-            <div className="flex items-center gap-2">
-              <span className="font-semibold text-slate-700 dark:text-slate-300">Scholaris Portal</span>
-              <span className="text-slate-300 dark:text-slate-700">·</span>
-              <span>Online Assignment & Assessment System</span>
-            </div>
-            <div className="flex items-center gap-1.5 font-medium ml-auto">
-              <span>made by <strong className="text-slate-800 dark:text-slate-200 font-semibold tracking-wide">⁓SD</strong></span>
-              <span className="inline-block text-red-500 animate-pulse text-sm" role="img" aria-label="love">❤️</span>
-            </div>
-          </footer>
+          {/* Portal Footer Bar (web only; native mobile app uses bottom tab bar) */}
+          {!isNative && (
+            <footer className="mt-auto pt-6 pb-6 border-t border-slate-200/80 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+              <div className="flex items-center gap-2">
+                <span className="font-semibold text-slate-700 dark:text-slate-300">Scholaris Portal</span>
+                <span className="text-slate-300 dark:text-slate-700">·</span>
+                <span>Online Assignment & Assessment System</span>
+              </div>
+              <div className="flex items-center gap-1.5 font-medium ml-auto">
+                <span>made by <strong className="text-slate-800 dark:text-slate-200 font-semibold tracking-wide">⁓SD</strong></span>
+                <span className="inline-block text-red-500 animate-pulse text-sm" role="img" aria-label="love">❤️</span>
+              </div>
+            </footer>
+          )}
         </main>
       </div>
 

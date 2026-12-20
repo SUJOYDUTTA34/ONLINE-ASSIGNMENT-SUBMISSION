@@ -17,6 +17,21 @@ html, body {
   -webkit-tap-highlight-color: transparent;
 }
 
+.native-mobile-app,
+.native-mobile-app body {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.native-mobile-app input,
+.native-mobile-app textarea,
+.native-mobile-app [contenteditable="true"],
+.native-mobile-app pre,
+.native-mobile-app code {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 .pt-safe {
   padding-top: var(--app-safe-top);
 }

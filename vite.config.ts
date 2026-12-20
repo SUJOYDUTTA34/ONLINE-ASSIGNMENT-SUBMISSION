@@ -1,5 +1,6 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import fs from 'fs';
 import { fileURLToPath } from 'url';
 import path from 'path';
 import {defineConfig} from 'vite';
@@ -7,9 +8,23 @@ import {defineConfig} from 'vite';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-export default defineConfig(() => {
+export default defineConfig(({ mode }) => {
+  const isMobileBuild = mode === 'mobile';
   return {
-    plugins: [react(), tailwindcss()],
+    plugins: [
+      react(),
+      tailwindcss(),
+      {
+        name: 'exclude-apk-from-mobile-bundle',
+        closeBundle() {
+          if (!isMobileBuild) return;
+          const mobileDownloadsDir = path.resolve(__dirname, 'dist-mobile', 'downloads');
+          if (fs.existsSync(mobileDownloadsDir)) {
+            fs.rmSync(mobileDownloadsDir, { recursive: true, force: true });
+          }
+        },
+      },
+    ],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, './src'),
