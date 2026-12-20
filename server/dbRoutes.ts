@@ -169,8 +169,43 @@ export function createDbRouter(): express.Router {
     }
   }
 
+  let facultyInviteSchemaEnsured = false;
+  async function ensureFacultyInviteSchema(): Promise<void> {
+    if (facultyInviteSchemaEnsured) return;
+    if (!(await isMysqlAvailable())) return;
+    try {
+      const db = getDbPool();
+      const [colInvite]: any = await db.query(
+        "SHOW COLUMNS FROM users LIKE 'faculty_invite_code'"
+      );
+      if (colInvite.length === 0) {
+        await db.query(
+          "ALTER TABLE users ADD COLUMN faculty_invite_code VARCHAR(64) NULL"
+        );
+      }
+      await db.query(`
+        CREATE TABLE IF NOT EXISTS faculty_invite_codes (
+          id VARCHAR(64) PRIMARY KEY,
+          code VARCHAR(64) NOT NULL UNIQUE,
+          status ENUM('active', 'used', 'revoked') NOT NULL DEFAULT 'active',
+          created_by_admin_id VARCHAR(64) NULL,
+          created_by_admin_name VARCHAR(150) NULL,
+          used_by_user_id VARCHAR(64) NULL,
+          used_by_name VARCHAR(150) NULL,
+          used_by_email VARCHAR(180) NULL,
+          created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          used_at DATETIME NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+      `);
+      facultyInviteSchemaEnsured = true;
+    } catch {
+      // Non-fatal: continue gracefully
+    }
+  }
+
   // Pre-warm schema columns in background so first sign-in isn't delayed by SHOW COLUMNS
   void ensureTwoFactorColumns();
+  void ensureFacultyInviteSchema();
 
   function formatIstFull(dateInput: Date | string | number = new Date()): string {
     const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
@@ -705,7 +740,15 @@ export function createDbRouter(): express.Router {
       const facultyCourseIds = new Set(facultyCourses.map((c: any) => c.id));
       const safeUsers = (payload.users || []).map((u: any) => {
         if (u.id === authUser.id) return u;
-        const { phone: _p, address: _a, alternateEmail: _ae, telegramChatId: _tc, telegramUsername: _tu, ...publicProfile } = u;
+        const {
+          phone: _p,
+          address: _a,
+          alternateEmail: _ae,
+          telegramChatId: _tc,
+          telegramUsername: _tu,
+          facultyInviteCode: _fic,
+          ...publicProfile
+        } = u;
         return publicProfile;
       });
       const scopedAssignments = (payload.assignments || []).filter((a: any) => {
@@ -835,6 +878,7 @@ export function createDbRouter(): express.Router {
 
     try {
       await ensureTwoFactorColumns();
+      await ensureFacultyInviteSchema();
       const db = getDbPool();
 
       const [
@@ -957,6 +1001,7 @@ export function createDbRouter(): express.Router {
         institution: u.institution || undefined,
         joinedDate: toIsoString(u.joined_date),
         createdAt: toIsoString(u.created_at),
+        facultyInviteCode: u.faculty_invite_code || undefined,
         twoFactorEnabled: Boolean(u.two_factor_enabled),
         twoFactorMethod: normalizeTwoFactorMethodString(u.two_factor_method),
         telegramChatId: u.telegram_chat_id || undefined,
@@ -1349,6 +1394,7 @@ export function createDbRouter(): express.Router {
       typeof u.phone === "string" && u.phone.trim() ? u.phone.trim() : null;
     const proposedInstitutionalId =
       String(u.studentIdNumber || u.employeeIdNumber || "").trim() || fallbackInstitutionalId();
+    const submittedInviteCode = String(u.facultyInviteCode || "").trim().toUpperCase();
 
     const isSessionAdmin = req.authUser?.role === "admin";
     const isSelfOrAdmin = Boolean(
@@ -1364,6 +1410,39 @@ export function createDbRouter(): express.Router {
           })
         : undefined;
 
+    const dispatchWelcomeForNewUser = async (
+      finalInstitutionalId: string,
+      resolvedDeptName: string
+    ): Promise<{ sent: boolean; provider?: string; error?: string }> => {
+      if (u.skipWelcomeEmail || !userEmail) {
+        return { sent: false };
+      }
+      try {
+        const telemetry = await getRequestTelemetry(req, u.timezone);
+        const emailPayload = buildAccountCreatedEmail({
+          userName,
+          userEmail,
+          userRole: requestedRole,
+          identifier: finalInstitutionalId,
+          departmentName: resolvedDeptName,
+          ipAddress: telemetry.ipAddress,
+          location: telemetry.location,
+        });
+        const mailRes = await sendHtmlEmail({
+          to: userEmail,
+          subject: emailPayload.subject,
+          text: emailPayload.text,
+          html: emailPayload.html,
+        });
+        if (!mailRes.sent) {
+          console.warn("[SignupWelcomeEmail] Delivery failed:", mailRes.error || mailRes.provider);
+        }
+        return mailRes;
+      } catch (err: any) {
+        return { sent: false, error: err?.message || "Failed to send welcome email." };
+      }
+    };
+
     const resolveNewPasswordHash = (): string | null => {
       if (typeof u.password === "string" && u.password.trim().length >= 6) {
         return hashPasswordPbkdf2(u.password.trim());
@@ -1378,6 +1457,8 @@ export function createDbRouter(): express.Router {
       ok: boolean;
       isNew?: boolean;
       institutionalId?: string;
+      facultyInviteCode?: string;
+      departmentName?: string;
       status?: number;
       error?: string;
     } => {
@@ -1399,6 +1480,46 @@ export function createDbRouter(): express.Router {
             error: "Administrator registration requires authorization.",
           };
         }
+
+        let redeemedInviteCode: string | undefined;
+        if (requestedRole === "faculty" && !isSessionAdmin) {
+          if (!submittedInviteCode) {
+            return {
+              ok: false,
+              status: 403,
+              error: "A valid Admin-generated Faculty Invite Code is required for Teacher / Faculty registration.",
+            };
+          }
+          const invites = store.facultyInviteCodes || [];
+          const inviteMatch = invites.find(
+            (c) => String(c.code || "").trim().toUpperCase() === submittedInviteCode
+          );
+          if (!inviteMatch) {
+            return {
+              ok: false,
+              status: 403,
+              error: "Invalid Faculty Invite Code. Please request a valid invite code from an Administrator.",
+            };
+          }
+          if (inviteMatch.status === "used") {
+            return {
+              ok: false,
+              status: 403,
+              error: "This Faculty Invite Code has already been used. Ask an Administrator to generate a new invite code.",
+            };
+          }
+          if (inviteMatch.status !== "active") {
+            return {
+              ok: false,
+              status: 403,
+              error: "This Faculty Invite Code has been revoked by an Administrator.",
+            };
+          }
+          redeemedInviteCode = inviteMatch.code;
+        } else if (requestedRole === "faculty" && isSessionAdmin && submittedInviteCode) {
+          redeemedInviteCode = submittedInviteCode;
+        }
+
         const initialHash = resolveNewPasswordHash();
         if (!initialHash) {
           return {
@@ -1430,6 +1551,11 @@ export function createDbRouter(): express.Router {
           finalInstitutionalId = fallbackInstitutionalId();
         }
 
+        const resolvedDeptName =
+          u.departmentName ||
+          store.departments.find((d) => d.id === deptId)?.name ||
+          "Computer Science Department";
+
         const record = {
           ...u,
           id: userId,
@@ -1439,26 +1565,46 @@ export function createDbRouter(): express.Router {
           status: requestedStatus,
           phone: requestedPhone || undefined,
           departmentId: deptId,
-          departmentName:
-            u.departmentName ||
-            store.departments.find((d) => d.id === deptId)?.name ||
-            "Computer Science Department",
+          departmentName: resolvedDeptName,
           studentIdNumber: requestedRole === "student" ? finalInstitutionalId : undefined,
           employeeIdNumber:
             requestedRole !== "student"
               ? finalInstitutionalId
               : undefined,
+          ...(redeemedInviteCode ? { facultyInviteCode: redeemedInviteCode } : {}),
           joinedDate: toIsoString(u.joinedDate),
           createdAt: toIsoString(u.createdAt || u.joinedDate),
           passwordHash: initialHash,
         };
         delete (record as any).password;
         delete (record as any).adminPasskey;
-        delete (record as any).facultyInviteCode;
         delete (record as any).actorId;
+        delete (record as any).skipWelcomeEmail;
+        delete (record as any).timezone;
+        if (requestedRole !== "faculty") {
+          delete (record as any).facultyInviteCode;
+        }
+        if (redeemedInviteCode && store.facultyInviteCodes) {
+          const matchedEntry = store.facultyInviteCodes.find(
+            (c) => String(c.code || "").trim().toUpperCase() === redeemedInviteCode
+          );
+          if (matchedEntry && matchedEntry.status === "active") {
+            matchedEntry.status = "used";
+            matchedEntry.usedByUserId = userId;
+            matchedEntry.usedByName = userName;
+            matchedEntry.usedByEmail = userEmail;
+            matchedEntry.usedAt = new Date().toISOString();
+          }
+        }
         store.users.unshift(record);
         saveLocalStore();
-        return { ok: true, isNew: true, institutionalId: finalInstitutionalId };
+        return {
+          ok: true,
+          isNew: true,
+          institutionalId: finalInstitutionalId,
+          facultyInviteCode: redeemedInviteCode,
+          departmentName: resolvedDeptName,
+        };
       }
 
       if (!req.authUser) {
@@ -1477,7 +1623,19 @@ export function createDbRouter(): express.Router {
 
       const safeRole = isSessionAdmin ? requestedRole : existing.role;
       const safeStatus = isSessionAdmin ? requestedStatus : existing.status;
-      const { passwordHash: _ignoredHash, password: _ignoredPwd, adminPasskey: _k, actorId: _a, ...safeIncoming } = u;
+      const {
+        passwordHash: _ignoredHash,
+        password: _ignoredPwd,
+        adminPasskey: _k,
+        actorId: _a,
+        facultyInviteCode: _ignoredInvite,
+        ...safeIncoming
+      } = u;
+      const preservedInviteCode =
+        existing.facultyInviteCode ||
+        (isSessionAdmin && safeRole === "faculty" && submittedInviteCode
+          ? submittedInviteCode
+          : undefined);
 
       const record = {
         ...existing,
@@ -1498,6 +1656,7 @@ export function createDbRouter(): express.Router {
           safeRole !== "student"
             ? u.employeeIdNumber || u.studentIdNumber || existing.employeeIdNumber
             : undefined,
+        ...(preservedInviteCode ? { facultyInviteCode: preservedInviteCode } : {}),
         phone: requestedPhone || undefined,
         joinedDate: toIsoString(existing.joinedDate || u.joinedDate),
         createdAt: toIsoString(existing.createdAt || u.createdAt || u.joinedDate),
@@ -1514,19 +1673,34 @@ export function createDbRouter(): express.Router {
         return res.status(localRes.status || 400).json({ success: false, error: localRes.error });
       }
       const token = localRes.isNew ? createdSessionToken() : undefined;
+      const welcomeMail = localRes.isNew
+        ? await dispatchWelcomeForNewUser(
+            localRes.institutionalId || proposedInstitutionalId,
+            localRes.departmentName || u.departmentName || "Computer Science Department"
+          )
+        : { sent: false };
       return res.json({
         success: true,
         ...(localRes.institutionalId ? { institutionalId: localRes.institutionalId } : {}),
+        ...(localRes.facultyInviteCode ? { facultyInviteCode: localRes.facultyInviteCode } : {}),
         ...(token ? { sessionToken: token } : {}),
+        ...(localRes.isNew
+          ? {
+              welcomeEmailSent: welcomeMail.sent,
+              welcomeEmailProvider: welcomeMail.provider,
+              ...(welcomeMail.error ? { welcomeEmailError: welcomeMail.error } : {}),
+            }
+          : {}),
       });
     }
 
     try {
       await ensureTwoFactorColumns();
+      await ensureFacultyInviteSchema();
       const db = getDbPool();
 
       const [existingByIdRows]: any = await db.query(
-        "SELECT id, email, role, status, password_hash FROM users WHERE id = ? LIMIT 1",
+        "SELECT id, email, role, status, password_hash, faculty_invite_code FROM users WHERE id = ? LIMIT 1",
         [userId]
       );
       const existingRow = existingByIdRows?.[0] || null;
@@ -1548,6 +1722,43 @@ export function createDbRouter(): express.Router {
             error: "Administrator registration requires authorization.",
           });
         }
+
+        let redeemedInviteCode: string | null = null;
+        if (requestedRole === "faculty" && !isSessionAdmin) {
+          if (!submittedInviteCode) {
+            return res.status(403).json({
+              success: false,
+              error: "A valid Admin-generated Faculty Invite Code is required for Teacher / Faculty registration.",
+            });
+          }
+          const [invRows]: any = await db.query(
+            "SELECT * FROM faculty_invite_codes WHERE UPPER(code) = UPPER(?) LIMIT 1",
+            [submittedInviteCode]
+          );
+          const invRow = invRows?.[0] || null;
+          if (!invRow) {
+            return res.status(403).json({
+              success: false,
+              error: "Invalid Faculty Invite Code. Please request a valid invite code from an Administrator.",
+            });
+          }
+          if (invRow.status === "used") {
+            return res.status(403).json({
+              success: false,
+              error: "This Faculty Invite Code has already been used. Ask an Administrator to generate a new invite code.",
+            });
+          }
+          if (invRow.status !== "active") {
+            return res.status(403).json({
+              success: false,
+              error: "This Faculty Invite Code has been revoked by an Administrator.",
+            });
+          }
+          redeemedInviteCode = String(invRow.code).trim().toUpperCase();
+        } else if (requestedRole === "faculty" && isSessionAdmin && submittedInviteCode) {
+          redeemedInviteCode = submittedInviteCode;
+        }
+
         const initialHash = resolveNewPasswordHash();
         if (!initialHash) {
           return res.status(400).json({
@@ -1556,7 +1767,10 @@ export function createDbRouter(): express.Router {
           });
         }
 
-        const [deptExists]: any = await db.query("SELECT id FROM departments WHERE id = ? LIMIT 1", [deptId]);
+        const [deptExists]: any = await db.query(
+          "SELECT id, name FROM departments WHERE id = ? LIMIT 1",
+          [deptId]
+        );
         if (deptExists.length === 0) {
           await db.query(
             `INSERT IGNORE INTO departments (id, name, code, head_name, status)
@@ -1564,6 +1778,10 @@ export function createDbRouter(): express.Router {
             [deptId, u.departmentName || "Computer Science Department", deptId.toUpperCase().slice(0, 16)]
           );
         }
+        const resolvedDeptName =
+          u.departmentName ||
+          deptExists?.[0]?.name ||
+          "Computer Science Department";
 
         let finalInstitutionalId = proposedInstitutionalId;
         for (let attempt = 0; attempt < 5; attempt++) {
@@ -1575,14 +1793,29 @@ export function createDbRouter(): express.Router {
           finalInstitutionalId = fallbackInstitutionalId();
         }
 
+        if (redeemedInviteCode && requestedRole === "faculty" && !isSessionAdmin) {
+          const [invUpdateRes]: any = await db.query(
+            `UPDATE faculty_invite_codes
+             SET status = 'used', used_by_user_id = ?, used_by_name = ?, used_by_email = ?, used_at = NOW()
+             WHERE UPPER(code) = UPPER(?) AND status = 'active'`,
+            [userId, userName, userEmail, redeemedInviteCode]
+          );
+          if (!invUpdateRes || Number(invUpdateRes.affectedRows || 0) === 0) {
+            return res.status(403).json({
+              success: false,
+              error: "This Faculty Invite Code is no longer active. Please request a fresh code from an Administrator.",
+            });
+          }
+        }
+
         await db.query(
           `INSERT INTO users (
             id, name, email, password_hash, role, status, department_id,
             student_id_number, semester, program,
             designation, qualification, alternate_email, date_of_joining,
-            research_interests, phd_mphil_title, institution, phone, address,
-            bio, avatar_url, cover_url, joined_date
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            research_interests, phd_mphil_title, institution, faculty_invite_code,
+            phone, address, bio, avatar_url, cover_url, joined_date
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
           [
             userId,
             userName,
@@ -1601,6 +1834,7 @@ export function createDbRouter(): express.Router {
             u.researchInterests || null,
             u.phdMphilTitle || null,
             u.institution || null,
+            redeemedInviteCode,
             requestedPhone,
             u.address || null,
             u.bio || null,
@@ -1619,10 +1853,15 @@ export function createDbRouter(): express.Router {
         });
         void syncTwoFactorStatusRow(userId);
         const token = createdSessionToken();
+        const welcomeMail = await dispatchWelcomeForNewUser(finalInstitutionalId, resolvedDeptName);
         return res.json({
           success: true,
           institutionalId: finalInstitutionalId,
+          ...(redeemedInviteCode ? { facultyInviteCode: redeemedInviteCode } : {}),
           ...(token ? { sessionToken: token } : {}),
+          welcomeEmailSent: welcomeMail.sent,
+          welcomeEmailProvider: welcomeMail.provider,
+          ...(welcomeMail.error ? { welcomeEmailError: welcomeMail.error } : {}),
         });
       }
 
@@ -1648,6 +1887,9 @@ export function createDbRouter(): express.Router {
       const safeRole = isSessionAdmin ? requestedRole : existingRow.role;
       const safeStatus = isSessionAdmin ? requestedStatus : existingRow.status;
       const safeEmail = isSessionAdmin ? userEmail : existingRow.email;
+      const preservedInviteCode =
+        existingRow.faculty_invite_code ||
+        (isSessionAdmin && safeRole === "faculty" && submittedInviteCode ? submittedInviteCode : null);
 
       const [deptExists]: any = await db.query("SELECT id FROM departments WHERE id = ? LIMIT 1", [deptId]);
       if (deptExists.length === 0) {
@@ -1663,8 +1905,8 @@ export function createDbRouter(): express.Router {
           name = ?, email = ?, role = ?, status = ?, department_id = ?,
           student_id_number = ?, semester = ?, program = ?,
           designation = ?, qualification = ?, alternate_email = ?, date_of_joining = ?,
-          research_interests = ?, phd_mphil_title = ?, institution = ?, phone = ?, address = ?,
-          bio = ?, avatar_url = ?, cover_url = ?
+          research_interests = ?, phd_mphil_title = ?, institution = ?, faculty_invite_code = ?,
+          phone = ?, address = ?, bio = ?, avatar_url = ?, cover_url = ?
          WHERE id = ?`,
         [
           userName,
@@ -1682,6 +1924,7 @@ export function createDbRouter(): express.Router {
           u.researchInterests || null,
           u.phdMphilTitle || null,
           u.institution || null,
+          preservedInviteCode,
           u.phone || null,
           u.address || null,
           u.bio || null,
@@ -1699,7 +1942,25 @@ export function createDbRouter(): express.Router {
         return res.status(localRes.status || 400).json({ success: false, error: localRes.error });
       }
       const token = localRes.isNew ? createdSessionToken() : undefined;
-      return res.json({ success: true, ...(token ? { sessionToken: token } : {}) });
+      const welcomeMail = localRes.isNew
+        ? await dispatchWelcomeForNewUser(
+            localRes.institutionalId || proposedInstitutionalId,
+            localRes.departmentName || u.departmentName || "Computer Science Department"
+          )
+        : { sent: false };
+      return res.json({
+        success: true,
+        ...(localRes.institutionalId ? { institutionalId: localRes.institutionalId } : {}),
+        ...(localRes.facultyInviteCode ? { facultyInviteCode: localRes.facultyInviteCode } : {}),
+        ...(token ? { sessionToken: token } : {}),
+        ...(localRes.isNew
+          ? {
+              welcomeEmailSent: welcomeMail.sent,
+              welcomeEmailProvider: welcomeMail.provider,
+              ...(welcomeMail.error ? { welcomeEmailError: welcomeMail.error } : {}),
+            }
+          : {}),
+      });
     }
   });
 
@@ -5896,6 +6157,7 @@ export function createDbRouter(): express.Router {
       } else {
         const queryMysqlCandidates = async () => {
           await ensureTwoFactorColumns();
+          await ensureFacultyInviteSchema();
           const db = getDbPool();
           let [rows]: any = await db.query(
             `SELECT u.*, d.name AS dept_name
@@ -5964,6 +6226,7 @@ export function createDbRouter(): express.Router {
               qualification: u.qualification || undefined,
               joinedDate: toIsoString(u.joined_date),
               createdAt: toIsoString(u.created_at),
+              facultyInviteCode: u.faculty_invite_code || undefined,
               twoFactorEnabled: Boolean(u.two_factor_enabled),
               twoFactorMethod: normalizeTwoFactorMethodString(u.two_factor_method),
               telegramChatId: u.telegram_chat_id || undefined,
@@ -6713,6 +6976,160 @@ export function createDbRouter(): express.Router {
         count: visitors.length,
         visitors,
         warning: err?.message,
+      });
+    }
+  });
+
+  // =========================================================================
+  // ADMIN FACULTY INVITE CODE MANAGEMENT (MySQL Workbench + Local Store)
+  // =========================================================================
+  const mapInviteRow = (r: any) => ({
+    id: r.id,
+    code: r.code,
+    status: r.status || "active",
+    createdByAdminId: r.created_by_admin_id ?? r.createdByAdminId ?? undefined,
+    createdByAdminName: r.created_by_admin_name ?? r.createdByAdminName ?? undefined,
+    usedByUserId: r.used_by_user_id ?? r.usedByUserId ?? undefined,
+    usedByName: r.used_by_name ?? r.usedByName ?? undefined,
+    usedByEmail: r.used_by_email ?? r.usedByEmail ?? undefined,
+    createdAt: toIsoString(r.created_at ?? r.createdAt),
+    usedAt: r.used_at || r.usedAt ? toIsoString(r.used_at ?? r.usedAt) : undefined,
+  });
+
+  router.get("/admin/faculty-invites", requireRole("admin"), async (_req, res) => {
+    const store = getLocalStore();
+    if (!(await isMysqlAvailable())) {
+      const invites = [...(store.facultyInviteCodes || [])]
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+        .map(mapInviteRow);
+      return res.json({ success: true, mode: "local-store", invites });
+    }
+    try {
+      await ensureFacultyInviteSchema();
+      const db = getDbPool();
+      const [rows]: any = await db.query(
+        "SELECT * FROM faculty_invite_codes ORDER BY created_at DESC LIMIT 200"
+      );
+      return res.json({
+        success: true,
+        mode: "mysql",
+        invites: (rows || []).map(mapInviteRow),
+      });
+    } catch {
+      markMysqlUnavailable();
+      const invites = [...(store.facultyInviteCodes || [])]
+        .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+        .map(mapInviteRow);
+      return res.json({ success: true, mode: "local-store-fallback", invites });
+    }
+  });
+
+  router.post("/admin/faculty-invites/generate", requireRole("admin"), async (req, res) => {
+    try {
+      const admin = req.authUser!;
+      const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+      const randomPart = Array.from({ length: 8 }, () =>
+        alphabet[crypto.randomInt(0, alphabet.length)]
+      ).join("");
+      const code = `SCH-FAC-${randomPart}`;
+      const id = `inv-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`;
+      const createdAt = new Date().toISOString();
+
+      const newInvite = {
+        id,
+        code,
+        status: "active" as const,
+        createdByAdminId: admin.id,
+        createdByAdminName: admin.name || "Administrator",
+        usedByUserId: null,
+        usedByName: null,
+        usedByEmail: null,
+        createdAt,
+        usedAt: null,
+      };
+
+      const store = getLocalStore();
+      store.facultyInviteCodes = [newInvite, ...(store.facultyInviteCodes || [])];
+      saveLocalStore();
+
+      let mode = "local-store";
+      if (await isMysqlAvailable()) {
+        try {
+          await ensureFacultyInviteSchema();
+          const db = getDbPool();
+          await db.query(
+            `INSERT INTO faculty_invite_codes (
+              id, code, status, created_by_admin_id, created_by_admin_name, created_at
+            ) VALUES (?, ?, 'active', ?, ?, ?)`,
+            [id, code, admin.id, admin.name || "Administrator", toMysqlDatetime(createdAt)]
+          );
+          mode = "mysql";
+        } catch {
+          markMysqlUnavailable();
+        }
+      }
+
+      return res.json({
+        success: true,
+        mode,
+        invite: mapInviteRow(newInvite),
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || "Failed to generate faculty invite code.",
+      });
+    }
+  });
+
+  router.patch("/admin/faculty-invites/:id/revoke", requireRole("admin"), async (req, res) => {
+    try {
+      const inviteId = String(req.params.id || "").trim();
+      if (!inviteId) {
+        return res.status(400).json({ success: false, error: "Invite ID is required." });
+      }
+
+      const store = getLocalStore();
+      const localEntry = (store.facultyInviteCodes || []).find((c) => c.id === inviteId);
+      if (localEntry) {
+        if (localEntry.status === "used") {
+          return res.status(400).json({
+            success: false,
+            error: "Used invite codes cannot be revoked.",
+          });
+        }
+        localEntry.status = "revoked";
+        saveLocalStore();
+      }
+
+      if (await isMysqlAvailable()) {
+        try {
+          await ensureFacultyInviteSchema();
+          const db = getDbPool();
+          const [rows]: any = await db.query(
+            "SELECT id, status FROM faculty_invite_codes WHERE id = ? LIMIT 1",
+            [inviteId]
+          );
+          if (rows && rows.length > 0 && rows[0].status === "used") {
+            return res.status(400).json({
+              success: false,
+              error: "Used invite codes cannot be revoked.",
+            });
+          }
+          await db.query(
+            "UPDATE faculty_invite_codes SET status = 'revoked' WHERE id = ? AND status = 'active'",
+            [inviteId]
+          );
+        } catch {
+          markMysqlUnavailable();
+        }
+      }
+
+      return res.json({ success: true });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || "Failed to revoke faculty invite code.",
       });
     }
   });

@@ -1,8 +1,11 @@
 import express from "express";
+import crypto from "crypto";
 import nodemailer from "nodemailer";
 import net from "net";
 
-const SITE_NAME = process.env.SITE_NAME || "Scholaris — Online Assignment Portal";
+const SITE_NAME = (process.env.SITE_NAME || "Scholaris Academic Portal")
+  .replace(/[\u2013\u2014]/g, "-")
+  .trim();
 const SITE_URL =
   process.env.SITE_URL || "https://online-assignment-submission.sujoydutta830.workers.dev";
 const CLOUD_RENDER_API_BASE = (
@@ -115,6 +118,12 @@ export async function sendHtmlEmail(options: {
   }
 
   const errors: string[] = [];
+  const entityRefId = `scholaris-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
+  const transactionalHeaders = {
+    "X-Auto-Response-Suppress": "OOF, AutoReply",
+    "X-Entity-Ref-ID": entityRefId,
+    "X-Mailer": "Scholaris Academic Portal",
+  };
 
   // 1. Brevo HTTP API (Port 443 — works on Render Free Tier & Cloud Run)
   if (process.env.BREVO_API_KEY?.trim()) {
@@ -135,11 +144,12 @@ export async function sendHtmlEmail(options: {
           },
           body: JSON.stringify({
             sender: { name: SITE_NAME, email: senderEmail },
-            ...(getReplyToEmail() ? { replyTo: { email: getReplyToEmail() } } : {}),
+            ...(getReplyToEmail() ? { replyTo: { email: getReplyToEmail(), name: SITE_NAME } } : {}),
             to: [{ email: recipient }],
             subject: options.subject,
             htmlContent: options.html,
             textContent: options.text,
+            headers: transactionalHeaders,
           }),
         });
         if (res.ok) {
@@ -162,30 +172,39 @@ export async function sendHtmlEmail(options: {
 
   // 2. Google Apps Script / Generic HTTP Email Webhook (Port 443 — works on Render Free Tier)
   if (process.env.EMAIL_WEBHOOK_URL?.trim()) {
-    try {
-      const res = await fetchWithTimeout(process.env.EMAIL_WEBHOOK_URL.trim(), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          to: recipient,
-          subject: options.subject,
-          text: options.text,
-          html: options.html,
-          fromName: "Scholaris Academic Portal",
-          replyTo: getReplyToEmail(),
-          secret: process.env.EMAIL_WEBHOOK_SECRET || "",
-        }),
-      });
-      const contentType = (res.headers.get("content-type") || "").toLowerCase();
-      const rawText = await res.text().catch(() => "");
-      const trimmedBody = rawText.trim();
+    const webhookUrl = process.env.EMAIL_WEBHOOK_URL.trim();
+    const webhookReplyTo = getReplyToEmail();
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        const res = await fetchWithTimeout(
+          webhookUrl,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              to: recipient,
+              subject: options.subject,
+              text: options.text,
+              html: options.html,
+              fromName: SITE_NAME,
+              ...(webhookReplyTo ? { replyTo: webhookReplyTo } : {}),
+              secret: process.env.EMAIL_WEBHOOK_SECRET || "",
+            }),
+          },
+          18000
+        );
+        const contentType = (res.headers.get("content-type") || "").toLowerCase();
+        const rawText = await res.text().catch(() => "");
+        const trimmedBody = rawText.trim();
 
-      if (contentType.includes("text/html") || trimmedBody.startsWith("<")) {
-        const msg =
-          "Email webhook returned an HTML page instead of JSON (in Google Apps Script, deploy Web App with 'Execute as: Me' and 'Who has access: Anyone').";
-        console.error("[EmailService:Webhook] HTML response:", trimmedBody.slice(0, 180));
-        errors.push(msg);
-      } else {
+        if (contentType.includes("text/html") || trimmedBody.startsWith("<")) {
+          const msg =
+            "Email webhook returned an HTML page instead of JSON (in Google Apps Script, deploy Web App with 'Execute as: Me' and 'Who has access: Anyone').";
+          console.error("[EmailService:Webhook] HTML response:", trimmedBody.slice(0, 180));
+          errors.push(msg);
+          break;
+        }
+
         let json: any = null;
         if (trimmedBody) {
           try {
@@ -205,16 +224,25 @@ export async function sendHtmlEmail(options: {
         const msg =
           json?.error ||
           (trimmedBody ? `Webhook HTTP ${res.status}: ${trimmedBody.slice(0, 160)}` : `Webhook HTTP ${res.status}`);
-        console.error("[EmailService:Webhook] Error:", msg);
+        console.error(`[EmailService:Webhook] Attempt ${attempt} error:`, msg);
+        if (attempt === 1 && res.status >= 500) {
+          await new Promise((r) => setTimeout(r, 800));
+          continue;
+        }
+        errors.push(msg);
+        break;
+      } catch (err: any) {
+        const msg =
+          err?.name === "AbortError"
+            ? "Email webhook request timed out."
+            : err?.message || "Webhook request failed.";
+        console.error(`[EmailService:Webhook] Attempt ${attempt} network error:`, msg);
+        if (attempt === 1) {
+          await new Promise((r) => setTimeout(r, 800));
+          continue;
+        }
         errors.push(msg);
       }
-    } catch (err: any) {
-      const msg =
-        err?.name === "AbortError"
-          ? "Email webhook request timed out."
-          : err?.message || "Webhook request failed.";
-      console.error("[EmailService:Webhook] Network error:", msg);
-      errors.push(msg);
     }
   }
 
@@ -233,6 +261,7 @@ export async function sendHtmlEmail(options: {
         subject: options.subject,
         text: options.text,
         html: options.html,
+        headers: transactionalHeaders,
       });
       return { sent: true, provider: "smtp" };
     } catch (err: any) {
@@ -790,37 +819,33 @@ export function buildDeletionDecisionStudentEmail(params: {
   const isApproved = params.decision === "approved";
   const tone = isApproved ? "emerald" : "rose";
   const subject = isApproved
-    ? `[${SITE_NAME}] Your Account Deletion Request Was Approved`
-    : `[${SITE_NAME}] Your Account Deletion Request Was Declined`;
+    ? "Scholaris: Account deletion request approved"
+    : "Scholaris: Account deletion request declined";
 
   const bodyHtml = `
-    <p style="margin:0 0 12px 0;font-size:15px;line-height:1.6;">
+    <p style="margin:0 0 12px 0;font-size:14.5px;line-height:1.6;">
       Hello <strong>${escapeHtml(params.studentName)}</strong>,
     </p>
-    <p style="margin:0 0 18px 0;font-size:14px;line-height:1.6;color:#334155;">
+    <p style="margin:0 0 16px 0;font-size:14px;line-height:1.6;color:#334155;">
       Your account deletion request on <strong>${escapeHtml(SITE_NAME)}</strong> has been
-      <strong style="color:${isApproved ? "#059669" : "#e11d48"};">${isApproved ? "APPROVED" : "DECLINED"}</strong>
+      <strong style="color:${isApproved ? "#047857" : "#be123c"};">${isApproved ? "APPROVED" : "DECLINED"}</strong>
       by <strong>${escapeHtml(params.reviewedByName)}</strong>.
     </p>
-    <div style="background-color:${isApproved ? "#ecfdf5" : "#fff1f2"};border-left:4px solid ${isApproved ? "#10b981" : "#f43f5e"};padding:14px 18px;border-radius:10px;margin-bottom:22px;font-size:13px;color:${isApproved ? "#065f46" : "#9f1239"};line-height:1.6;">
+    <div style="background-color:${isApproved ? "#ecfdf5" : "#fff1f2"};border-left:3px solid ${isApproved ? "#10b981" : "#f43f5e"};padding:12px 14px;border-radius:6px;margin-bottom:18px;font-size:13px;color:${isApproved ? "#065f46" : "#9f1239"};line-height:1.55;">
       ${isApproved
-      ? "You can now open Settings -> Data Privacy & Account Erasure and click 'Confirm & Permanently Delete' to complete your account deletion."
+      ? "You can now open Settings -> Data Privacy & Account Erasure in Scholaris to confirm and finalize your account deletion."
       : "Your account remains active. Please contact your institutional administrator if you have questions."
     }
-    </div>
-    <div style="text-align:center;">
-      <a href="${escapeHtml(SITE_URL)}" style="display:inline-block;background-color:${isApproved ? "#059669" : "#0f172a"};color:#ffffff;font-size:13.5px;font-weight:700;text-decoration:none;padding:13px 28px;border-radius:12px;">
-        Open ${escapeHtml(SITE_NAME)} &rarr;
-      </a>
     </div>
   `;
 
   const html = wrapModernEmailLayout({
     title: isApproved ? "Deletion Request Approved" : "Deletion Request Declined",
-    subtitle: "Administrator Decision Notice",
-    categoryLabel: "Deletion Review",
+    subtitle: "Administrator decision notice",
+    categoryLabel: "Account Review",
     role: "student",
     tone,
+    preheader: `Your Scholaris deletion request was ${isApproved ? "approved" : "declined"}.`,
     bodyHtml,
   });
 
@@ -828,8 +853,8 @@ export function buildDeletionDecisionStudentEmail(params: {
     `Hello ${params.studentName},\n\n` +
     `Your account deletion request on ${SITE_NAME} was ${isApproved ? "APPROVED" : "DECLINED"} by ${params.reviewedByName}.\n` +
     (isApproved
-      ? `You may now finalize account deletion in Settings at ${SITE_URL}.`
-      : `Your account remains active.`);
+      ? "You may now finalize account deletion in Settings inside Scholaris."
+      : "Your account remains active.");
 
   return { subject, html, text };
 }

@@ -13,6 +13,7 @@ import {
 } from '../../services/dbSync';
 import { User, UserRole } from '../../types';
 import { UserAvatar } from '../common/UserAvatar';
+import { FacultyInvitePanel } from './FacultyInvitePanel';
 import {
   Users,
   UserPlus,
@@ -476,6 +477,9 @@ export const UserManagement: React.FC<UserManagementProps> = ({
           </div>
         </div>
       )}
+
+      {/* Admin 1-Click Teacher / Faculty Invite Codes */}
+      <FacultyInvitePanel />
 
       {/* Deleted Accounts Ledger Toggle */}
       <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">

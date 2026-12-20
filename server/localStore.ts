@@ -71,6 +71,19 @@ export interface LocalVisitorLog {
   duration_seconds: number;
 }
 
+export interface LocalFacultyInviteCode {
+  id: string;
+  code: string;
+  status: "active" | "used" | "revoked";
+  createdByAdminId?: string | null;
+  createdByAdminName?: string | null;
+  usedByUserId?: string | null;
+  usedByName?: string | null;
+  usedByEmail?: string | null;
+  createdAt: string;
+  usedAt?: string | null;
+}
+
 export interface LocalDbData {
   departments: any[];
   users: any[];
@@ -84,6 +97,7 @@ export interface LocalDbData {
   accountDeletionRequests: LocalDeletionRequest[];
   deletedAccounts: LocalDeletedAccount[];
   visitorLogs: LocalVisitorLog[];
+  facultyInviteCodes: LocalFacultyInviteCode[];
 }
 
 const STORE_FILE_PATH = path.join(path.dirname(SECURE_STORAGE_DIR), "local_db_store.json");
@@ -426,6 +440,7 @@ function getInitialSeedData(): LocalDbData {
     accountDeletionRequests: [],
     deletedAccounts: [],
     visitorLogs: [],
+    facultyInviteCodes: [],
   };
 }
 
@@ -460,6 +475,7 @@ export function getLocalStore(): LocalDbData {
         accountDeletionRequests: Array.isArray(parsed.accountDeletionRequests) ? parsed.accountDeletionRequests : [],
         deletedAccounts: Array.isArray(parsed.deletedAccounts) ? parsed.deletedAccounts : [],
         visitorLogs: Array.isArray(parsed.visitorLogs) ? parsed.visitorLogs : [],
+        facultyInviteCodes: Array.isArray(parsed.facultyInviteCodes) ? parsed.facultyInviteCodes : [],
       };
       return cachedStore;
     } catch {

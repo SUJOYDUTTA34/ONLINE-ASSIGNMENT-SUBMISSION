@@ -497,15 +497,6 @@ export const storage = {
       ...(isAlreadyHashed ? { passwordHash: rawPassword } : rawPassword ? { password: rawPassword } : {}),
       actorId: creator?.id,
     });
-    if (newUser.email) {
-      sendAccountCreatedEmail({
-        email: newUser.email,
-        name: newUser.name,
-        role: newUser.role,
-        identifier: newUser.studentIdNumber || newUser.employeeIdNumber,
-        departmentName: newUser.departmentName,
-      });
-    }
 
     if (creator) {
       this.addAuditLog({
@@ -539,7 +530,15 @@ export const storage = {
         throw new Error('Unauthorized: You cannot modify other user accounts.');
       }
       // Non-administrators cannot modify security-critical attributes
-      const forbiddenFields: (keyof User)[] = ['role', 'status', 'departmentId', 'studentIdNumber', 'employeeIdNumber', 'id'];
+      const forbiddenFields: (keyof User)[] = [
+        'role',
+        'status',
+        'departmentId',
+        'studentIdNumber',
+        'employeeIdNumber',
+        'facultyInviteCode',
+        'id',
+      ];
       for (const field of forbiddenFields) {
         if (field in updates && (updates as any)[field] !== users[index][field]) {
           throw new Error(`Unauthorized: Modifying administrative attribute "${field}" is strictly forbidden.`);

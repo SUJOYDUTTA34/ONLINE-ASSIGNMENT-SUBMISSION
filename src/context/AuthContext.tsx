@@ -593,6 +593,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return { success: false, message: 'Administrator registration requires server authorization.' };
     }
 
+    const cleanInviteCode = (data.facultyInviteCode || '').trim().toUpperCase();
+    if (role === 'faculty' && user?.role !== 'admin' && !cleanInviteCode) {
+      setIsLoading(false);
+      return {
+        success: false,
+        message: 'A valid Admin-generated Faculty Invite Code is required for Teacher / Faculty registration.',
+      };
+    }
+
     const depts = storage.getDepartments();
     const dept = depts.find((d) => d.id === data.departmentId) || depts[0];
 
@@ -634,20 +643,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       semester: role === 'student' ? (data.semester || 1) : undefined,
       program: data.program || (role === 'student' ? 'Undergraduate Degree' : role === 'admin' ? 'System Administration' : 'Department Faculty'),
       joinedDate: new Date().toISOString().split('T')[0],
+      ...(cleanInviteCode ? { facultyInviteCode: cleanInviteCode } : {}),
       twoFactorEnabled: false,
       twoFactorMethod: 'email',
       password: hashedPassword,
     };
 
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
     const serverReg = await registerUserOnServer({
       ...newUser,
       passwordHash: hashedPassword,
-      ...(data.facultyInviteCode ? { facultyInviteCode: data.facultyInviteCode } : {}),
+      timezone,
+      ...(cleanInviteCode ? { facultyInviteCode: cleanInviteCode } : {}),
       ...((data as any).adminPasskey ? { adminPasskey: (data as any).adminPasskey } : {}),
     });
-    if (!serverReg.success && (role === 'admin' || !serverReg.networkError)) {
+    if (!serverReg.success && (role === 'admin' || role === 'faculty' || !serverReg.networkError)) {
       setIsLoading(false);
       return { success: false, message: serverReg.error || 'Registration failed.' };
+    }
+
+    if (serverReg.facultyInviteCode) {
+      newUser.facultyInviteCode = serverReg.facultyInviteCode;
     }
 
     if (serverReg.institutionalId) {
@@ -671,13 +687,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(newUser);
     storage.setCurrentUserId(newUser.id, true);
     storage.setCurrentUserSnapshot(newUser, true);
-    sendAccountCreatedEmail({
-      email: newUser.email,
-      name: newUser.name,
-      role: newUser.role,
-      identifier: finalId,
-      departmentName: newUser.departmentName,
-    });
+    if (serverReg.welcomeEmailSent === undefined) {
+      sendAccountCreatedEmail({
+        email: newUser.email,
+        name: newUser.name,
+        role: newUser.role,
+        identifier: finalId,
+        departmentName: newUser.departmentName,
+      });
+    }
     recordLoginAndNotify(newUser);
 
     if (role === 'student') {
@@ -705,12 +723,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return {
       success: true,
       institutionalId: finalId,
-      ...(role === 'faculty' && !data.facultyInviteCode?.trim()
-        ? {
-            approvalNotice:
-              'Faculty account created. Unverified faculty profiles may require department admin review for restricted courses.',
-          }
-        : {}),
     };
   };
 

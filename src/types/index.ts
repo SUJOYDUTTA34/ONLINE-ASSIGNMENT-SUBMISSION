@@ -30,10 +30,24 @@ export interface User {
   researchInterests?: string;
   phdMphilTitle?: string;
   institution?: string;
+  facultyInviteCode?: string;
   twoFactorEnabled?: boolean;
   twoFactorMethod?: 'email' | 'telegram' | 'both' | string;
   telegramChatId?: string;
   telegramUsername?: string;
+}
+
+export interface FacultyInviteCodeRecord {
+  id: string;
+  code: string;
+  status: 'active' | 'used' | 'revoked';
+  createdByAdminId?: string;
+  createdByAdminName?: string;
+  usedByUserId?: string;
+  usedByName?: string;
+  usedByEmail?: string;
+  createdAt: string;
+  usedAt?: string;
 }
 
 export interface Department {

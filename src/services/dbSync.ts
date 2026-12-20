@@ -7,6 +7,7 @@ import {
   AppNotification,
   AuditLog,
   EmailTemplate,
+  FacultyInviteCodeRecord,
 } from '../types';
 import { secureRandomHex } from '../lib/security';
 import { isNativeMobileApp } from '../lib/mobile';
@@ -129,7 +130,10 @@ export async function registerUserOnServer(
 ): Promise<{
   success: boolean;
   institutionalId?: string;
+  facultyInviteCode?: string;
   sessionToken?: string;
+  welcomeEmailSent?: boolean;
+  welcomeEmailError?: string;
   networkError?: boolean;
   error?: string;
 }> {
@@ -141,7 +145,7 @@ export async function registerUserOnServer(
         headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(payload),
       },
-      25000
+      30000
     );
     const json = await safeJsonResponse(res);
     if (!json) {
@@ -914,11 +918,22 @@ export function sendAccountCreatedEmail(params: {
   departmentName?: string;
 }): void {
   if (typeof fetch === 'undefined' || !params.email) return;
+  const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
   fetch(getApiUrl('/api/db/auth/account-created-email'), {
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-    body: JSON.stringify(params),
-  }).catch(() => { });
+    body: JSON.stringify({ ...params, timezone }),
+    keepalive: true,
+  })
+    .then(async (res) => {
+      const json = await safeJsonResponse<any>(res);
+      if (!res.ok || json?.emailSent === false) {
+        console.warn('[Email] Welcome email delivery notice:', json?.error || `HTTP ${res.status}`);
+      }
+    })
+    .catch((err) => {
+      console.warn('[Email] Welcome email network notice:', err?.message || err);
+    });
 }
 
 export function sendAccountDeletedEmail(params: {
@@ -1368,7 +1383,83 @@ function dispatchEmailRoute(path: string, payload: Record<string, unknown>): voi
     method: 'POST',
     headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify({ ...payload, timezone }),
-  }).catch(() => { });
+    keepalive: true,
+  })
+    .then(async (res) => {
+      const json = await safeJsonResponse<any>(res);
+      if (!res.ok || json?.sent === false || json?.studentSent === false) {
+        console.warn(`[Email] ${path} delivery notice:`, json?.error || `HTTP ${res.status}`);
+      }
+    })
+    .catch((err) => {
+      console.warn(`[Email] ${path} network notice:`, err?.message || err);
+    });
+}
+
+export async function fetchFacultyInviteCodes(): Promise<FacultyInviteCodeRecord[]> {
+  try {
+    const res = await fetchWithTimeout(
+      getApiUrl('/api/db/admin/faculty-invites'),
+      { headers: getAuthHeaders({ Accept: 'application/json' }) },
+      12000
+    );
+    if (!res.ok) return [];
+    const json = await safeJsonResponse<any>(res);
+    return Array.isArray(json?.invites) ? json.invites : [];
+  } catch {
+    return [];
+  }
+}
+
+export async function generateFacultyInviteCode(): Promise<{
+  success: boolean;
+  invite?: FacultyInviteCodeRecord;
+  mode?: string;
+  error?: string;
+}> {
+  try {
+    const res = await fetchWithTimeout(
+      getApiUrl('/api/db/admin/faculty-invites/generate'),
+      {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      },
+      15000
+    );
+    const json = await safeJsonResponse<any>(res);
+    if (!json) {
+      return { success: false, error: `Unexpected server response (HTTP ${res.status}).` };
+    }
+    if (!res.ok || !json.success) {
+      return { success: false, error: json.error || `Failed to generate code (HTTP ${res.status}).` };
+    }
+    return json;
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Network error generating invite code.' };
+  }
+}
+
+export async function revokeFacultyInviteCode(inviteId: string): Promise<{
+  success: boolean;
+  error?: string;
+}> {
+  try {
+    const res = await fetchWithTimeout(
+      getApiUrl(`/api/db/admin/faculty-invites/${encodeURIComponent(inviteId)}/revoke`),
+      {
+        method: 'PATCH',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+      },
+      12000
+    );
+    const json = await safeJsonResponse<any>(res);
+    if (!res.ok || !json?.success) {
+      return { success: false, error: json?.error || `Failed to revoke code (HTTP ${res.status}).` };
+    }
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: err?.message || 'Network error revoking invite code.' };
+  }
 }
 
 export function sendPasswordChangedEmail(params: {

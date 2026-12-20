@@ -13,6 +13,7 @@ import {
   VisitorLogRecord,
 } from '../../services/dbSync';
 import { VisitorCompactTable } from './VisitorLogsView';
+import { FacultyInvitePanel } from './FacultyInvitePanel';
 import {
   Users,
   UserPlus,
@@ -414,6 +415,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           </button>
         ))}
       </div>
+
+      {/* Admin 1-Click Teacher / Faculty Invite Code Generator */}
+      <FacultyInvitePanel />
 
       {/* Live Login Sessions (IP & Login/Logout Time) + Audit Logs */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
