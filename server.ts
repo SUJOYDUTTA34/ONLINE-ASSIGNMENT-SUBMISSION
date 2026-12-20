@@ -74,7 +74,7 @@ async function startServer() {
       res.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
       res.setHeader(
         "Access-Control-Allow-Headers",
-        "Content-Type, Authorization, Cache-Control, Pragma"
+        "Content-Type, Authorization, Cache-Control, Pragma, X-Scholaris-Client"
       );
     }
     if (req.method === "OPTIONS") {
@@ -89,6 +89,12 @@ async function startServer() {
 
   // Initialize secure file storage vault outside web root
   initSecureStorage();
+
+  // Lightweight wake-up health check endpoint
+  app.get("/health", async (_req, res) => {
+    const status = await testDbConnection();
+    return res.json({ success: true, ...status });
+  });
 
   // Mount MySQL database API routes
   app.use("/api/db", createDbRouter());

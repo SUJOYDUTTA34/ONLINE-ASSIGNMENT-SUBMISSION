@@ -1,14 +1,33 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense, lazy } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
+import { WifiOff, Loader2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
+import { subscribeServerWaking } from '../../services/dbSync';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
 import { MobileBottomNav } from './MobileBottomNav';
-import { isNativeMobileApp, registerAndroidBackHandler } from '../../lib/mobile';
+import {
+  isNativeMobileApp,
+  MobileDeepLinkTarget,
+  registerAndroidBackHandler,
+  registerExitPromptHandler,
+  useNetworkStatus,
+} from '../../lib/mobile';
+
+// Code-split Role Dashboards so each role only loads code it needs
+const StudentDashboard = lazy(() =>
+  import('../student/StudentDashboard').then((m) => ({ default: m.StudentDashboard }))
+);
+const FacultyDashboard = lazy(() =>
+  import('../faculty/FacultyDashboard').then((m) => ({ default: m.FacultyDashboard }))
+);
+const AdminDashboard = lazy(() =>
+  import('../admin/AdminDashboard').then((m) => ({ default: m.AdminDashboard }))
+);
 
 // Student Views
-import { StudentDashboard } from '../student/StudentDashboard';
 import { StudentAssignments } from '../student/StudentAssignments';
 import { StudentSubmissions } from '../student/StudentSubmissions';
 import { StudentGrades } from '../student/StudentGrades';
@@ -18,7 +37,6 @@ import { AssignmentDetailsModal } from '../student/AssignmentDetailsModal';
 import { SelectAssignmentModal } from '../student/SelectAssignmentModal';
 
 // Faculty Views
-import { FacultyDashboard } from '../faculty/FacultyDashboard';
 import { FacultyAssignments } from '../faculty/FacultyAssignments';
 import { FacultySubmissions } from '../faculty/FacultySubmissions';
 import { FacultyCourses } from '../faculty/FacultyCourses';
@@ -26,7 +44,6 @@ import { FacultyAnalytics } from '../faculty/FacultyAnalytics';
 import { CreateAssignmentModal } from '../faculty/CreateAssignmentModal';
 
 // Admin Views
-import { AdminDashboard } from '../admin/AdminDashboard';
 import { UserManagement } from '../admin/UserManagement';
 import { CourseManagement } from '../admin/CourseManagement';
 import { DepartmentManagement } from '../admin/DepartmentManagement';
@@ -45,10 +62,20 @@ import { Assignment, Submission } from '../../types';
 interface LayoutProps {
   onLogoutToLanding: () => void;
   onGoHome?: () => void;
+  deepLinkTarget?: MobileDeepLinkTarget | null;
+  onConsumeDeepLink?: () => void;
 }
 
-export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding, onGoHome }) => {
+export const Layout: React.FC<LayoutProps> = ({
+  onLogoutToLanding,
+  onGoHome,
+  deepLinkTarget,
+  onConsumeDeepLink,
+}) => {
   const { user } = useAuth();
+  const { showToast } = useNotifications();
+  const { isOnline } = useNetworkStatus();
+  const [isServerWaking, setIsServerWaking] = useState(false);
   const tabStorageKey = user ? `oass_active_tab_${user.id}` : '';
   const [activeTab, setActiveTab] = useState<string>(() => {
     if (!tabStorageKey) return 'dashboard';
@@ -62,6 +89,10 @@ export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding, onGoHome }) =
   const [, setSyncTick] = useState(0);
 
   useEffect(() => {
+    return subscribeServerWaking(setIsServerWaking);
+  }, []);
+
+  useEffect(() => {
     if (!tabStorageKey) return;
     try {
       const saved = sessionStorage.getItem(tabStorageKey);
@@ -72,6 +103,7 @@ export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding, onGoHome }) =
   useEffect(() => {
     const onSynced = () => setSyncTick((t) => t + 1);
     const triggerSync = () => {
+      if (!isOnline) return;
       if (typeof document === 'undefined' || document.visibilityState === 'visible') {
         void storage.syncFromDatabase();
       }
@@ -93,8 +125,8 @@ export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding, onGoHome }) =
     window.addEventListener('storage', onStorage);
     document.addEventListener('visibilitychange', triggerSync);
 
-    // Real-time background polling every 10 seconds so separate browsers stay in sync automatically
-    const intervalId = window.setInterval(triggerSync, 10000);
+    // Background polling every 60 seconds, paused automatically while offline
+    const intervalId = window.setInterval(triggerSync, 60000);
 
     return () => {
       window.removeEventListener('oass:db-synced', onSynced);
@@ -104,7 +136,7 @@ export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding, onGoHome }) =
       document.removeEventListener('visibilitychange', triggerSync);
       window.clearInterval(intervalId);
     };
-  }, []);
+  }, [isOnline]);
 
   // Student Modals
   const [submitModalAssignment, setSubmitModalAssignment] = useState<Assignment | null>(null);
@@ -119,6 +151,64 @@ export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding, onGoHome }) =
   // Admin Modals
   const [adminAddUserOpen, setAdminAddUserOpen] = useState(false);
   const [adminAddCourseOpen, setAdminAddCourseOpen] = useState(false);
+
+  // Route notification / app deep links directly to Assignment, Submission, or Grades
+  useEffect(() => {
+    if (!deepLinkTarget || !user) return;
+
+    let resolvedTab = deepLinkTarget.tab;
+    if (user.role === 'admin') {
+      if (resolvedTab === 'assignments') resolvedTab = 'assignments-admin';
+      if (resolvedTab === 'submissions' || resolvedTab === 'my-submissions' || resolvedTab === 'grading' || resolvedTab === 'grades') {
+        resolvedTab = 'submissions-admin';
+      }
+    } else if (user.role === 'faculty') {
+      if (resolvedTab === 'grades' || resolvedTab === 'my-submissions') {
+        resolvedTab = 'submissions';
+      }
+    } else if (user.role === 'student') {
+      if (resolvedTab === 'my-submissions') resolvedTab = 'submissions';
+      if (resolvedTab === 'grading') resolvedTab = 'grades';
+    }
+
+    if (deepLinkTarget.assignmentId && user.role === 'student') {
+      const targetAsg = storage
+        .getAssignments(user)
+        .find((a) => a.id === deepLinkTarget.assignmentId);
+      if (targetAsg) {
+        setDetailsModalAssignment(targetAsg);
+        resolvedTab = 'assignments';
+      }
+    }
+
+    if (deepLinkTarget.submissionId && user.role === 'faculty') {
+      const targetSub = storage
+        .getSubmissions(user)
+        .find((s) => s.id === deepLinkTarget.submissionId);
+      if (targetSub) {
+        setSelectedSubmissionToGrade(targetSub);
+        resolvedTab = 'submissions';
+      }
+    }
+
+    setActiveTab(resolvedTab);
+    if (tabStorageKey) {
+      try {
+        sessionStorage.setItem(tabStorageKey, resolvedTab);
+      } catch {}
+    }
+    onConsumeDeepLink?.();
+  }, [deepLinkTarget, user, tabStorageKey, onConsumeDeepLink]);
+
+  useEffect(() => {
+    registerExitPromptHandler(() => {
+      showToast({
+        type: 'info',
+        message: 'Press back again to exit',
+      });
+    });
+    return () => registerExitPromptHandler(null);
+  }, [showToast]);
 
   useEffect(() => {
     return registerAndroidBackHandler(() => {
@@ -204,9 +294,9 @@ export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding, onGoHome }) =
               onSelectAssignment={(asg: Assignment) => setDetailsModalAssignment(asg)}
               onOpenSubmitModal={(asg: Assignment) => setSubmitModalAssignment(asg)}
               onOpenQuickSubmit={() => setSelectAssignmentModalOpen(true)}
-              onViewSubmissionsTab={() => setActiveTab('submissions')}
-              onViewGradesTab={() => setActiveTab('grades')}
-              onViewCoursesTab={() => setActiveTab('my-courses')}
+              onViewSubmissionsTab={() => handleTabChange('submissions')}
+              onViewGradesTab={() => handleTabChange('grades')}
+              onViewCoursesTab={() => handleTabChange('my-courses')}
             />
           );
         case 'my-courses':
@@ -214,7 +304,7 @@ export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding, onGoHome }) =
             <StudentCourses
               onNavigateToAssignments={(courseId) => {
                 setAssignmentCourseFilter(courseId || 'ALL');
-                setActiveTab('assignments');
+                handleTabChange('assignments');
               }}
               onOpenSubmitModal={(asg: Assignment) => setSubmitModalAssignment(asg)}
             />
@@ -239,7 +329,7 @@ export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding, onGoHome }) =
         case 'grades':
           return <StudentGrades />;
         case 'notifications':
-          return <NotificationsView />;
+          return <NotificationsView onSelectNotificationTarget={handleTabChange} />;
         case 'contact-authority':
           return <ContactAuthorityView />;
         case 'profile':
@@ -252,9 +342,9 @@ export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding, onGoHome }) =
               onSelectAssignment={(asg: Assignment) => setDetailsModalAssignment(asg)}
               onOpenSubmitModal={(asg: Assignment) => setSubmitModalAssignment(asg)}
               onOpenQuickSubmit={() => setSelectAssignmentModalOpen(true)}
-              onViewSubmissionsTab={() => setActiveTab('submissions')}
-              onViewGradesTab={() => setActiveTab('grades')}
-              onViewCoursesTab={() => setActiveTab('my-courses')}
+              onViewSubmissionsTab={() => handleTabChange('submissions')}
+              onViewGradesTab={() => handleTabChange('grades')}
+              onViewCoursesTab={() => handleTabChange('my-courses')}
             />
           );
       }
@@ -294,7 +384,7 @@ export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding, onGoHome }) =
         case 'analytics':
           return <FacultyAnalytics />;
         case 'notifications':
-          return <NotificationsView />;
+          return <NotificationsView onSelectNotificationTarget={handleTabChange} />;
         case 'contact-authority':
           return <ContactAuthorityView />;
         case 'profile':
@@ -368,7 +458,7 @@ export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding, onGoHome }) =
         case 'analytics':
           return <FacultyAnalytics />;
         case 'notifications':
-          return <NotificationsView />;
+          return <NotificationsView onSelectNotificationTarget={handleTabChange} />;
         case 'contact-authority':
           return <ContactAuthorityView />;
         case 'profile':
@@ -420,18 +510,46 @@ export const Layout: React.FC<LayoutProps> = ({ onLogoutToLanding, onGoHome }) =
 
         {/* Main Content Area */}
         <main className="flex-1 min-w-0 flex flex-col min-h-[calc(100vh-6rem)] pb-mobile-nav">
+          {!isOnline && (
+            <div
+              role="status"
+              className="mb-3 px-3.5 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800/60 text-amber-800 dark:text-amber-200 text-xs font-semibold flex items-center gap-2 shadow-xs"
+            >
+              <WifiOff className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span>Offline mode — showing saved data</span>
+            </div>
+          )}
+
+          {isOnline && isServerWaking && (
+            <div
+              role="status"
+              className="mb-3 px-3.5 py-2 rounded-xl bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800/60 text-blue-700 dark:text-blue-200 text-xs font-medium flex items-center gap-2"
+            >
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              <span>Waking up portal server...</span>
+            </div>
+          )}
+
           <div className="flex-1 pb-6">
-            <AnimatePresence mode="wait">
-              <motion.div
-                key={activeTab}
-                initial={{ opacity: 0, y: 12, scale: 0.995 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -10, scale: 0.995 }}
-                transition={{ duration: 0.22, ease: 'easeOut' }}
-              >
-                {renderContent()}
-              </motion.div>
-            </AnimatePresence>
+            <Suspense
+              fallback={
+                <div className="p-10 flex items-center justify-center">
+                  <div className="w-7 h-7 rounded-full border-3 border-blue-600 border-t-transparent animate-spin" />
+                </div>
+              }
+            >
+              <AnimatePresence mode="wait">
+                <motion.div
+                  key={activeTab}
+                  initial={{ opacity: 0, y: 12, scale: 0.995 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -10, scale: 0.995 }}
+                  transition={{ duration: 0.22, ease: 'easeOut' }}
+                >
+                  {renderContent()}
+                </motion.div>
+              </AnimatePresence>
+            </Suspense>
           </div>
 
           {/* Portal Footer Bar (web only; native mobile app uses bottom tab bar) */}

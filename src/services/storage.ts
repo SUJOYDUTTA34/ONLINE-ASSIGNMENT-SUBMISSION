@@ -233,6 +233,15 @@ export const storage = {
    * Deduplicates concurrent in-flight syncs to avoid flooding the API server.
    */
   async syncFromDatabaseDetailed(): Promise<DatabaseSyncResult> {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return {
+        ok: false,
+        authenticated: Boolean(getServerAuthToken()),
+        assignmentsCount: this.getAssignments().length,
+        submissionsCount: this.getSubmissions().length,
+        error: 'Offline mode — showing saved data.',
+      };
+    }
     const token = getServerAuthToken();
     const activeUid = this.getCurrentUserId();
     if (inFlightDbSync && inFlightDbSync.token === token && inFlightDbSync.userId === activeUid) {

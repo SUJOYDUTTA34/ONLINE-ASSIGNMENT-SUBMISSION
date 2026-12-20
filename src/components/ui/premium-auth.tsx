@@ -2,12 +2,14 @@ import React, { useState, useEffect, useRef } from 'react';
 import { motion } from 'motion/react';
 import { useAuth } from '../../context/AuthContext';
 import { storage } from '../../services/storage';
-import { PasswordStrength } from '@/components/ui/password-strength';
+import { subscribeServerWaking } from '../../services/dbSync';
+import { isNativeMobileApp } from '../../lib/mobile';
+import { PasswordStrength, PasswordRule } from '@/components/ui/password-strength';
 import { ShinyButton } from '@/components/ui/shiny-button';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { HumanVerificationBox, HumanProofValue } from '../common/HumanVerificationBox';
 import { generateStrongPassword, generateInstitutionalId } from '../../lib/security';
-import webpageLogo from '../../assets/images/webpage_logo_1791176307030.jpg';
+import scholarisLogo from '../../assets/images/scholaris-logo.jpg';
 import {
   Mail,
   Lock,
@@ -26,7 +28,14 @@ import {
   RotateCcw,
   Send,
   Sparkles,
+  KeyRound,
 } from 'lucide-react';
+
+const UNIFIED_PASSWORD_RULES: readonly PasswordRule[] = [
+  { id: 'length', label: 'At least 8 characters', test: (v) => v.length >= 8 },
+  { id: 'letter', label: 'At least 1 letter (A-Z or a-z)', test: (v) => /[a-zA-Z]/.test(v) },
+  { id: 'number', label: 'At least 1 number (0-9)', test: (v) => /\d/.test(v) },
+];
 
 export interface AuthFormProps {
   defaultMode?: 'login' | 'register';
@@ -34,6 +43,8 @@ export interface AuthFormProps {
   onOpenForgotPassword?: () => void;
   onClose?: () => void;
   showCloseButton?: boolean;
+  showThemeToggle?: boolean;
+  showLogo?: boolean;
 }
 
 function calculateAge(dobString: string): number | null {
@@ -55,8 +66,11 @@ export const AuthForm: React.FC<AuthFormProps> = ({
   onOpenForgotPassword,
   onClose,
   showCloseButton = false,
+  showThemeToggle = true,
+  showLogo = true,
 }) => {
   const { login, register, completeTwoFactorLogin, resendTwoFactorCode } = useAuth();
+  const isNative = isNativeMobileApp();
   const [mode, setMode] = useState<'login' | 'register'>(defaultMode);
 
   // Login state
@@ -67,6 +81,9 @@ export const AuthForm: React.FC<AuthFormProps> = ({
   const [rememberMe, setRememberMe] = useState(true);
   const [loginHumanProof, setLoginHumanProof] = useState<HumanProofValue | null>(null);
   const [loginHumanResetKey, setLoginHumanResetKey] = useState(0);
+  const [failedLoginAttempts, setFailedLoginAttempts] = useState(0);
+  const [forceHumanCheck, setForceHumanCheck] = useState(false);
+  const [isServerWaking, setIsServerWaking] = useState(false);
 
   // Two-Step Verification (2FA) challenge state
   const [twoFactorState, setTwoFactorState] = useState<{
@@ -82,7 +99,8 @@ export const AuthForm: React.FC<AuthFormProps> = ({
   const [twoFactorCooldown, setTwoFactorCooldown] = useState(0);
   const lastCheckedTwoFactorRef = useRef('');
 
-  // Register state
+  // Register state (2-step mobile flow)
+  const [registerStep, setRegisterStep] = useState<1 | 2>(1);
   const [registerRoleTab, setRegisterRoleTab] = useState<'student' | 'faculty_admin'>('student');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -91,6 +109,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
   const [phone, setPhone] = useState('');
   const [departmentId, setDepartmentId] = useState('dept-1');
   const [semester, setSemester] = useState(1);
+  const [facultyInviteCode, setFacultyInviteCode] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -103,12 +122,19 @@ export const AuthForm: React.FC<AuthFormProps> = ({
     role: string;
     idNumber: string;
     department: string;
+    approvalNotice?: string;
   } | null>(null);
 
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const departments = storage.getDepartments();
+  const maxDob = new Date().toISOString().split('T')[0];
+  const requiresHumanCheck = !isNative || failedLoginAttempts >= 2 || forceHumanCheck;
+
+  useEffect(() => {
+    return subscribeServerWaking(setIsServerWaking);
+  }, []);
 
   const createUniqueRoleId = (targetRole: 'student' | 'faculty') => {
     const taken = storage
@@ -220,17 +246,25 @@ export const AuthForm: React.FC<AuthFormProps> = ({
       setError('Please enter your Password or Birth Date (YYYY-MM-DD).');
       return;
     }
-    if (!loginHumanProof) {
+    if (requiresHumanCheck && !loginHumanProof) {
       setError('Please complete the "I\'m not a robot" verification check first.');
       return;
     }
 
     setLoading(true);
     const preferredRole = loginRoleTab === 'student' ? 'student' : 'admin_or_faculty';
-    const res = await login(loginIdentifier.trim(), loginDob.trim(), rememberMe, loginHumanProof, preferredRole);
+    const res = await login(
+      loginIdentifier.trim(),
+      loginDob.trim(),
+      rememberMe,
+      requiresHumanCheck ? (loginHumanProof ?? undefined) : undefined,
+      preferredRole
+    );
     setLoading(false);
 
     if (res.requiresTwoFactor && res.challengeId) {
+      setFailedLoginAttempts(0);
+      setForceHumanCheck(false);
       setLoginHumanProof(null);
       setLoginHumanResetKey((k) => k + 1);
       setTwoFactorState({
@@ -246,14 +280,20 @@ export const AuthForm: React.FC<AuthFormProps> = ({
       lastCheckedTwoFactorRef.current = '';
       setTwoFactorCooldown(typeof res.cooldownSeconds === 'number' ? res.cooldownSeconds : 60);
     } else if (res.success) {
+      setFailedLoginAttempts(0);
+      setForceHumanCheck(false);
       setLoginHumanProof(null);
       setLoginHumanResetKey((k) => k + 1);
       if (onSuccess) onSuccess();
       if (onClose) onClose();
     } else {
+      setFailedLoginAttempts((n) => n + 1);
+      if (res.botBlocked) {
+        setForceHumanCheck(true);
+      }
       setLoginHumanProof(null);
       setLoginHumanResetKey((k) => k + 1);
-      setError(res.message || 'Login failed. Please check your ID and Date of Birth.');
+      setError(res.message || 'Login failed. Please check your ID and Password / Birth Date.');
     }
   };
 
@@ -262,20 +302,43 @@ export const AuthForm: React.FC<AuthFormProps> = ({
     await submitLogin();
   };
 
+  const validateRegisterStep1 = (): boolean => {
+    setError(null);
+    if (!name.trim() || name.trim().length < 2) {
+      setError('Please enter your full name.');
+      return false;
+    }
+    if (!email.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError('Please enter a valid email address.');
+      return false;
+    }
+    if (!dob.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(dob.trim()) || dob.trim() > maxDob) {
+      setError('Please select a valid Birth Date.');
+      return false;
+    }
+    const phoneDigits = phone.replace(/^\+91\s*/, '').replace(/\D/g, '');
+    if (phoneDigits.length > 0 && phoneDigits.length !== 10) {
+      setError('Mobile number must be exactly 10 digits, or leave it blank.');
+      return false;
+    }
+    return true;
+  };
+
+  const handleNextRegisterStep = () => {
+    if (validateRegisterStep1()) {
+      setRegisterStep(2);
+    }
+  };
+
   const submitRegister = async () => {
     if (loading) return;
-    setError(null);
+    if (!validateRegisterStep1()) {
+      setRegisterStep(1);
+      return;
+    }
 
-    if (!name.trim() || !email.trim()) {
-      setError('Full name and email address are required.');
-      return;
-    }
-    if (!dob.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(dob.trim())) {
-      setError('Please enter a valid Date of Birth in YYYY-MM-DD format.');
-      return;
-    }
-    if (!password || password.length < 6) {
-      setError('Password must be at least 6 characters long.');
+    if (!password || password.length < 8 || !/[a-zA-Z]/.test(password) || !/\d/.test(password)) {
+      setError('Password must be at least 8 characters and include at least 1 letter and 1 number.');
       return;
     }
     if (password !== confirmPassword) {
@@ -289,29 +352,35 @@ export const AuthForm: React.FC<AuthFormProps> = ({
       setIdentifier(effectiveId);
     }
 
+    const phoneDigits = phone.replace(/^\+91\s*/, '').replace(/\D/g, '');
+    const cleanedPhone = phoneDigits.length === 10 ? `+91 ${phoneDigits}` : undefined;
+
     setLoading(true);
     const res = await register({
       name: name.trim(),
       email: email.trim(),
-      phone: phone.trim() || '+91 98765 43210',
+      phone: cleanedPhone,
       role: effectiveRole,
       departmentId,
       studentIdNumber: effectiveRole === 'student' ? effectiveId : undefined,
       employeeIdNumber: effectiveRole !== 'student' ? effectiveId : undefined,
       semester: effectiveRole === 'student' ? semester : undefined,
       program: effectiveRole === 'student' ? 'Undergraduate Degree' : 'Department Faculty',
-      password: password,
+      facultyInviteCode: effectiveRole === 'faculty' && facultyInviteCode.trim() ? facultyInviteCode.trim() : undefined,
+      password,
     } as any);
     setLoading(false);
 
     if (res.success) {
       const deptObj = departments.find((d) => d.id === departmentId);
+      setRegisterStep(1);
       setRegisteredInfo({
         name: name.trim(),
         email: email.trim(),
         role: effectiveRole === 'student' ? 'Student' : 'Faculty Member',
-        idNumber: effectiveId,
+        idNumber: res.institutionalId || effectiveId,
         department: deptObj ? deptObj.name : 'Computer Science',
+        approvalNotice: res.approvalNotice,
       });
     } else {
       setError(res.message || 'Registration failed.');
@@ -342,13 +411,15 @@ export const AuthForm: React.FC<AuthFormProps> = ({
     <div className="w-full max-w-lg mx-auto p-4 sm:p-5 rounded-[24px] bg-white dark:bg-neutral-900 border border-neutral-200/90 dark:border-neutral-800 shadow-xl transition-all">
       {/* Top Header */}
       <div className="relative mb-4 text-center">
-        <div className="absolute -top-1 -left-1">
-          <ThemeToggle
-            id="auth-modal-theme-toggle"
-            variant="button"
-            className="h-7 w-7 !p-1 rounded-full border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300"
-          />
-        </div>
+        {showThemeToggle && (
+          <div className="absolute -top-1 -left-1">
+            <ThemeToggle
+              id="auth-modal-theme-toggle"
+              variant="button"
+              className="h-7 w-7 !p-1 rounded-full border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300"
+            />
+          </div>
+        )}
 
         {showCloseButton && onClose && (
           <button
@@ -361,14 +432,15 @@ export const AuthForm: React.FC<AuthFormProps> = ({
           </button>
         )}
 
-        <div className="w-11 h-11 rounded-xl overflow-hidden shadow-xs border border-neutral-200 dark:border-neutral-700 bg-white flex items-center justify-center p-0.5 mx-auto mb-2">
-          <img
-            src={webpageLogo}
-            alt="Scholaris Logo"
-            className="w-full h-full object-cover rounded-lg"
-            referrerPolicy="no-referrer"
-          />
-        </div>
+        {showLogo && (
+          <div className="w-11 h-11 rounded-xl overflow-hidden shadow-xs border border-neutral-200 dark:border-neutral-700 bg-white flex items-center justify-center p-0.5 mx-auto mb-2">
+            <img
+              src={scholarisLogo}
+              alt="Scholaris Logo"
+              className="w-full h-full object-cover rounded-lg"
+            />
+          </div>
+        )}
 
         <h2 className="text-xl sm:text-2xl font-extrabold text-neutral-900 dark:text-white tracking-tight">
           {registeredInfo
@@ -390,7 +462,9 @@ export const AuthForm: React.FC<AuthFormProps> = ({
               : 'Enter the 6-digit security code sent to your email'
             : mode === 'login'
             ? 'Sign in using your ID, Email, or Phone Number'
-            : 'Fill in your details in the compact form below'}
+            : registerStep === 1
+            ? 'Step 1: Account & Personal Details'
+            : 'Step 2: Academic Details & Password'}
         </p>
       </div>
 
@@ -401,6 +475,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
             type="button"
             onClick={() => {
               setError(null);
+              setRegisterStep(1);
               setMode('login');
             }}
             className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
@@ -415,6 +490,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
             type="button"
             onClick={() => {
               setError(null);
+              setRegisterStep(1);
               setMode('register');
             }}
             className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
@@ -425,6 +501,14 @@ export const AuthForm: React.FC<AuthFormProps> = ({
           >
             Sign Up
           </button>
+        </div>
+      )}
+
+      {/* Server Cold-Start Status */}
+      {loading && isServerWaking && (
+        <div className="mb-3 px-3 py-2 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-800/60 text-xs text-blue-700 dark:text-blue-300 flex items-center gap-2">
+          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+          <span>Waking up portal server...</span>
         </div>
       )}
 
@@ -466,6 +550,11 @@ export const AuthForm: React.FC<AuthFormProps> = ({
               <span className="text-neutral-500">Department:</span>
               <span className="text-neutral-900 dark:text-white font-medium">{registeredInfo.department}</span>
             </div>
+            {registeredInfo.approvalNotice && (
+              <div className="pt-2 border-t border-neutral-200/60 dark:border-neutral-700/60 text-[11px] text-amber-700 dark:text-amber-300 leading-snug">
+                {registeredInfo.approvalNotice}
+              </div>
+            )}
           </div>
           <ShinyButton
             id="premium-proceed-btn"
@@ -769,12 +858,14 @@ export const AuthForm: React.FC<AuthFormProps> = ({
             )}
           </div>
 
-          <HumanVerificationBox
-            compact
-            resetTrigger={loginHumanResetKey}
-            onProofChange={setLoginHumanProof}
-            onVerifiedEnter={() => void submitLogin()}
-          />
+          {requiresHumanCheck && (
+            <HumanVerificationBox
+              compact
+              resetTrigger={loginHumanResetKey}
+              onProofChange={setLoginHumanProof}
+              onVerifiedEnter={() => void submitLogin()}
+            />
+          )}
 
           <ShinyButton
             id="premium-login-submit-btn"
@@ -784,28 +875,31 @@ export const AuthForm: React.FC<AuthFormProps> = ({
             className="w-full mt-2"
             icon={loading ? <Loader2 className="w-4 h-4 animate-spin" /> : undefined}
           >
-            {loading ? 'Signing in...' : 'Sign In'}
+            {loading ? (isServerWaking ? 'Waking up server...' : 'Signing in...') : 'Sign In'}
           </ShinyButton>
 
-          <div className="pt-2 text-center">
-            <p className="text-xs text-neutral-500 dark:text-neutral-400">
-              Don't have an account?{' '}
-              <button
-                type="button"
-                tabIndex={-1}
-                onClick={() => {
-                  setError(null);
-                  setMode('register');
-                }}
-                className="font-bold text-neutral-900 dark:text-white hover:underline cursor-pointer"
-              >
-                Sign up
-              </button>
-            </p>
-          </div>
+          {!isNative && (
+            <div className="pt-2 text-center">
+              <p className="text-xs text-neutral-500 dark:text-neutral-400">
+                Don't have an account?{' '}
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={() => {
+                    setError(null);
+                    setRegisterStep(1);
+                    setMode('register');
+                  }}
+                  className="font-bold text-neutral-900 dark:text-white hover:underline cursor-pointer"
+                >
+                  Sign up
+                </button>
+              </p>
+            </div>
+          )}
         </motion.form>
       ) : (
-        /* Sign Up Form - Compact 2-Column Grid (Zero Scroll) */
+        /* Sign Up Form - 2-Step Mobile Friendly Flow */
         <motion.form
           key="register-form"
           id="institutional-register-form"
@@ -817,307 +911,412 @@ export const AuthForm: React.FC<AuthFormProps> = ({
           transition={{ duration: 0.15 }}
           noValidate
           onSubmit={handleRegister}
-          onKeyDown={(e) => handleFormEnterKey(e, () => void submitRegister())}
-          className="space-y-2.5"
+          onKeyDown={(e) =>
+            handleFormEnterKey(e, () => {
+              if (registerStep === 1) {
+                handleNextRegisterStep();
+              } else {
+                void submitRegister();
+              }
+            })
+          }
+          className="space-y-3"
         >
-          {/* Sign Up Role Tab */}
-          <div className="grid grid-cols-2 gap-2 mb-1">
-            <button
-              type="button"
-              onClick={() => {
-                setRegisterRoleTab('student');
-                setIdentifier(createUniqueRoleId('student'));
-              }}
-              className={`py-1.5 px-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                registerRoleTab === 'student'
-                  ? 'border-neutral-900 dark:border-white bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 shadow-xs'
-                  : 'border-neutral-200 dark:border-neutral-700 text-neutral-600 dark:text-neutral-400 bg-neutral-50/50 dark:bg-neutral-800/40'
-              }`}
-            >
-              <GraduationCap className="w-3.5 h-3.5" />
-              Student Sign Up
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setRegisterRoleTab('faculty_admin');
-                setIdentifier(createUniqueRoleId('faculty'));
-              }}
-              className={`py-1.5 px-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                registerRoleTab === 'faculty_admin'
-                  ? 'border-neutral-900 dark:border-white bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 shadow-xs'
-                  : 'border-neutral-200 dark:border-neutral-700 text-neutral-600 dark:text-neutral-400 bg-neutral-50/50 dark:bg-neutral-800/40'
-              }`}
-            >
-              <Shield className="w-3.5 h-3.5" />
-              Teacher / Admin
-            </button>
+          {/* Step Progress Bar */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] font-semibold">
+              <span className="text-neutral-700 dark:text-neutral-200">
+                Step {registerStep} of 2
+              </span>
+              <span className="text-neutral-500 dark:text-neutral-400">
+                {registerStep === 1 ? 'Account & Personal' : 'Academic & Password'}
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <div className="h-1.5 rounded-full bg-blue-600 dark:bg-blue-500 transition-colors" />
+              <div
+                className={`h-1.5 rounded-full transition-colors ${
+                  registerStep === 2
+                    ? 'bg-blue-600 dark:bg-blue-500'
+                    : 'bg-neutral-200 dark:bg-neutral-800'
+                }`}
+              />
+            </div>
           </div>
 
-          {/* 2-Column Grid for Zero-Scroll */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-            {/* Full Name */}
-            <div>
-              <label className="block text-[9px] font-bold uppercase tracking-wider text-neutral-500 mb-0.5">Full Name *</label>
-              <div className="flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 rounded-xl px-2.5 py-1.5">
-                <User className="w-3.5 h-3.5 text-neutral-400 mr-1.5 shrink-0" />
-                <input
-                  id="register-full-name"
-                  name="fullName"
-                  type="text"
-                  autoComplete="name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Sujoy Dutta"
-                  className="bg-transparent text-xs text-neutral-900 dark:text-white w-full outline-none"
-                  required
-                />
-              </div>
-            </div>
-
-            {/* Email Address */}
-            <div>
-              <label className="block text-[9px] font-bold uppercase tracking-wider text-neutral-500 mb-0.5">Email Address *</label>
-              <div className="flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 rounded-xl px-2.5 py-1.5">
-                <Mail className="w-3.5 h-3.5 text-neutral-400 mr-1.5 shrink-0" />
-                <input
-                  id="register-email"
-                  name="email"
-                  type="email"
-                  autoComplete="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="student@scholaris.edu"
-                  className="bg-transparent text-xs text-neutral-900 dark:text-white w-full outline-none"
-                  required
-                />
-              </div>
-            </div>
-
-            {/* Student ID / Teacher ID (Auto-Generated) */}
-            <div>
-              <div className="flex items-center justify-between mb-0.5">
-                <label className="block text-[9px] font-bold uppercase tracking-wider text-neutral-500">
-                  {registerRoleTab === 'student' ? 'Student ID' : 'Teacher ID'}
-                </label>
-                <span className="text-[9px] font-semibold px-1.5 py-0.2 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
-                  Auto-Generated
-                </span>
-              </div>
-              <div className="flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 rounded-xl px-2.5 py-1.5">
-                <GraduationCap className="w-3.5 h-3.5 text-neutral-400 mr-1.5 shrink-0" />
-                <input
-                  id="register-institutional-id"
-                  name="institutionalId"
-                  type="text"
-                  autoComplete="off"
-                  value={identifier}
-                  onChange={(e) => setIdentifier(e.target.value)}
-                  placeholder={registerRoleTab === 'student' ? 'STU-2026-0001' : 'FAC-2026-0001'}
-                  className="bg-transparent text-xs text-neutral-900 dark:text-white w-full outline-none font-mono"
-                />
+          {registerStep === 1 ? (
+            <div className="space-y-2.5">
+              {/* Sign Up Role Tab */}
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={() =>
-                    setIdentifier(createUniqueRoleId(registerRoleTab === 'student' ? 'student' : 'faculty'))
-                  }
-                  title="Generate new ID"
-                  className="text-neutral-400 hover:text-blue-600 dark:hover:text-blue-400 ml-1 shrink-0 cursor-pointer"
+                  onClick={() => {
+                    setRegisterRoleTab('student');
+                    setIdentifier(createUniqueRoleId('student'));
+                  }}
+                  className={`py-2 px-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    registerRoleTab === 'student'
+                      ? 'border-neutral-900 dark:border-white bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 shadow-xs'
+                      : 'border-neutral-200 dark:border-neutral-700 text-neutral-600 dark:text-neutral-400 bg-neutral-50/50 dark:bg-neutral-800/40'
+                  }`}
                 >
-                  <RotateCcw className="w-3 h-3" />
+                  <GraduationCap className="w-3.5 h-3.5" />
+                  Student Sign Up
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRegisterRoleTab('faculty_admin');
+                    setIdentifier(createUniqueRoleId('faculty'));
+                  }}
+                  className={`py-2 px-2 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                    registerRoleTab === 'faculty_admin'
+                      ? 'border-neutral-900 dark:border-white bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 shadow-xs'
+                      : 'border-neutral-200 dark:border-neutral-700 text-neutral-600 dark:text-neutral-400 bg-neutral-50/50 dark:bg-neutral-800/40'
+                  }`}
+                >
+                  <Shield className="w-3.5 h-3.5" />
+                  Teacher / Faculty
                 </button>
               </div>
-            </div>
 
-            {/* Date of Birth with Live Age */}
-            <div>
-              <div className="flex items-center justify-between mb-0.5">
-                <label className="text-[9px] font-bold uppercase tracking-wider text-neutral-500">Birth Date *</label>
-                {registerAge !== null && (
-                  <span className="text-[9px] font-bold px-1 py-0.2 rounded bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300">
-                    Age: {registerAge} yrs
-                  </span>
+              {registerRoleTab === 'faculty_admin' && (
+                <div className="px-2.5 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/50 text-[11px] text-amber-800 dark:text-amber-300 leading-snug">
+                  Faculty sign-up creates a faculty account subject to departmental verification unless you supply an invite code in Step 2.
+                </div>
+              )}
+
+              {/* Full Name */}
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
+                  Full Name *
+                </label>
+                <div className="flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 rounded-xl px-3 py-2">
+                  <User className="w-3.5 h-3.5 text-neutral-400 mr-2 shrink-0" />
+                  <input
+                    id="register-full-name"
+                    name="fullName"
+                    type="text"
+                    autoComplete="name"
+                    enterKeyHint="next"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Enter your full name"
+                    className="bg-transparent text-xs text-neutral-900 dark:text-white w-full outline-none"
+                    required
+                  />
+                </div>
+              </div>
+
+              {/* Email Address */}
+              <div>
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
+                  Email Address *
+                </label>
+                <div className="flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 rounded-xl px-3 py-2">
+                  <Mail className="w-3.5 h-3.5 text-neutral-400 mr-2 shrink-0" />
+                  <input
+                    id="register-email"
+                    name="email"
+                    type="email"
+                    autoComplete="email"
+                    enterKeyHint="next"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="student@scholaris.edu"
+                    className="bg-transparent text-xs text-neutral-900 dark:text-white w-full outline-none"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {/* Date of Birth with Native Date Picker */}
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">
+                      Birth Date *
+                    </label>
+                    {registerAge !== null && (
+                      <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300">
+                        Age: {registerAge} yrs
+                      </span>
+                    )}
+                  </div>
+                  <div className="flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 rounded-xl px-2.5 py-2">
+                    <Calendar className="w-3.5 h-3.5 text-neutral-400 mr-1.5 shrink-0" />
+                    <input
+                      id="register-dob"
+                      name="birthDate"
+                      type="date"
+                      max={maxDob}
+                      autoComplete="bday"
+                      value={dob}
+                      onChange={(e) => setDob(e.target.value)}
+                      className="bg-transparent text-xs text-neutral-900 dark:text-white w-full outline-none font-mono"
+                      required
+                    />
+                  </div>
+                </div>
+
+                {/* Optional Mobile Number (10 digits if filled) */}
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
+                    Mobile Number (Optional)
+                  </label>
+                  <div className="flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 rounded-xl px-2.5 py-2">
+                    <span className="text-[10px] font-bold text-neutral-600 dark:text-neutral-300 mr-1.5">+91</span>
+                    <input
+                      id="register-mobile"
+                      name="mobileNumber"
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={10}
+                      autoComplete="tel-national"
+                      value={phone.replace(/^\+91\s*/, '')}
+                      onChange={(e) => {
+                        const digits = e.target.value.replace(/\D/g, '').slice(0, 10);
+                        setPhone(digits ? `+91 ${digits}` : '');
+                      }}
+                      placeholder="10-digit mobile"
+                      className="bg-transparent text-xs text-neutral-900 dark:text-white w-full outline-none font-mono"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <ShinyButton
+                id="register-continue-btn"
+                type="button"
+                variant="dark"
+                onClick={handleNextRegisterStep}
+                icon={<ArrowRight className="w-4 h-4" />}
+                iconPosition="right"
+                className="w-full mt-2"
+              >
+                Continue
+              </ShinyButton>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {/* Academic 2-Column Grid (Course/Department & Semester/Invite Code) */}
+              <div className="grid grid-cols-2 gap-2">
+                <div className="min-w-0">
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
+                    Course / Dept
+                  </label>
+                  <select
+                    id="register-department"
+                    value={departmentId}
+                    onChange={(e) => setDepartmentId(e.target.value)}
+                    className="w-full px-2.5 py-2 text-xs rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50/70 dark:bg-neutral-800/60 text-neutral-900 dark:text-white outline-none cursor-pointer truncate"
+                  >
+                    {departments.map((d) => (
+                      <option key={d.id} value={d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {registerRoleTab === 'student' ? (
+                  <div className="min-w-0">
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
+                      Semester
+                    </label>
+                    <select
+                      id="register-semester"
+                      value={semester}
+                      onChange={(e) => setSemester(Number(e.target.value))}
+                      className="w-full px-2.5 py-2 text-xs rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50/70 dark:bg-neutral-800/60 text-neutral-900 dark:text-white outline-none cursor-pointer"
+                    >
+                      {[1, 2, 3, 4, 5, 6, 7, 8].map((s) => (
+                        <option key={s} value={s}>
+                          Semester {s}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div className="min-w-0">
+                    <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
+                      Invite Code (Opt.)
+                    </label>
+                    <div className="flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 rounded-xl px-2.5 py-2">
+                      <KeyRound className="w-3.5 h-3.5 text-neutral-400 mr-1.5 shrink-0" />
+                      <input
+                        id="register-invite-code"
+                        name="facultyInviteCode"
+                        type="text"
+                        value={facultyInviteCode}
+                        onChange={(e) => setFacultyInviteCode(e.target.value)}
+                        placeholder="Dept code"
+                        className="bg-transparent text-xs text-neutral-900 dark:text-white w-full outline-none font-mono"
+                      />
+                    </div>
+                  </div>
                 )}
               </div>
-              <div className="flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 rounded-xl px-2.5 py-1.5">
-                <Calendar className="w-3.5 h-3.5 text-neutral-400 mr-1.5 shrink-0" />
-                <input
-                  id="register-dob"
-                  name="birthDate"
-                  type="text"
-                  autoComplete="bday"
-                  value={dob}
-                  onChange={(e) => setDob(e.target.value)}
-                  placeholder="2005-08-15"
-                  className="bg-transparent text-xs text-neutral-900 dark:text-white w-full outline-none font-mono"
-                  required
-                />
-              </div>
-            </div>
 
-            {/* Mobile Number */}
-            <div>
-              <label className="block text-[9px] font-bold uppercase tracking-wider text-neutral-500 mb-0.5">Mobile Number</label>
-              <div className="flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 rounded-xl px-2.5 py-1.5">
-                <span className="text-[10px] font-bold text-neutral-600 dark:text-neutral-300 mr-1.5">+91</span>
-                <input
-                  id="register-mobile"
-                  name="mobileNumber"
-                  type="tel"
-                  inputMode="numeric"
-                  autoComplete="tel-national"
-                  value={phone.replace(/^\+91\s*/, '')}
-                  onChange={(e) => {
-                    const digits = e.target.value.replace(/\D/g, '').slice(0, 10);
-                    setPhone(digits ? `+91 ${digits}` : '');
-                  }}
-                  placeholder="9876543210"
-                  className="bg-transparent text-xs text-neutral-900 dark:text-white w-full outline-none font-mono"
-                />
-              </div>
-            </div>
-
-            {/* Course / Department Selection */}
-            <div>
-              <label className="block text-[9px] font-bold uppercase tracking-wider text-neutral-500 mb-0.5">Course / Dept</label>
-              <select
-                value={departmentId}
-                onChange={(e) => setDepartmentId(e.target.value)}
-                className="w-full px-2.5 py-1.5 text-xs rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50/70 dark:bg-neutral-800/60 text-neutral-900 dark:text-white outline-none cursor-pointer"
-              >
-                {departments.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Semester Selection (for student) or Specialization */}
-            {registerRoleTab === 'student' ? (
+              {/* Institutional ID (readOnly to prevent ID collisions) */}
               <div>
-                <label className="block text-[9px] font-bold uppercase tracking-wider text-neutral-500 mb-0.5">Semester</label>
-                <select
-                  value={semester}
-                  onChange={(e) => setSemester(Number(e.target.value))}
-                  className="w-full px-2.5 py-1.5 text-xs rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50/70 dark:bg-neutral-800/60 text-neutral-900 dark:text-white outline-none cursor-pointer"
-                >
-                  {[1, 2, 3, 4, 5, 6, 7, 8].map((s) => (
-                    <option key={s} value={s}>
-                      Semester {s}
-                    </option>
-                  ))}
-                </select>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500">
+                    {registerRoleTab === 'student' ? 'Student ID' : 'Faculty ID'}
+                  </label>
+                  <span className="text-[9px] font-semibold px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
+                    Auto-Assigned Unique ID
+                  </span>
+                </div>
+                <div className="flex items-center bg-neutral-100/80 dark:bg-neutral-800/80 border border-neutral-200 dark:border-neutral-700 rounded-xl px-3 py-2">
+                  <GraduationCap className="w-3.5 h-3.5 text-neutral-400 mr-2 shrink-0" />
+                  <input
+                    id="register-institutional-id"
+                    name="institutionalId"
+                    type="text"
+                    readOnly
+                    autoComplete="off"
+                    value={identifier}
+                    className="bg-transparent text-xs text-neutral-900 dark:text-white w-full outline-none font-mono select-all"
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setIdentifier(createUniqueRoleId(registerRoleTab === 'student' ? 'student' : 'faculty'))
+                    }
+                    title="Generate another ID"
+                    className="text-neutral-400 hover:text-blue-600 dark:hover:text-blue-400 ml-1 shrink-0 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                  </button>
+                </div>
               </div>
-            ) : (
-              <div>
-                <label className="block text-[9px] font-bold uppercase tracking-wider text-neutral-500 mb-0.5">Designation</label>
-                <input
-                  type="text"
-                  value="Faculty Member"
-                  disabled
-                  className="w-full px-2.5 py-1.5 text-xs rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-800 text-neutral-500 outline-none"
-                />
-              </div>
-            )}
 
-            {/* Create Password */}
-            <div>
-              <div className="flex items-center justify-between mb-0.5">
-                <label className="text-[9px] font-bold uppercase tracking-wider text-neutral-500">Create Password *</label>
+              {/* Passwords */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="text-[10px] font-bold uppercase tracking-wider text-neutral-500">
+                      Create Password *
+                    </label>
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      onClick={() => {
+                        const generated = generateStrongPassword(15);
+                        setPassword(generated);
+                        setConfirmPassword(generated);
+                        setShowPassword(true);
+                        setShowConfirmPassword(true);
+                        setPasswordGeneratedNotice(true);
+                        try {
+                          void navigator.clipboard?.writeText(generated);
+                        } catch {}
+                        setTimeout(() => setPasswordGeneratedNotice(false), 3000);
+                      }}
+                      className="inline-flex items-center gap-1 text-[9px] font-bold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                      title="Automatically generate a strong password"
+                    >
+                      <Sparkles className="w-2.5 h-2.5" />
+                      {passwordGeneratedNotice ? 'Copied!' : 'Auto-Generate'}
+                    </button>
+                  </div>
+                  <div className="flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 rounded-xl px-2.5 py-2">
+                    <Lock className="w-3.5 h-3.5 text-neutral-400 mr-1.5 shrink-0" />
+                    <input
+                      id="register-password"
+                      name="newPassword"
+                      type={showPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      {...({
+                        passwordrules: 'minlength: 8; required: lower; required: upper; required: digit;',
+                      } as any)}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder="Min 8 chars (letter + number)"
+                      className="bg-transparent text-xs text-neutral-900 dark:text-white w-full outline-none"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="text-neutral-400 p-0.5 cursor-pointer"
+                    >
+                      {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
+                    Confirm Password *
+                  </label>
+                  <div className="flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 rounded-xl px-2.5 py-2">
+                    <Lock className="w-3.5 h-3.5 text-neutral-400 mr-1.5 shrink-0" />
+                    <input
+                      id="register-confirm-password"
+                      name="confirmPassword"
+                      type={showConfirmPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
+                      enterKeyHint="done"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Re-enter password"
+                      className="bg-transparent text-xs text-neutral-900 dark:text-white w-full outline-none"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                      className="text-neutral-400 p-0.5 cursor-pointer"
+                    >
+                      {showConfirmPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {password.length > 0 && (
+                <div className="pt-0.5">
+                  <PasswordStrength
+                    value={password}
+                    rules={UNIFIED_PASSWORD_RULES}
+                    showRules={true}
+                  />
+                </div>
+              )}
+
+              {/* Step 2 Back + Submit */}
+              <div className="flex items-center gap-2 pt-1">
                 <button
+                  id="register-back-btn"
                   type="button"
-                  tabIndex={-1}
                   onClick={() => {
-                    const generated = generateStrongPassword(15);
-                    setPassword(generated);
-                    setConfirmPassword(generated);
-                    setShowPassword(true);
-                    setShowConfirmPassword(true);
-                    setPasswordGeneratedNotice(true);
-                    try {
-                      void navigator.clipboard?.writeText(generated);
-                    } catch {}
-                    setTimeout(() => setPasswordGeneratedNotice(false), 3000);
+                    setError(null);
+                    setRegisterStep(1);
                   }}
-                  className="inline-flex items-center gap-1 text-[9px] font-bold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                  title="Automatically generate a strong password"
+                  className="px-3.5 py-2.5 rounded-xl border border-neutral-200 dark:border-neutral-700 text-xs font-semibold text-neutral-700 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 flex items-center gap-1.5 shrink-0 cursor-pointer"
                 >
-                  <Sparkles className="w-2.5 h-2.5" />
-                  {passwordGeneratedNotice ? 'Generated & Copied!' : 'Auto-Generate'}
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  Back
                 </button>
-              </div>
-              <div className="flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 rounded-xl px-2.5 py-1.5">
-                <Lock className="w-3.5 h-3.5 text-neutral-400 mr-1.5 shrink-0" />
-                <input
-                  id="register-password"
-                  name="newPassword"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="new-password"
-                  {...({
-                    passwordrules: 'minlength: 12; required: lower; required: upper; required: digit; required: special;',
-                  } as any)}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Min 6 chars"
-                  className="bg-transparent text-xs text-neutral-900 dark:text-white w-full outline-none"
-                  required
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="text-neutral-400 p-0.5 cursor-pointer"
+                <ShinyButton
+                  id="premium-register-submit-btn"
+                  type="submit"
+                  variant="dark"
+                  disabled={loading}
+                  className="flex-1"
+                  icon={loading ? <Loader2 className="w-4 h-4 animate-spin" /> : undefined}
                 >
-                  {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                </button>
+                  {loading
+                    ? isServerWaking
+                      ? 'Waking up server...'
+                      : 'Creating...'
+                    : 'Create Account'}
+                </ShinyButton>
               </div>
-            </div>
-
-            {/* Confirm Password */}
-            <div>
-              <label className="block text-[9px] font-bold uppercase tracking-wider text-neutral-500 mb-0.5">Confirm Password *</label>
-              <div className="flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 rounded-xl px-2.5 py-1.5">
-                <Lock className="w-3.5 h-3.5 text-neutral-400 mr-1.5 shrink-0" />
-                <input
-                  id="register-confirm-password"
-                  name="confirmPassword"
-                  type={showConfirmPassword ? 'text' : 'password'}
-                  autoComplete="new-password"
-                  enterKeyHint="done"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Re-enter password"
-                  className="bg-transparent text-xs text-neutral-900 dark:text-white w-full outline-none"
-                  required
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                  className="text-neutral-400 p-0.5 cursor-pointer"
-                >
-                  {showConfirmPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {password.length > 0 && (
-            <div className="pt-0.5">
-              <PasswordStrength value={password} showRules={false} />
             </div>
           )}
-
-          {/* Submit */}
-          <ShinyButton
-            id="premium-register-submit-btn"
-            type="submit"
-            variant="dark"
-            disabled={loading}
-            className="w-full mt-2"
-            icon={loading ? <Loader2 className="w-4 h-4 animate-spin" /> : undefined}
-          >
-            {loading ? 'Creating Account...' : 'Create Account'}
-          </ShinyButton>
 
           <div className="pt-1 text-center">
             <p className="text-xs text-neutral-500 dark:text-neutral-400">
@@ -1127,6 +1326,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                 tabIndex={-1}
                 onClick={() => {
                   setError(null);
+                  setRegisterStep(1);
                   setMode('login');
                 }}
                 className="font-bold text-neutral-900 dark:text-white hover:underline cursor-pointer"

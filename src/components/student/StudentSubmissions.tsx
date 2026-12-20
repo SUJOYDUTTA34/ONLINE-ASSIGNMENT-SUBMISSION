@@ -25,6 +25,7 @@ import {
   GraduationCap,
 } from 'lucide-react';
 import { useNotifications } from '../../context/NotificationContext';
+import { PullToRefresh } from '../common/PullToRefresh';
 
 interface StudentSubmissionsProps {
   onOpenSubmitModal: (assignment: Assignment) => void;
@@ -155,7 +156,13 @@ export const StudentSubmissions: React.FC<StudentSubmissionsProps> = ({
     URL.revokeObjectURL(url);
   };
 
+  const handlePullRefresh = async () => {
+    await storage.syncFromDatabaseDetailed();
+    reloadStudentSubmissions();
+  };
+
   return (
+    <PullToRefresh onRefresh={handlePullRefresh}>
     <div id="student-submissions-view" className="space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -206,8 +213,17 @@ export const StudentSubmissions: React.FC<StudentSubmissionsProps> = ({
         </div>
       </div>
 
-      {/* Submissions Table */}
+      {/* Submissions Empty State or Table */}
       <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">
+        {filtered.length === 0 ? (
+          <div className="py-12 px-4 text-center text-slate-400">
+            <UploadCloud className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
+            <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">No submissions found</p>
+            <p className="text-[11px] text-slate-400 mt-1 max-w-xs mx-auto">
+              You haven&apos;t uploaded coursework matching this query.
+            </p>
+          </div>
+        ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[10px] font-bold border-b border-slate-100 dark:border-slate-800">
@@ -222,16 +238,7 @@ export const StudentSubmissions: React.FC<StudentSubmissionsProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-              {filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-400">
-                    <UploadCloud className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
-                    <p className="font-semibold text-slate-700 dark:text-slate-300">No submissions found</p>
-                    <p className="text-[11px] text-slate-400">You haven't uploaded coursework matching this query.</p>
-                  </td>
-                </tr>
-              ) : (
-                filtered.map((s) => {
+              {filtered.map((s) => {
                   const assignment = assignments.find((a) => a.id === s.assignmentId);
                   const evaluator = storage.getAssignedFacultyForCourseOrAssignment(
                     s.courseId,
@@ -417,11 +424,11 @@ export const StudentSubmissions: React.FC<StudentSubmissionsProps> = ({
                       </td>
                     </tr>
                   );
-                })
-              )}
+                })}
             </tbody>
           </table>
         </div>
+        )}
       </div>
 
       {/* Delete Submission Confirmation Modal */}
@@ -555,5 +562,6 @@ export const StudentSubmissions: React.FC<StudentSubmissionsProps> = ({
         submission={selectedMetadataSubmission}
       />
     </div>
+    </PullToRefresh>
   );
 };

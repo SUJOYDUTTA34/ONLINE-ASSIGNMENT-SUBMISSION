@@ -126,13 +126,23 @@ export function getAuthenticatedFileUrl(
 
 export async function registerUserOnServer(
   payload: Record<string, unknown>
-): Promise<{ success: boolean; sessionToken?: string; networkError?: boolean; error?: string }> {
+): Promise<{
+  success: boolean;
+  institutionalId?: string;
+  sessionToken?: string;
+  networkError?: boolean;
+  error?: string;
+}> {
   try {
-    const res = await fetch(getApiUrl('/api/db/users'), {
-      method: 'POST',
-      headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify(payload),
-    });
+    const res = await fetchWithTimeout(
+      getApiUrl('/api/db/users'),
+      {
+        method: 'POST',
+        headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
+        body: JSON.stringify(payload),
+      },
+      25000
+    );
     const json = await safeJsonResponse(res);
     if (!json) {
       return { success: false, error: `Unexpected server response (HTTP ${res.status}).` };
@@ -153,13 +163,56 @@ export async function registerUserOnServer(
   }
 }
 
+type ServerWakingListener = (waking: boolean) => void;
+const serverWakingListeners = new Set<ServerWakingListener>();
+let activeSlowRequests = 0;
+
+function notifyServerWaking() {
+  const isWaking = activeSlowRequests > 0;
+  serverWakingListeners.forEach((cb) => {
+    try {
+      cb(isWaking);
+    } catch {}
+  });
+}
+
+export function subscribeServerWaking(listener: ServerWakingListener): () => void {
+  serverWakingListeners.add(listener);
+  listener(activeSlowRequests > 0);
+  return () => {
+    serverWakingListeners.delete(listener);
+  };
+}
+
 async function fetchWithTimeout(
   input: string,
   init: RequestInit = {},
   timeoutMs = 12000
 ): Promise<Response> {
+  let slowMarked = false;
+  const slowTimer =
+    typeof window !== 'undefined'
+      ? window.setTimeout(() => {
+          slowMarked = true;
+          activeSlowRequests += 1;
+          notifyServerWaking();
+        }, 3000)
+      : null;
+
+  const clearSlow = () => {
+    if (slowTimer !== null) clearTimeout(slowTimer);
+    if (slowMarked) {
+      activeSlowRequests = Math.max(0, activeSlowRequests - 1);
+      notifyServerWaking();
+    }
+  };
+
   if (typeof AbortController === 'undefined') {
-    return fetch(input, init);
+    try {
+      return await fetch(input, init);
+    } finally {
+      clearSlow();
+    }
   }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -167,6 +220,7 @@ async function fetchWithTimeout(
     return await fetch(input, { ...init, signal: controller.signal });
   } finally {
     clearTimeout(timer);
+    clearSlow();
   }
 }
 
@@ -566,8 +620,34 @@ export function clearHumanChallengePool(): void {
   humanChallengePool.length = 0;
 }
 
+let warmupPingStarted = false;
+
 export function warmupBackendConnection(): void {
   if (typeof fetch === 'undefined') return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  if (!warmupPingStarted) {
+    warmupPingStarted = true;
+    // Silent non-blocking wake-up ping for Render cold start
+    void fetch(getApiUrl('/health'), {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    })
+      .then((res) => {
+        if (!res.ok) {
+          return fetch(getApiUrl('/api/db/health'), {
+            method: 'GET',
+            headers: { Accept: 'application/json' },
+          });
+        }
+        return res;
+      })
+      .catch(() => {
+        void fetch(getApiUrl('/api/db/health'), {
+          method: 'GET',
+          headers: { Accept: 'application/json' },
+        }).catch(() => {});
+      });
+  }
   void prefetchHumanChallenges(3);
 }
 
@@ -1020,7 +1100,8 @@ export async function verifyCredentialsWithServer(
   identifier: string,
   password: string,
   humanProof?: { challengeToken?: string; challengeAnswer?: string; honeypot?: string },
-  preferredRole?: 'student' | 'admin_or_faculty'
+  preferredRole?: 'student' | 'admin_or_faculty',
+  isMobileClient = false
 ): Promise<{
   valid: boolean;
   notFound?: boolean;
@@ -1050,6 +1131,7 @@ export async function verifyCredentialsWithServer(
           identifier,
           password,
           ...(preferredRole ? { preferredRole } : {}),
+          ...(isMobileClient ? { clientPlatform: 'mobile' } : {}),
           ...(humanProof || {}),
         }),
       },

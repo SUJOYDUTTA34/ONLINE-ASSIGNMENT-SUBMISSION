@@ -23,7 +23,13 @@ import {
   fetchServerSessionStatus,
   resetVisitorSession,
 } from '../services/dbSync';
-import { verifyPassword, getStoredCredentialHash, setStoredCredentialHash, generateInstitutionalId } from '../lib/security';
+import {
+  verifyPassword,
+  getStoredCredentialHash,
+  setStoredCredentialHash,
+  generateInstitutionalId,
+} from '../lib/security';
+import { isNativeMobileApp } from '../lib/mobile';
 import {
   createSessionToken,
   verifySessionToken,
@@ -56,6 +62,7 @@ export interface ResetPasswordRequestResult {
 
 export interface LoginResult {
   success: boolean;
+  botBlocked?: boolean;
   requiresTwoFactor?: boolean;
   challengeId?: string;
   twoFactorMethod?: string;
@@ -119,7 +126,14 @@ interface AuthContextType {
   }>;
   disconnectTelegramAccount: () => Promise<{ success: boolean; twoFactorMethod?: string; message?: string }>;
   loginWithGoogle: () => Promise<{ success: boolean; message?: string }>;
-  register: (data: Partial<User> & { password?: string }) => Promise<{ success: boolean; message?: string }>;
+  register: (
+    data: Partial<User> & { password?: string; facultyInviteCode?: string }
+  ) => Promise<{
+    success: boolean;
+    message?: string;
+    institutionalId?: string;
+    approvalNotice?: string;
+  }>;
   logout: () => void;
   switchDemoUser: (role: UserRole) => void;
   updateProfile: (updatedData: Partial<User>) => Promise<boolean>;
@@ -145,6 +159,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   // then pre-warm anti-bot challenges and sync database silently in the background.
   useEffect(() => {
     let cancelled = false;
+    // Wake Render backend immediately on app launch while session restores
+    warmupBackendConnection();
 
     async function restoreSessionFast() {
       // 1. Instant local initialization & cryptographic session restore (no network wait)
@@ -217,10 +233,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
 
-      // 2. Pre-warm backend & sync DB silently in the background (never blocks initial paint)
+      // 2. Sync DB silently in the background (never blocks initial paint)
       setTimeout(() => {
         if (cancelled) return;
-        warmupBackendConnection();
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
         storage
           .syncFromDatabase()
           .then((synced) => {
@@ -312,13 +328,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     // 1. Verify against live MySQL/TiDB / server store with anti-bot proof
     let foundUser: User | undefined;
-    const serverAuth = await verifyCredentialsWithServer(identifier, cleanPass, humanProof, preferredRole);
+    const serverAuth = await verifyCredentialsWithServer(
+      identifier,
+      cleanPass,
+      humanProof,
+      preferredRole,
+      isNativeMobileApp()
+    );
 
     if (serverAuth) {
       if (serverAuth.botBlocked) {
         setIsLoading(false);
         return {
           success: false,
+          botBlocked: true,
           message: serverAuth.error || 'Please complete the "I\'m not a robot" check first.',
         };
       }
@@ -546,7 +569,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return { success: false, message: 'Google Sign-In is not configured.' };
   };
 
-  const register = async (data: Partial<User> & { password?: string }) => {
+  const register = async (
+    data: Partial<User> & { password?: string; facultyInviteCode?: string }
+  ) => {
     setIsLoading(true);
 
     if (!data.email || !data.name) {
@@ -571,12 +596,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const depts = storage.getDepartments();
     const dept = depts.find((d) => d.id === data.departmentId) || depts[0];
 
-    if (!data.password || data.password.trim().length < 6) {
+    const cleanPassword = (data.password || '').trim();
+    if (cleanPassword.length < 8 || !/[A-Za-z]/.test(cleanPassword) || !/\d/.test(cleanPassword)) {
       setIsLoading(false);
-      return { success: false, message: 'Password must be at least 6 characters long.' };
+      return {
+        success: false,
+        message: 'Password must be at least 8 characters and include at least 1 letter and 1 number.',
+      };
     }
 
-    const hashedPassword = await hashPassword(data.password.trim());
+    const cleanPhone = typeof data.phone === 'string' && data.phone.trim() ? data.phone.trim() : undefined;
+    const hashedPassword = await hashPassword(cleanPassword);
 
     const takenIds = storage
       .getUsers()
@@ -596,7 +626,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             ? 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80'
             : 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80',
       status: 'active',
-      phone: data.phone || '+91 98765 43210',
+      ...(cleanPhone ? { phone: cleanPhone } : {}),
       departmentId: dept.id,
       departmentName: dept.name,
       studentIdNumber: role === 'student' ? (data.studentIdNumber || autoGeneratedId) : undefined,
@@ -612,12 +642,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const serverReg = await registerUserOnServer({
       ...newUser,
       passwordHash: hashedPassword,
+      ...(data.facultyInviteCode ? { facultyInviteCode: data.facultyInviteCode } : {}),
       ...((data as any).adminPasskey ? { adminPasskey: (data as any).adminPasskey } : {}),
     });
     if (!serverReg.success && (role === 'admin' || !serverReg.networkError)) {
       setIsLoading(false);
       return { success: false, message: serverReg.error || 'Registration failed.' };
     }
+
+    if (serverReg.institutionalId) {
+      if (role === 'student') {
+        newUser.studentIdNumber = serverReg.institutionalId;
+      } else {
+        newUser.employeeIdNumber = serverReg.institutionalId;
+      }
+    }
+    const finalId = newUser.studentIdNumber || newUser.employeeIdNumber || autoGeneratedId;
 
     storage.saveUser(newUser, undefined, true);
     if (serverReg.sessionToken) {
@@ -635,7 +675,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       email: newUser.email,
       name: newUser.name,
       role: newUser.role,
-      identifier: newUser.studentIdNumber || newUser.employeeIdNumber,
+      identifier: finalId,
       departmentName: newUser.departmentName,
     });
     recordLoginAndNotify(newUser);
@@ -657,12 +697,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       action: 'USER_REGISTERED',
       entityType: 'Auth',
       entityId: newUser.id,
-      details: `New ${newUser.role} self-registered with identifier ${newUser.studentIdNumber || newUser.employeeIdNumber}`,
+      details: `New ${newUser.role} self-registered with identifier ${finalId}`,
       ipAddress: '127.0.0.1',
     });
 
     setIsLoading(false);
-    return { success: true };
+    return {
+      success: true,
+      institutionalId: finalId,
+      ...(role === 'faculty' && !data.facultyInviteCode?.trim()
+        ? {
+            approvalNotice:
+              'Faculty account created. Unverified faculty profiles may require department admin review for restricted courses.',
+          }
+        : {}),
+    };
   };
 
   const logout = () => {

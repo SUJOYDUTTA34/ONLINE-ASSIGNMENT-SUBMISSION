@@ -5,10 +5,22 @@ import { initVisitorTracking } from './services/dbSync';
 import { LandingPage } from './components/public/LandingPage';
 import { Eye } from 'lucide-react';
 import { isPublicDestination } from './components/public/navigation';
-import { isNativeMobileApp, registerAndroidBackHandler } from './lib/mobile';
+import {
+  getInitialDeepLinkFromWindow,
+  hasSeenMobileOnboarding,
+  hideNativeSplashScreen,
+  isNativeMobileApp,
+  markMobileOnboardingSeen,
+  MobileDeepLinkTarget,
+  registerAndroidBackHandler,
+  subscribeDeepLinks,
+} from './lib/mobile';
 
 const MobileAppEntry = lazy(() =>
   import('./components/mobile/MobileAppEntry').then((m) => ({ default: m.MobileAppEntry }))
+);
+const MobileOnboarding = lazy(() =>
+  import('./components/mobile/MobileOnboarding').then((m) => ({ default: m.MobileOnboarding }))
 );
 
 const AuthModal = lazy(() =>
@@ -88,11 +100,31 @@ class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, Er
 
 const AppContent: React.FC = () => {
   const { user, isAuthenticated, isRestoring, logout } = useAuth();
+  const isNativeApp = isNativeMobileApp();
 
   // Auth Modals
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register'>('login');
   const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false);
+  const [onboardingSeen, setOnboardingSeen] = useState<boolean>(() =>
+    hasSeenMobileOnboarding()
+  );
+  const [deepLinkTarget, setDeepLinkTarget] = useState<MobileDeepLinkTarget | null>(() =>
+    getInitialDeepLinkFromWindow()
+  );
+
+  // Hold native Capacitor SplashScreen until session restore finishes
+  useEffect(() => {
+    if (!isRestoring) {
+      hideNativeSplashScreen();
+    }
+  }, [isRestoring]);
+
+  useEffect(() => {
+    return subscribeDeepLinks((target) => {
+      setDeepLinkTarget(target);
+    });
+  }, []);
 
   // Allow authenticated users to view the marketing landing page if they wish
   const [viewLandingWhenAuth, setViewLandingWhenAuth] = useState<boolean>(() => {
@@ -164,6 +196,10 @@ const AppContent: React.FC = () => {
   }, [forgotPasswordOpen, authModalOpen, isAuthenticated, viewLandingWhenAuth]);
 
   if (isRestoring) {
+    if (isNativeApp) {
+      // Keep native Capacitor splash screen covering viewport until auth check resolves
+      return <div className="min-h-dvh bg-[#070b14]" aria-hidden="true" />;
+    }
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200">
         <div className="flex flex-col items-center gap-3">
@@ -186,8 +222,6 @@ const AppContent: React.FC = () => {
     setAuthModalOpen(true);
   };
 
-  const isNativeApp = isNativeMobileApp();
-
   // If user is authenticated and hasn't chosen to view landing page (native app never leaves to marketing site)
   if (isAuthenticated && user && (isNativeApp || !viewLandingWhenAuth)) {
     return (
@@ -200,6 +234,8 @@ const AppContent: React.FC = () => {
           }
         >
           <Layout
+            deepLinkTarget={deepLinkTarget}
+            onConsumeDeepLink={() => setDeepLinkTarget(null)}
             onLogoutToLanding={() => {
               logout();
               setViewLandingWhenAuth(false);
@@ -225,8 +261,21 @@ const AppContent: React.FC = () => {
     );
   }
 
-  // Native Mobile App Entry View (Sign In / Register directly without website marketing page)
+  // Native Mobile App Entry View (First-time onboarding -> Institutional Login)
   if (isNativeApp) {
+    if (!onboardingSeen) {
+      return (
+        <Suspense fallback={<div className="min-h-dvh bg-[#070b14]" />}>
+          <MobileOnboarding
+            onComplete={() => {
+              markMobileOnboardingSeen();
+              setOnboardingSeen(true);
+            }}
+          />
+        </Suspense>
+      );
+    }
+
     return (
       <div className="min-h-dvh bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors">
         <Suspense

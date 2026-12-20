@@ -8,7 +8,7 @@ import { InteractiveHoverButton } from '@/components/ui/interactive-hover-button
 import { ShinyButton } from '@/components/ui/shiny-button';
 import { ProgressBar } from '@/components/ui/progress-bar';
 import { SonarGrid } from '@/components/ui/sonar-grid';
-import webpageLogo from '../../assets/images/webpage_logo_1791176307030.jpg';
+import webpageLogo from '../../assets/images/scholaris-logo.jpg';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { ContactAuthorityView } from '../common/ContactAuthorityView';
 import {

@@ -1,7 +1,7 @@
 import React from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { useAuth } from '../../context/AuthContext';
-import webpageLogo from '../../assets/images/webpage_logo_1791176307030.jpg';
+import webpageLogo from '../../assets/images/scholaris-logo.jpg';
 import { UserAvatar } from '../common/UserAvatar';
 import {
   LayoutDashboard,

@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
 import { useAuth } from '../../context/AuthContext';
+import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
 import { Assignment, Submission } from '../../types';
 import { ProgressBar } from '@/components/ui/progress-bar';
+import { PullToRefresh } from '../common/PullToRefresh';
 import {
   GraduationCap,
   FileText,
@@ -43,6 +45,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   onViewCoursesTab,
 }) => {
   const { user } = useAuth();
+  const { notifications, unreadCount } = useNotifications();
   const [submissionSearchQuery, setSubmissionSearchQuery] = useState('');
   const [selectedReceiptSubmission, setSelectedReceiptSubmission] = useState<Submission | null>(null);
   const [, setSyncTick] = useState(0);
@@ -86,16 +89,35 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   const gradedCount = studentSubmissions.filter((s) => s.status === 'graded').length;
   const pendingAssignments = Math.max(0, totalAssignments - submittedCount);
 
-  // Upcoming deadlines (within next 7 days or not yet submitted)
+  // Upcoming deadlines sorted by unsubmitted first, then nearest due date
   const now = new Date();
+  const sortedUpcomingAssignments = [...allAssignments].sort((a, b) => {
+    const aSubmitted = studentSubmissions.some((s) => s.assignmentId === a.id);
+    const bSubmitted = studentSubmissions.some((s) => s.assignmentId === b.id);
+    if (aSubmitted !== bSubmitted) return aSubmitted ? 1 : -1;
+    return new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime();
+  });
+
   const upcomingDeadlines = allAssignments.filter((a) => {
     const isSubmitted = studentSubmissions.some((s) => s.assignmentId === a.id);
     return !isSubmitted;
   }).length;
 
-  const recentNotifications = storage.getNotifications(user.id).slice(0, 5);
+  const unreadGradeAlerts = notifications.filter(
+    (n) => !n.isRead && (n.actionTab === 'grades' || /grade|marked|evaluated/i.test(`${n.title} ${n.message}`))
+  ).length;
+
+  const recentNotifications = notifications.length > 0
+    ? notifications.slice(0, 5)
+    : storage.getNotifications(user.id).slice(0, 5);
+
+  const handlePullRefresh = async () => {
+    await storage.syncFromDatabaseDetailed();
+    setSyncTick((t) => t + 1);
+  };
 
   return (
+    <PullToRefresh onRefresh={handlePullRefresh}>
     <div id="student-dashboard" className="space-y-6">
       {/* Welcome Section */}
       <motion.div
@@ -127,6 +149,16 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            <motion.button
+              whileHover={{ scale: 1.03 }}
+              whileTap={{ scale: 0.97 }}
+              id="student-quick-submit-hero-cta"
+              onClick={onOpenQuickSubmit}
+              className="px-4 py-2.5 rounded-xl bg-white text-blue-900 hover:bg-blue-50 text-xs font-bold transition-all shadow-md flex items-center gap-2 cursor-pointer"
+            >
+              <UploadCloud className="w-4 h-4 text-blue-600" />
+              Quick Submit
+            </motion.button>
             {onViewCoursesTab && (
               <motion.button
                 whileHover={{ scale: 1.03 }}
@@ -158,6 +190,11 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
             >
               <Award className="w-4 h-4 text-amber-300" />
               Gradebook
+              {unreadGradeAlerts > 0 && (
+                <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-extrabold leading-none">
+                  {unreadGradeAlerts}
+                </span>
+              )}
             </motion.button>
           </div>
         </div>
@@ -195,7 +232,10 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                 Pending: <strong>{pendingAssignments}</strong>
               </span>
               <span className="px-3 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200/60 dark:border-rose-800/60">
-                Overdue: <strong>{allAssignments.filter((a) => !studentSubmissions.some((s) => s.assignmentId === a.id) && new Date() > new Date(a.dueAt)).length}</strong>
+                Overdue: <strong>{allAssignments.filter((a) => !studentSubmissions.some((s) => s.assignmentId === a.id) && now > new Date(a.dueAt)).length}</strong>
+              </span>
+              <span className="px-3 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60">
+                Unread Notices: <strong>{unreadCount}</strong>
               </span>
             </div>
           </div>
@@ -205,7 +245,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
               <motion.button
                 whileHover={{ scale: 1.02 }}
                 whileTap={{ scale: 0.98 }}
-                id="dashboard-card-view-courses-btn"
+                id="student-view-courses-cta"
                 onClick={onViewCoursesTab}
                 className="px-6 py-3.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs shadow-xs flex items-center justify-center gap-2 cursor-pointer transition-colors"
               >
@@ -221,7 +261,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
               className="px-6 py-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-md shadow-blue-600/20 flex items-center justify-center gap-2 cursor-pointer transition-colors"
             >
               <UploadCloud className="w-4 h-4" />
-              [View Assignments]
+              Quick Submit
             </motion.button>
           </div>
         </div>
@@ -331,13 +371,13 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
           transition={{ duration: 0.3, delay: 0.2 }}
           className="lg:col-span-2 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden"
         >
-          <div className="p-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+          <div className="p-5 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-bold text-slate-900 dark:text-white">
                 Upcoming & Active Assignments
               </h2>
               <p className="text-xs text-slate-400">
-                Track your due dates and submission statuses
+                Sorted by nearest deadline first
               </p>
             </div>
             <div className="flex items-center gap-2">
@@ -347,15 +387,88 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                 className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
               >
                 <UploadCloud className="w-3.5 h-3.5" />
-                Submit Assignment
+                Quick Submit
               </button>
               <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-lg">
-                {allAssignments.length} Assignments
+                {sortedUpcomingAssignments.length} Assignments
               </span>
             </div>
           </div>
 
-          <div className="overflow-x-auto">
+          {/* Mobile Card List (360px - 639px) */}
+          <div className="sm:hidden divide-y divide-slate-100 dark:divide-slate-800/80">
+            {sortedUpcomingAssignments.length === 0 ? (
+              <div className="py-10 px-4 text-center text-xs text-slate-400">
+                {enrolledCourses.length === 0
+                  ? 'No enrolled courses found. Tap "My Courses" to enroll.'
+                  : 'No active assignments posted for your enrolled courses.'}
+              </div>
+            ) : (
+              sortedUpcomingAssignments.map((asg) => {
+                const submission = studentSubmissions.find((s) => s.assignmentId === asg.id);
+                const isOverdue = now > new Date(asg.dueAt);
+
+                return (
+                  <div key={asg.id} className="p-4 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wide">
+                          {asg.courseCode}
+                        </span>
+                        <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                          {asg.title}
+                        </p>
+                      </div>
+                      <span
+                        className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          submission
+                            ? submission.status === 'graded'
+                              ? 'bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300'
+                              : 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
+                            : isOverdue
+                            ? 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300'
+                            : 'bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300'
+                        }`}
+                      >
+                        {submission
+                          ? submission.status === 'graded'
+                            ? `Graded ${submission.grade?.marksObtained}/${asg.maxMarks}`
+                            : 'Submitted'
+                          : isOverdue
+                          ? 'Past Due'
+                          : `Due ${new Date(asg.dueAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}`}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Max {asg.maxMarks} marks
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onSelectAssignment(asg)}
+                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                        >
+                          View
+                        </button>
+                        {(!submission || asg.allowResubmission) && (
+                          <button
+                            type="button"
+                            onClick={() => onOpenSubmitModal(asg)}
+                            className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-[11px] font-bold cursor-pointer"
+                          >
+                            {submission ? 'Resubmit' : 'Submit'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          <div className="hidden sm:block overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[10px] font-bold border-b border-slate-100 dark:border-slate-800">
                 <tr>
@@ -367,7 +480,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                {allAssignments.length === 0 ? (
+                {sortedUpcomingAssignments.length === 0 ? (
                   <tr>
                     <td colSpan={5} className="py-10 text-center text-slate-400">
                       {enrolledCourses.length === 0 ? (
@@ -383,9 +496,9 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                     </td>
                   </tr>
                 ) : (
-                  allAssignments.map((asg) => {
+                  sortedUpcomingAssignments.map((asg) => {
                     const submission = studentSubmissions.find((s) => s.assignmentId === asg.id);
-                    const isOverdue = new Date() > new Date(asg.dueAt);
+                    const isOverdue = now > new Date(asg.dueAt);
 
                     let statusBadge = (
                       <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
@@ -492,7 +605,9 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                 Recent Activity
               </h2>
             </div>
-            <span className="text-[10px] text-slate-400 font-medium">Real-time alerts</span>
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
+              {unreadCount} unread
+            </span>
           </div>
 
           <div className="space-y-3">
@@ -543,9 +658,9 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-3 w-full md:w-auto">
             {/* Search Input Bar */}
-            <div className="relative min-w-[260px] sm:min-w-[320px]">
+            <div className="relative flex-1 min-w-0 sm:min-w-[280px]">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 id="submission-search-input"
@@ -573,7 +688,37 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
           </div>
         </div>
 
-        {/* Results Table */}
+        {/* Results Empty State or Table */}
+        {filteredSubmissions.length === 0 ? (
+          <div className="py-10 px-4 text-center text-slate-400">
+            {submissionSearchQuery ? (
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  No submissions matching &ldquo;{submissionSearchQuery}&rdquo;
+                </p>
+                <p className="text-[11px] text-slate-400 max-w-xs mx-auto">
+                  Check for spelling errors or try searching with a receipt prefix (e.g. REC).
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setSubmissionSearchQuery('')}
+                  className="mt-2 px-3 py-1 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                >
+                  Clear Search
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  No Coursework Submissions Yet
+                </p>
+                <p className="text-[11px] text-slate-400 max-w-xs mx-auto">
+                  When you submit assignments, your verifiable digital receipts and file records will appear here.
+                </p>
+              </div>
+            )}
+          </div>
+        ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[10px] font-bold border-b border-slate-100 dark:border-slate-800">
@@ -587,39 +732,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
-              {filteredSubmissions.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="py-12 text-center text-slate-400">
-                    {submissionSearchQuery ? (
-                      <div className="space-y-2">
-                        <p className="font-semibold text-slate-700 dark:text-slate-300">
-                          No submissions matching &ldquo;{submissionSearchQuery}&rdquo;
-                        </p>
-                        <p className="text-[11px] text-slate-400">
-                          Check for spelling errors or try searching with a receipt prefix (e.g. REC).
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => setSubmissionSearchQuery('')}
-                          className="mt-2 px-3 py-1 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
-                        >
-                          Clear Search
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="space-y-2">
-                        <p className="font-semibold text-slate-700 dark:text-slate-300">
-                          No Coursework Submissions Yet
-                        </p>
-                        <p className="text-[11px] text-slate-400 max-w-sm mx-auto">
-                          When you submit assignments, your verifiable digital receipts and file records will appear here.
-                        </p>
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              ) : (
-                filteredSubmissions.map((sub) => {
+              {filteredSubmissions.map((sub) => {
                   const evaluator = storage.getAssignedFacultyForCourseOrAssignment(
                     sub.courseId,
                     sub.assignmentId,
@@ -698,11 +811,11 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                       </td>
                     </tr>
                   );
-                })
-              )}
+                })}
             </tbody>
           </table>
         </div>
+        )}
       </motion.div>
 
       {/* Interactive Receipt Modal */}
@@ -712,5 +825,6 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
         onClose={() => setSelectedReceiptSubmission(null)}
       />
     </div>
+    </PullToRefresh>
   );
 };

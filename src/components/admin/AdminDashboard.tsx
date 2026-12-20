@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
+import { PullToRefresh } from '../common/PullToRefresh';
 import {
   fetchAccountDeletionRequests,
   fetchLoginSessions,
@@ -201,6 +202,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   ];
 
   return (
+    <PullToRefresh onRefresh={() => loadLiveAdminFeeds(true)}>
     <div id="admin-dashboard" className="space-y-6">
       {/* Admin Hero Banner */}
       <motion.div
@@ -393,12 +395,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       </div>
 
       {/* Quick Admin Actions */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
         {[
-          { label: 'User Directory', desc: 'Add, delete & approve users', icon: Users, tab: 'users' },
+          { label: 'Users', desc: 'Add, delete & approve users', icon: Users, tab: 'users' },
+          { label: 'Courses', desc: 'Manage courses & faculty', icon: BookOpen, tab: 'courses' },
+          { label: 'Reports', desc: 'View institutional analytics', icon: FileSpreadsheet, tab: 'reports' },
           { label: 'Departments', desc: 'Manage academic units', icon: Building2, tab: 'departments' },
-          { label: 'Course Catalog', desc: 'Manage courses & faculty', icon: BookOpen, tab: 'courses' },
-          { label: 'System Reports', desc: 'View institutional analytics', icon: FileSpreadsheet, tab: 'reports' },
         ].map((item) => (
           <button
             key={item.tab}
@@ -558,5 +560,6 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         <VisitorCompactTable visitors={visitorLogs} maxRows={8} />
       </div>
     </div>
+    </PullToRefresh>
   );
 };

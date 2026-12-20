@@ -1345,7 +1345,9 @@ export function createDbRouter(): express.Router {
       const prefix = requestedRole === "student" ? "STU" : requestedRole === "admin" ? "ADM" : "FAC";
       return `${prefix}-${new Date().getFullYear()}-${crypto.randomInt(1000, 10000)}`;
     };
-    const resolvedInstitutionalId =
+    const requestedPhone =
+      typeof u.phone === "string" && u.phone.trim() ? u.phone.trim() : null;
+    const proposedInstitutionalId =
       String(u.studentIdNumber || u.employeeIdNumber || "").trim() || fallbackInstitutionalId();
 
     const isSessionAdmin = req.authUser?.role === "admin";
@@ -1372,7 +1374,13 @@ export function createDbRouter(): express.Router {
       return null;
     };
 
-    const upsertLocal = (): { ok: boolean; isNew?: boolean; status?: number; error?: string } => {
+    const upsertLocal = (): {
+      ok: boolean;
+      isNew?: boolean;
+      institutionalId?: string;
+      status?: number;
+      error?: string;
+    } => {
       const store = getLocalStore();
       const idx = store.users.findIndex((item) => item.id === userId);
       const existing = idx >= 0 ? store.users[idx] : null;
@@ -1411,6 +1419,17 @@ export function createDbRouter(): express.Router {
           });
         }
 
+        let finalInstitutionalId = proposedInstitutionalId;
+        const idTaken = (candidate: string) =>
+          store.users.some(
+            (item) =>
+              (item.studentIdNumber && item.studentIdNumber.toLowerCase() === candidate.toLowerCase()) ||
+              (item.employeeIdNumber && item.employeeIdNumber.toLowerCase() === candidate.toLowerCase())
+          );
+        while (idTaken(finalInstitutionalId)) {
+          finalInstitutionalId = fallbackInstitutionalId();
+        }
+
         const record = {
           ...u,
           id: userId,
@@ -1418,15 +1437,16 @@ export function createDbRouter(): express.Router {
           email: userEmail,
           role: requestedRole,
           status: requestedStatus,
+          phone: requestedPhone || undefined,
           departmentId: deptId,
           departmentName:
             u.departmentName ||
             store.departments.find((d) => d.id === deptId)?.name ||
             "Computer Science Department",
-          studentIdNumber: resolvedInstitutionalId,
+          studentIdNumber: requestedRole === "student" ? finalInstitutionalId : undefined,
           employeeIdNumber:
             requestedRole !== "student"
-              ? resolvedInstitutionalId
+              ? finalInstitutionalId
               : undefined,
           joinedDate: toIsoString(u.joinedDate),
           createdAt: toIsoString(u.createdAt || u.joinedDate),
@@ -1434,10 +1454,11 @@ export function createDbRouter(): express.Router {
         };
         delete (record as any).password;
         delete (record as any).adminPasskey;
+        delete (record as any).facultyInviteCode;
         delete (record as any).actorId;
         store.users.unshift(record);
         saveLocalStore();
-        return { ok: true, isNew: true };
+        return { ok: true, isNew: true, institutionalId: finalInstitutionalId };
       }
 
       if (!req.authUser) {
@@ -1477,6 +1498,7 @@ export function createDbRouter(): express.Router {
           safeRole !== "student"
             ? u.employeeIdNumber || u.studentIdNumber || existing.employeeIdNumber
             : undefined,
+        phone: requestedPhone || undefined,
         joinedDate: toIsoString(existing.joinedDate || u.joinedDate),
         createdAt: toIsoString(existing.createdAt || u.createdAt || u.joinedDate),
         passwordHash: existing.passwordHash,
@@ -1492,7 +1514,11 @@ export function createDbRouter(): express.Router {
         return res.status(localRes.status || 400).json({ success: false, error: localRes.error });
       }
       const token = localRes.isNew ? createdSessionToken() : undefined;
-      return res.json({ success: true, ...(token ? { sessionToken: token } : {}) });
+      return res.json({
+        success: true,
+        ...(localRes.institutionalId ? { institutionalId: localRes.institutionalId } : {}),
+        ...(token ? { sessionToken: token } : {}),
+      });
     }
 
     try {
@@ -1539,6 +1565,16 @@ export function createDbRouter(): express.Router {
           );
         }
 
+        let finalInstitutionalId = proposedInstitutionalId;
+        for (let attempt = 0; attempt < 5; attempt++) {
+          const [idDupRows]: any = await db.query(
+            "SELECT id FROM users WHERE LOWER(COALESCE(student_id_number, '')) = LOWER(?) LIMIT 1",
+            [finalInstitutionalId]
+          );
+          if (!idDupRows || idDupRows.length === 0) break;
+          finalInstitutionalId = fallbackInstitutionalId();
+        }
+
         await db.query(
           `INSERT INTO users (
             id, name, email, password_hash, role, status, department_id,
@@ -1555,7 +1591,7 @@ export function createDbRouter(): express.Router {
             requestedRole,
             requestedStatus,
             deptId,
-            resolvedInstitutionalId,
+            finalInstitutionalId,
             u.semester ?? null,
             u.program || null,
             u.designation || null,
@@ -1565,7 +1601,7 @@ export function createDbRouter(): express.Router {
             u.researchInterests || null,
             u.phdMphilTitle || null,
             u.institution || null,
-            u.phone || null,
+            requestedPhone,
             u.address || null,
             u.bio || null,
             u.avatarUrl || null,
@@ -1583,7 +1619,11 @@ export function createDbRouter(): express.Router {
         });
         void syncTwoFactorStatusRow(userId);
         const token = createdSessionToken();
-        return res.json({ success: true, ...(token ? { sessionToken: token } : {}) });
+        return res.json({
+          success: true,
+          institutionalId: finalInstitutionalId,
+          ...(token ? { sessionToken: token } : {}),
+        });
       }
 
       if (!req.authUser) {
@@ -5687,24 +5727,73 @@ export function createDbRouter(): express.Router {
     }
   });
 
+  // Track consecutive failed mobile login attempts per IP so robot check triggers after 2 failures
+  const mobileFailedLogins = new Map<string, { count: number; updatedAt: number }>();
+  const getMobileFailedCount = (ip: string): number => {
+    const rec = mobileFailedLogins.get(ip);
+    if (!rec) return 0;
+    if (Date.now() - rec.updatedAt > 15 * 60 * 1000) {
+      mobileFailedLogins.delete(ip);
+      return 0;
+    }
+    return rec.count;
+  };
+  const recordMobileFailedLogin = (ip: string) => {
+    const cur = getMobileFailedCount(ip);
+    mobileFailedLogins.set(ip, { count: cur + 1, updatedAt: Date.now() });
+    if (mobileFailedLogins.size > 5000) {
+      const now = Date.now();
+      for (const [k, v] of mobileFailedLogins.entries()) {
+        if (now - v.updatedAt > 15 * 60 * 1000) mobileFailedLogins.delete(k);
+      }
+    }
+  };
+  const clearMobileFailedLogin = (ip: string) => {
+    mobileFailedLogins.delete(ip);
+  };
+
   // Verify credentials directly against MySQL/TiDB or persistent local JSON store
   router.post("/auth/verify-credentials", async (req, res) => {
     try {
-      const { identifier, password, challengeToken, challengeAnswer, honeypot, preferredRole } = req.body || {};
-      const clientIp = extractClientIp(req);
-
-      const humanCheck = verifyHumanChallenge({
+      const {
+        identifier,
+        password,
         challengeToken,
         challengeAnswer,
         honeypot,
-        clientIp,
-      });
-      if (!humanCheck.valid) {
+        preferredRole,
+        clientPlatform,
+      } = req.body || {};
+      const clientIp = extractClientIp(req);
+
+      if (honeypot && String(honeypot).trim() !== "") {
         return res.status(403).json({
           valid: false,
           botBlocked: true,
-          error: humanCheck.error,
+          error: "Bot activity detected and blocked by firewall.",
         });
+      }
+
+      const isMobileRoutineAttempt =
+        clientPlatform === "mobile" &&
+        !String(challengeToken || "").trim() &&
+        !String(challengeAnswer || "").trim() &&
+        getMobileFailedCount(clientIp) < 2;
+
+      if (!isMobileRoutineAttempt) {
+        const humanCheck = verifyHumanChallenge({
+          challengeToken,
+          challengeAnswer,
+          honeypot,
+          clientIp,
+        });
+        if (!humanCheck.valid) {
+          return res.status(403).json({
+            valid: false,
+            botBlocked: true,
+            error: humanCheck.error,
+          });
+        }
       }
 
       if (!identifier || !password) {
@@ -5895,10 +5984,16 @@ export function createDbRouter(): express.Router {
       }
 
       if (isNotFound) {
+        if (clientPlatform === "mobile") {
+          recordMobileFailedLogin(clientIp);
+        }
         return res.json({ valid: false, notFound: true });
       }
 
       if (!isValid && matchUser) {
+        if (clientPlatform === "mobile") {
+          recordMobileFailedLogin(clientIp);
+        }
         getRequestTelemetry(req)
           .then((telemetry) => {
             const alertMail = buildSecurityAlertEmail({
@@ -5923,6 +6018,8 @@ export function createDbRouter(): express.Router {
           error: "Your account has been deactivated by the system administrator.",
         });
       }
+
+      clearMobileFailedLogin(clientIp);
 
       const { passwordHash, password_hash, password: _p, ...safeUser } = matchUser;
       const twoFactorEnabled = Boolean(safeUser.twoFactorEnabled);

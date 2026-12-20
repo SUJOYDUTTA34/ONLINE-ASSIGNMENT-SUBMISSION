@@ -13,7 +13,13 @@ import {
   Filter,
 } from 'lucide-react';
 
-export const NotificationsView: React.FC = () => {
+interface NotificationsViewProps {
+  onSelectNotificationTarget?: (tab: string) => void;
+}
+
+export const NotificationsView: React.FC<NotificationsViewProps> = ({
+  onSelectNotificationTarget,
+}) => {
   const { notifications, markAsRead, markAllAsRead, clearAll } = useNotifications();
   const { user } = useAuth();
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
@@ -112,7 +118,12 @@ export const NotificationsView: React.FC = () => {
           filtered.map((item) => (
             <div
               key={item.id}
-              onClick={() => markAsRead(item.id)}
+              onClick={() => {
+                markAsRead(item.id);
+                if (item.actionTab && onSelectNotificationTarget) {
+                  onSelectNotificationTarget(item.actionTab);
+                }
+              }}
               className={`p-4 transition-colors flex items-start gap-3.5 cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/60 ${
                 !item.isRead ? 'bg-blue-50/40 dark:bg-blue-950/20' : ''
               }`}

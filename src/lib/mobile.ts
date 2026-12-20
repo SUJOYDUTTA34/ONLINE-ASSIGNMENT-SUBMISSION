@@ -1,6 +1,8 @@
+import { useEffect, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
+import { Network } from '@capacitor/network';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { StatusBar, Style } from '@capacitor/status-bar';
 
@@ -8,8 +10,20 @@ export const ANDROID_APK_DOWNLOAD_URL =
   ((import.meta as any).env?.VITE_ANDROID_APK_URL || '').trim() ||
   '/downloads/Scholaris.apk';
 
+export const ONBOARDING_SEEN_KEY = 'scholaris_onboarding_seen_v1';
+
+export interface MobileDeepLinkTarget {
+  tab: string;
+  assignmentId?: string;
+  submissionId?: string;
+}
+
 const backHandlers: Array<() => boolean> = [];
+const deepLinkListeners = new Set<(target: MobileDeepLinkTarget) => void>();
 let bridgeInitialized = false;
+let splashHidden = false;
+let lastRootBackAt = 0;
+let exitPromptCallback: (() => void) | null = null;
 
 /**
  * Returns true when running inside a native Capacitor mobile shell (Android / iOS).
@@ -33,6 +47,36 @@ export function getMobilePlatform(): 'android' | 'ios' | 'web' {
   } catch {
     return 'web';
   }
+}
+
+export function hasSeenMobileOnboarding(): boolean {
+  try {
+    return localStorage.getItem(ONBOARDING_SEEN_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function markMobileOnboardingSeen(): void {
+  try {
+    localStorage.setItem(ONBOARDING_SEEN_KEY, '1');
+  } catch {}
+}
+
+/**
+ * Hides the native splash screen smoothly once session state has resolved.
+ */
+export function hideNativeSplashScreen(): void {
+  if (splashHidden || !isNativeMobileApp()) return;
+  splashHidden = true;
+  void SplashScreen.hide({ fadeOutDuration: 250 }).catch(() => {});
+}
+
+/**
+ * Registers a callback used to show the "Press back again to exit" toast on root dashboard.
+ */
+export function registerExitPromptHandler(cb: (() => void) | null): void {
+  exitPromptCallback = cb;
 }
 
 /**
@@ -98,6 +142,78 @@ export function syncMobileStatusBar(isDark: boolean): void {
 }
 
 /**
+ * Parses notification / app deep links (e.g. ?tab=assignments&assignmentId=asg-1 or scholaris://grades).
+ */
+export function parseMobileDeepLink(rawUrl: string): MobileDeepLinkTarget | null {
+  if (!rawUrl) return null;
+  try {
+    const parsed = new URL(rawUrl, 'https://localhost');
+    const tabParam = (parsed.searchParams.get('tab') || parsed.searchParams.get('screen') || '').trim();
+    const assignmentId = (parsed.searchParams.get('assignmentId') || '').trim() || undefined;
+    const submissionId = (parsed.searchParams.get('submissionId') || '').trim() || undefined;
+
+    const pathSegments = parsed.pathname
+      .replace(/^\/+|\/+$/g, '')
+      .split('/')
+      .filter(Boolean);
+    const hostSegment =
+      parsed.protocol !== 'http:' && parsed.protocol !== 'https:'
+        ? parsed.hostname
+        : '';
+    const routeHint = (tabParam || hostSegment || pathSegments[0] || '').toLowerCase();
+
+    const allowedTabs = new Map<string, string>([
+      ['assignment', 'assignments'],
+      ['assignments', 'assignments'],
+      ['submission', 'submissions'],
+      ['submissions', 'submissions'],
+      ['my-submissions', 'my-submissions'],
+      ['grade', 'grades'],
+      ['grades', 'grades'],
+      ['grading', 'grading'],
+      ['notifications', 'notifications'],
+      ['courses', 'my-courses'],
+      ['my-courses', 'my-courses'],
+    ]);
+
+    const resolvedTab =
+      allowedTabs.get(routeHint) ||
+      (assignmentId ? 'assignments' : submissionId ? 'submissions' : '');
+
+    if (!resolvedTab) return null;
+    return {
+      tab: resolvedTab,
+      assignmentId: assignmentId || (routeHint === 'assignment' ? pathSegments[1] : undefined),
+      submissionId: submissionId || (routeHint === 'submission' ? pathSegments[1] : undefined),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function getInitialDeepLinkFromWindow(): MobileDeepLinkTarget | null {
+  if (typeof window === 'undefined') return null;
+  return parseMobileDeepLink(window.location.href);
+}
+
+export function subscribeDeepLinks(
+  listener: (target: MobileDeepLinkTarget) => void
+): () => void {
+  deepLinkListeners.add(listener);
+  return () => {
+    deepLinkListeners.delete(listener);
+  };
+}
+
+function emitDeepLink(target: MobileDeepLinkTarget) {
+  deepLinkListeners.forEach((cb) => {
+    try {
+      cb(target);
+    } catch {}
+  });
+}
+
+/**
  * Registers a LIFO Android hardware back-button handler. Return true if the press was consumed.
  */
 export function registerAndroidBackHandler(handler: () => boolean): () => void {
@@ -111,7 +227,63 @@ export function registerAndroidBackHandler(handler: () => boolean): () => void {
 }
 
 /**
- * Initializes native mobile lifecycle bridges (StatusBar, SplashScreen, Android back button).
+ * Reactive online/offline hook combining @capacitor/network with browser navigator.onLine.
+ */
+export function useNetworkStatus(): { isOnline: boolean; connectionType: string } {
+  const [status, setStatus] = useState<{ isOnline: boolean; connectionType: string }>(() => ({
+    isOnline: typeof navigator !== 'undefined' ? navigator.onLine !== false : true,
+    connectionType: 'unknown',
+  }));
+
+  useEffect(() => {
+    let active = true;
+    let handle: { remove: () => Promise<void> } | null = null;
+
+    const handleOnline = () => {
+      if (active) setStatus((prev) => ({ ...prev, isOnline: true }));
+    };
+    const handleOffline = () => {
+      if (active) setStatus({ isOnline: false, connectionType: 'none' });
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+
+    if (isNativeMobileApp()) {
+      void Network.getStatus()
+        .then((s) => {
+          if (active) {
+            setStatus({ isOnline: s.connected, connectionType: s.connectionType });
+          }
+        })
+        .catch(() => {});
+
+      void Network.addListener('networkStatusChange', (s) => {
+        if (active) {
+          setStatus({ isOnline: s.connected, connectionType: s.connectionType });
+        }
+      })
+        .then((h) => {
+          handle = h;
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      active = false;
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      if (handle) {
+        void handle.remove().catch(() => {});
+      }
+    };
+  }, []);
+
+  return status;
+}
+
+/**
+ * Initializes native mobile lifecycle bridges (StatusBar, SplashScreen fallback, deep links, Android back button).
  */
 export function initMobileBridge(): void {
   if (typeof window === 'undefined' || bridgeInitialized) return;
@@ -135,7 +307,22 @@ export function initMobileBridge(): void {
     syncMobileStatusBar(nextDark);
   });
 
-  void SplashScreen.hide({ fadeOutDuration: 250 }).catch(() => {});
+  // Safety fallback in case splash screen was not hidden by App mount
+  window.setTimeout(() => {
+    hideNativeSplashScreen();
+  }, 6000);
+
+  void CapApp.getLaunchUrl()
+    .then((res) => {
+      const target = res?.url ? parseMobileDeepLink(res.url) : null;
+      if (target) emitDeepLink(target);
+    })
+    .catch(() => {});
+
+  void CapApp.addListener('appUrlOpen', ({ url }) => {
+    const target = parseMobileDeepLink(url);
+    if (target) emitDeepLink(target);
+  });
 
   void CapApp.addListener('backButton', ({ canGoBack }) => {
     for (let i = backHandlers.length - 1; i >= 0; i--) {
@@ -151,6 +338,17 @@ export function initMobileBridge(): void {
       return;
     }
 
-    void CapApp.minimizeApp().catch(() => {});
+    const now = Date.now();
+    if (now - lastRootBackAt < 2000) {
+      void CapApp.exitApp().catch(() => {
+        void CapApp.minimizeApp().catch(() => {});
+      });
+      return;
+    }
+
+    lastRootBackAt = now;
+    if (exitPromptCallback) {
+      exitPromptCallback();
+    }
   });
 }

@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
-import webpageLogo from '../../assets/images/webpage_logo_1791176307030.jpg';
+import webpageLogo from '../../assets/images/scholaris-logo.jpg';
 import {
   GraduationCap,
   Bell,
@@ -112,13 +112,13 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header id="app-header" className="sticky top-0 z-30 pt-safe bg-white/95 dark:bg-slate-900/95 backdrop-blur border-b border-slate-200 dark:border-slate-800 transition-colors">
-      <div className="h-16 px-4 sm:px-6 flex items-center justify-between gap-4">
+      <div className="h-16 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-4">
         {/* Left: Mobile Toggle & App Identity */}
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center gap-2 sm:gap-3 flex-1 min-w-0">
           <button
             id="mobile-sidebar-toggle-btn"
             onClick={onToggleMobileSidebar}
-            className="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 lg:hidden focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="p-2 rounded-lg text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 lg:hidden focus:outline-none focus:ring-2 focus:ring-blue-500 shrink-0"
             aria-label="Toggle navigation menu"
           >
             <Menu className="w-5 h-5" />
@@ -129,7 +129,7 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={onGoHome || (() => setActiveTab('dashboard'))}
             title={isNative ? 'Go to Dashboard' : 'Go to Scholaris Home Page (stay signed in)'}
-            className="flex items-center gap-2.5 text-left rounded-xl p-1 -ml-1 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 transition-colors cursor-pointer group focus:outline-none focus:ring-2 focus:ring-blue-500 min-w-0"
+            className="flex items-center gap-2 sm:gap-2.5 text-left rounded-xl p-1 -ml-1 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 transition-colors cursor-pointer group focus:outline-none focus:ring-2 focus:ring-blue-500 min-w-0"
           >
             <div className="relative w-9 h-9 rounded-xl overflow-hidden shadow-xs border border-slate-200/80 dark:border-slate-700 bg-white flex items-center justify-center p-0.5 group-hover:scale-105 transition-transform shrink-0">
               <img
@@ -162,12 +162,12 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         {/* Center/Right Controls */}
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
           {/* Authenticated Role Badge & Active Status Indicator */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2">
             <div
               id="header-authenticated-role-badge"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-semibold shadow-xs ${currentRoleConfig.badge}`}
+              className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg border text-xs font-semibold shadow-xs ${currentRoleConfig.badge}`}
             >
               <currentRoleConfig.icon className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">{currentRoleConfig.label}</span>
@@ -176,7 +176,7 @@ export const Header: React.FC<HeaderProps> = ({
             {/* Active / Online Live Indicator */}
             <div
               id="header-user-active-status"
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-medium shadow-xs ${
+              className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg border text-[11px] font-medium shadow-xs ${
                 isOnline
                   ? 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800'
                   : 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700'
@@ -193,7 +193,7 @@ export const Header: React.FC<HeaderProps> = ({
                   }`}
                 ></span>
               </span>
-              <span className="font-semibold">{isOnline ? 'Active' : 'Non-Active'}</span>
+              <span className="hidden sm:inline font-semibold">{isOnline ? 'Active' : 'Non-Active'}</span>
             </div>
           </div>
 

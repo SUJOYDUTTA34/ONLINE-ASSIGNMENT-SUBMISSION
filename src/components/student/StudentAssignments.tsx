@@ -20,6 +20,7 @@ import {
   PlusCircle,
 } from 'lucide-react';
 import { useNotifications } from '../../context/NotificationContext';
+import { PullToRefresh } from '../common/PullToRefresh';
 
 interface StudentAssignmentsProps {
   onSelectAssignment: (assignment: Assignment) => void;
@@ -188,7 +189,13 @@ export const StudentAssignments: React.FC<StudentAssignmentsProps> = ({
     return 0;
   });
 
+  const handlePullRefresh = async () => {
+    await storage.syncFromDatabaseDetailed();
+    setRefreshTrigger((prev) => prev + 1);
+  };
+
   return (
+    <PullToRefresh onRefresh={handlePullRefresh}>
     <div id="student-assignments-view" className="space-y-6">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -500,5 +507,6 @@ export const StudentAssignments: React.FC<StudentAssignmentsProps> = ({
         </div>
       )}
     </div>
+    </PullToRefresh>
   );
 };
