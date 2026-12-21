@@ -12,6 +12,12 @@ let cachedMysqlAvailable: boolean | null = null;
 let lastProbeTimestamp = 0;
 const PROBE_COOLDOWN_MS = 30_000;
 
+export function hasMysqlConfig(): boolean {
+  return ["DB_HOST", "DB_NAME", "DB_USER", "DB_PORT", "DB_PASSWORD"].some(
+    (key) => Boolean(process.env[key]?.trim())
+  );
+}
+
 /**
  * Returns a lazy-initialized MySQL connection pool.
  */

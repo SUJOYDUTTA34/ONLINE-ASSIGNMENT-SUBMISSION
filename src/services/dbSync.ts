@@ -454,12 +454,10 @@ export function syncToApi(
 
 const DB_SESSION_KEY = 'oass_db_login_session_id_v1';
 
-export async function recordLoginAndNotify(user: {
-  id: string;
-  name: string;
-  email: string;
-  role: string;
-}): Promise<{ ipAddress?: string; location?: string } | null> {
+export async function recordLoginSession(user: Pick<User, 'id' | 'name' | 'email' | 'role'>): Promise<{
+  ipAddress?: string;
+  location?: string;
+} | null> {
   try {
     const sessionId = `sess-${Date.now()}-${secureRandomHex(4)}`;
     sessionStorage.setItem(DB_SESSION_KEY, sessionId);
@@ -754,7 +752,10 @@ export async function requestForgotPasswordCode(params: {
         notFound: json.notFound,
         retryAfterSeconds: json.retryAfterSeconds,
         remainingResends: json.remainingResends,
-        error: json.error || `Failed to dispatch verification email (HTTP ${res.status}).`,
+        // Older API deployments can pass through a full Google authorization error.
+        error: res.status >= 500 || ['EMAIL_DELIVERY_FAILED', 'EMAIL_NOT_CONFIGURED'].includes(json.code)
+          ? 'We could not send a verification code. Try again later or contact your administrator.'
+          : json.error || 'Unable to send a verification code.',
       };
     }
     return json;
@@ -1258,6 +1259,7 @@ export async function verifyCredentialsWithServer(
         body: JSON.stringify({
           identifier,
           password,
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           ...(preferredRole ? { preferredRole } : {}),
           ...(isMobileClient ? { clientPlatform: 'mobile' } : {}),
           ...(humanProof || {}),
@@ -1317,7 +1319,7 @@ export async function verifyLoginTwoFactor(params: {
     const res = await fetch(getApiUrl('/api/db/auth/verify-login-2fa'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
+      body: JSON.stringify({ ...params, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
     });
     const json = await safeJsonResponse(res);
     if (!json) {

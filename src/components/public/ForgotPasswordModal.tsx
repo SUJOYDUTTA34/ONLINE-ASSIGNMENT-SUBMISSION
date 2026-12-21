@@ -104,7 +104,7 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
       if (!active) return;
       if (status && !status.configured && status.provider === 'none') {
         setEmailConfigWarning(
-          'Email service is not configured on the backend server (missing BREVO_API_KEY, EMAIL_WEBHOOK_URL, or SMTP_* in .env). Verification codes cannot be sent until configured.'
+          'Email delivery is unavailable. Please contact your administrator to reset your password.'
         );
       }
     });
@@ -224,7 +224,11 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
     setLoading(false);
 
     // Ignore stale response if user modified the input while checking
-    if (latestCodeRef.current !== cleanCode) return;
+    if (latestCodeRef.current !== cleanCode) {
+      // The user may have finished correcting a digit while verification was in flight.
+      if (latestCodeRef.current.length === 6) void verifyOtpAutomatically(latestCodeRef.current);
+      return;
+    }
 
     if (res.valid) {
       setOtpStatus('valid');
@@ -306,7 +310,7 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 16 }}
             transition={{ type: 'spring', damping: 25, stiffness: 350 }}
-            className="relative w-full max-w-md rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-6"
+            className="relative w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 sm:p-6"
           >
             <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 mb-4">
               <div className="flex items-center gap-2.5">
@@ -349,7 +353,7 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
                 className="mb-4 p-3 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900 text-xs text-rose-700 dark:text-rose-300 flex items-start gap-2"
               >
                 <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                <span>{error}</span>
+                <span className="min-w-0 [overflow-wrap:anywhere]" role="alert">{error}</span>
               </motion.div>
             )}
 
@@ -497,6 +501,7 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
                       type="button"
                       onClick={() => {
                         clearAdvanceTimer();
+                        latestCodeRef.current = '';
                         setError(null);
                         setInfoMessage(null);
                         setOtpStatus('idle');

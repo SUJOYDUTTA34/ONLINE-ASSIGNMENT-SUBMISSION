@@ -14,7 +14,21 @@ const CLOUD_RENDER_API_BASE = (
   "https://online-assignment-submission-n17w.onrender.com"
 ).replace(/\/+$/, "");
 
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_REGEX = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
+
+// Do not log raw webhook responses. They can include the original message.
+function webhookFailureHint(error: unknown, status: number): string {
+  const reason = typeof error === "string" ? error : "";
+  if (/MAIL_AUTHORIZATION_REQUIRED|script\.send_mail|auth\/gmail\.|script does not have permission/i.test(reason)) {
+    return "Run authorizeEmail as the Apps Script deployer, grant MailApp permission and redeploy.";
+  }
+  if (reason === "WEBHOOK_UNAUTHORIZED") {
+    return "Check EMAIL_WEBHOOK_SECRET on the server and in Apps Script properties.";
+  }
+  if (reason === "MAIL_QUOTA_EXCEEDED") return "Apps Script daily email quota exhausted.";
+  if (reason === "INVALID_MESSAGE" || reason === "INVALID_REQUEST") return "Invalid email payload.";
+  return `No delivery confirmation (HTTP ${status}).`;
+}
 
 function resolveSmtpHost(): string {
   if (process.env.SMTP_HOST?.trim()) return process.env.SMTP_HOST.trim();
@@ -117,7 +131,6 @@ export async function sendHtmlEmail(options: {
     };
   }
 
-  const errors: string[] = [];
   const entityRefId = `scholaris-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
   const transactionalHeaders = {
     "X-Entity-Ref-ID": entityRefId,
@@ -131,7 +144,6 @@ export async function sendHtmlEmail(options: {
         const msg =
           "Brevo requires a valid sender email in EMAIL_FROM (cannot use .local fallback).";
         console.error("[EmailService:Brevo] Config error:", msg);
-        errors.push(msg);
       } else {
         const res = await fetchWithTimeout("https://api.brevo.com/v3/smtp/email", {
           method: "POST",
@@ -153,18 +165,14 @@ export async function sendHtmlEmail(options: {
         if (res.ok) {
           return { sent: true, provider: "brevo_http" };
         }
-        const errBody = await res.text().catch(() => "");
-        const msg = `Brevo HTTP ${res.status}: ${errBody || "Request rejected"}`;
-        console.error("[EmailService:Brevo] Error:", msg);
-        errors.push(msg);
+        console.error("[EmailService:Brevo] Request rejected, HTTP", res.status);
       }
     } catch (err: any) {
       const msg =
         err?.name === "AbortError"
           ? "Brevo request timed out."
-          : err?.message || "Brevo request failed.";
+          : "Brevo request failed.";
       console.error("[EmailService:Brevo] Network error:", msg);
-      errors.push(msg);
     }
   }
 
@@ -198,8 +206,7 @@ export async function sendHtmlEmail(options: {
         if (contentType.includes("text/html") || trimmedBody.startsWith("<")) {
           const msg =
             "Email webhook returned an HTML page instead of JSON (in Google Apps Script, deploy Web App with 'Execute as: Me' and 'Who has access: Anyone').";
-          console.error("[EmailService:Webhook] HTML response:", trimmedBody.slice(0, 180));
-          errors.push(msg);
+          console.error("[EmailService:Webhook]", msg);
           break;
         }
 
@@ -213,33 +220,30 @@ export async function sendHtmlEmail(options: {
         }
         const explicitSuccess =
           json !== null
-            ? json.success === true || json.sent === true || json.ok === true
+            ? json.success !== false && json.sent !== false && json.ok !== false &&
+              (json.success === true || json.sent === true || json.ok === true)
             : /^(?:ok|sent|success)$/i.test(trimmedBody);
 
         if (res.ok && explicitSuccess) {
           return { sent: true, provider: "webhook_http" };
         }
-        const msg =
-          json?.error ||
-          (trimmedBody ? `Webhook HTTP ${res.status}: ${trimmedBody.slice(0, 160)}` : `Webhook HTTP ${res.status}`);
+        const msg = webhookFailureHint(json?.error ?? trimmedBody, res.status);
         console.error(`[EmailService:Webhook] Attempt ${attempt} error:`, msg);
         if (attempt === 1 && res.status >= 500) {
           await new Promise((r) => setTimeout(r, 800));
           continue;
         }
-        errors.push(msg);
         break;
       } catch (err: any) {
         const msg =
           err?.name === "AbortError"
             ? "Email webhook request timed out."
-            : err?.message || "Webhook request failed.";
+            : "Webhook request failed.";
         console.error(`[EmailService:Webhook] Attempt ${attempt} network error:`, msg);
         if (attempt === 1) {
           await new Promise((r) => setTimeout(r, 800));
           continue;
         }
-        errors.push(msg);
       }
     }
   }
@@ -262,16 +266,15 @@ export async function sendHtmlEmail(options: {
         headers: transactionalHeaders,
       });
       return { sent: true, provider: "smtp" };
-    } catch (err: any) {
-      const msg = err?.message || "Failed to send email via SMTP.";
-      console.error("[EmailService:SMTP] Send error:", msg);
-      errors.push(msg);
+    } catch {
+      console.error("[EmailService:SMTP] Send failed. Check SMTP connection and credentials.");
     }
   }
 
   // 4. Automatic Cloud Relay Fallback (when local env has no email provider configured and not running on Render itself)
   if (
     !options.skipCloudRelay &&
+    !isEmailConfigured() &&
     !process.env.RENDER &&
     CLOUD_RENDER_API_BASE &&
     !CLOUD_RENDER_API_BASE.includes("localhost")
@@ -292,16 +295,12 @@ export async function sendHtmlEmail(options: {
         7000
       );
 
-      if (res.ok) {
-        const relayJson: any = await res.json().catch(() => ({}));
+      const relayJson = await res.json().catch(() => null);
+      if (res.ok && (relayJson?.sent === true || relayJson?.message === "Email sent successfully")) {
         return {
           sent: true,
           provider: relayJson?.provider ? `cloud_relay:${relayJson.provider}` : "cloud_relay",
         };
-      }
-      const relayErr: any = await res.json().catch(() => ({}));
-      if (relayErr?.error) {
-        errors.push(`Cloud Relay: ${relayErr.error}`);
       }
     } catch {
       // Cloud relay unreachable or timed out
@@ -311,10 +310,7 @@ export async function sendHtmlEmail(options: {
   return {
     sent: false,
     provider: getEmailProviderName(),
-    error:
-      errors.length > 0
-        ? errors.join(" | ")
-        : "No email provider configured (set BREVO_API_KEY, EMAIL_WEBHOOK_URL, or SMTP_HOST/SMTP_USER/SMTP_PASS).",
+    error: "Email delivery is unavailable. Please try again later or contact your administrator.",
   };
 }
 

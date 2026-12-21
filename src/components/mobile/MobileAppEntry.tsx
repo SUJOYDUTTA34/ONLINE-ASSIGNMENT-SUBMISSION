@@ -1,8 +1,9 @@
-import React from 'react';
-import { WifiOff } from 'lucide-react';
+import React, { useEffect, useRef } from 'react';
+import { EllipsisVertical, WifiOff } from 'lucide-react';
 import { AuthForm } from '@/components/ui/premium-auth';
+import { AndroidDownloadLink } from '../common/AndroidDownloadLink';
 import { ThemeToggle } from '../common/ThemeToggle';
-import { useNetworkStatus } from '../../lib/mobile';
+import { registerAndroidBackHandler, useNetworkStatus } from '../../lib/mobile';
 import scholarisLogo from '../../assets/images/scholaris-logo.jpg';
 
 interface MobileAppEntryProps {
@@ -13,11 +14,19 @@ export const MobileAppEntry: React.FC<MobileAppEntryProps> = ({
   onOpenForgotPassword,
 }) => {
   const { isOnline } = useNetworkStatus();
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => registerAndroidBackHandler(() => {
+    const menu = menuRef.current;
+    if (!menu?.matches(':popover-open')) return false;
+    menu.hidePopover();
+    return true;
+  }), []);
 
   return (
     <div className="min-h-dvh bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col pt-safe">
       {/* Native-style top app bar */}
-      <header className="px-4 py-3 flex items-center justify-between border-b border-slate-200/80 dark:border-slate-800/80 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md sticky top-0 z-20">
+      <header className="px-4 py-3 has-[:popover-open]:mb-12 flex items-center justify-between border-b border-slate-200/80 dark:border-slate-800/80 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md sticky top-0 z-20">
         <div className="flex items-center gap-2.5">
           <div className="w-9 h-9 rounded-xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-white p-0.5 shadow-xs">
             <img
@@ -41,7 +50,25 @@ export const MobileAppEntry: React.FC<MobileAppEntryProps> = ({
           </div>
         </div>
 
-        <ThemeToggle id="mobile-auth-theme-toggle" variant="button" />
+        <div className="flex items-center gap-1.5">
+          <ThemeToggle id="mobile-auth-theme-toggle" variant="button" />
+          <button
+            type="button"
+            aria-label="More options"
+            popoverTarget="mobile-app-options"
+            className="p-2 rounded-xl text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
+          >
+            <EllipsisVertical className="w-5 h-5" />
+          </button>
+          <div
+            ref={menuRef}
+            id="mobile-app-options"
+            popover="auto"
+            className="fixed inset-auto top-[calc(var(--app-safe-top)+4rem)] right-4 m-0 max-w-[calc(100vw-2rem)] rounded-lg bg-transparent shadow-xl"
+          >
+            <AndroidDownloadLink placement="menu" onDownload={() => menuRef.current?.hidePopover()} />
+          </div>
+        </div>
       </header>
 
       {!isOnline && (

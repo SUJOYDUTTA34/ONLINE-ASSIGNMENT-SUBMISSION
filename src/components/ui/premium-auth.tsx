@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion } from 'motion/react';
 import { useAuth } from '../../context/AuthContext';
+import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
 import { subscribeServerWaking } from '../../services/dbSync';
 import { isNativeMobileApp } from '../../lib/mobile';
@@ -70,6 +71,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
   showLogo = true,
 }) => {
   const { login, register, completeTwoFactorLogin, resendTwoFactorCode } = useAuth();
+  const { showToast } = useNotifications();
   const isNative = isNativeMobileApp();
   const [mode, setMode] = useState<'login' | 'register'>(defaultMode);
 
@@ -378,6 +380,13 @@ export const AuthForm: React.FC<AuthFormProps> = ({
     setLoading(false);
 
     if (res.success) {
+      if (res.welcomeEmailSent === false) {
+        showToast({
+          type: 'warning',
+          title: 'Account created',
+          message: 'We could not send your welcome email. You can still use your account.',
+        });
+      }
       const deptObj = departments.find((d) => d.id === departmentId);
       setRegisterStep(1);
       setRegisteredInfo({
