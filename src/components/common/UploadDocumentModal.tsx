@@ -96,12 +96,17 @@ export const UploadDocumentModal: React.FC<UploadDocumentModalProps> = ({
         const cleanName = selected.name.replace(/\.[^/.]+$/, "").replace(/[_-]/g, ' ');
         setDocName(cleanName);
       }
-      
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        setFileDataUrl(e.target?.result as string);
-      };
-      reader.readAsDataURL(selected);
+
+      // Only inline small files as dataUrl so localStorage and DB payloads never overflow
+      if (selected.size <= 256 * 1024) {
+        const reader = new FileReader();
+        reader.onload = (e) => {
+          setFileDataUrl(e.target?.result as string);
+        };
+        reader.readAsDataURL(selected);
+      } else {
+        setFileDataUrl(null);
+      }
     } else {
       setFile(null);
       setFileDataUrl(null);
@@ -145,7 +150,7 @@ export const UploadDocumentModal: React.FC<UploadDocumentModalProps> = ({
       return;
     }
 
-    if (!file || !fileDataUrl) {
+    if (!file) {
       setError('Please select or upload a document file.');
       return;
     }
@@ -183,22 +188,41 @@ export const UploadDocumentModal: React.FC<UploadDocumentModalProps> = ({
           if (uploadJson.success && uploadJson.fileKey) {
             serverFileKey = uploadJson.fileKey;
           }
+        } else if (
+          contentType.includes('application/json') ||
+          [400, 401, 403, 413, 415, 422].includes(uploadRes.status)
+        ) {
+          const errJson = await uploadRes.json().catch(() => ({}));
+          const rejectErr = new Error(
+            errJson?.error || `Document upload rejected by server (HTTP ${uploadRes.status}).`
+          );
+          (rejectErr as any).isServerRejection = true;
+          throw rejectErr;
         }
-      } catch (uploadErr) {
+      } catch (uploadErr: any) {
+        if (uploadErr?.isServerRejection) {
+          throw uploadErr;
+        }
         console.warn('Backend file vault sync skipped, using local persistence:', uploadErr);
       }
-      
+
+      if (!serverFileKey && !fileDataUrl) {
+        throw new Error(
+          'Could not upload file to server vault, and the file exceeds the 256 KB offline browser cache limit.'
+        );
+      }
+
       const newDocument = {
         id: `doc-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
         name: docName.trim(),
         fileName: file.name,
         fileKey: serverFileKey,
-        fileUrl: serverFileKey ? getAuthenticatedFileUrl('preview', serverFileKey) : undefined,
+        fileUrl: serverFileKey ? getApiUrl(`/api/files/preview/${encodeURIComponent(serverFileKey)}`) : undefined,
         fileSize: `${(file.size / (1024 * 1024)).toFixed(2)} MB`,
         fileType: fileExtension.toUpperCase(),
         category,
         description: description.trim(),
-        dataUrl: fileDataUrl,
+        dataUrl: serverFileKey ? undefined : fileDataUrl || undefined,
         uploadedBy: user.name,
         uploadedById: user.id,
         uploadedAt: new Date().toISOString(),
@@ -430,7 +454,7 @@ export const UploadDocumentModal: React.FC<UploadDocumentModalProps> = ({
                     Drag and drop your file here, or <span className="text-blue-600 dark:text-blue-400 hover:underline">browse files</span>
                   </p>
                   <p className="text-[10px] text-slate-400 mt-1">
-                    Accepts PDF, Word, Excel, PowerPoint, ZIP, Images or TXT (Max 25MB)
+                    Accepts PDF, Word, Excel, PowerPoint, ZIP, Images or TXT (Max 100MB)
                   </p>
                 </>
               )}

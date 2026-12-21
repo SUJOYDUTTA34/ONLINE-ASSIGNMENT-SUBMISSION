@@ -5,9 +5,11 @@ import { storage } from '../../services/storage';
 import {
   getApiUrl,
   getAuthHeaders,
+  getCourseDocumentUrl,
   sendCourseAssignedEmail,
   sendCourseOrAssignmentAnnouncementEmail,
 } from '../../services/dbSync';
+import { openFileUrl } from '../../lib/mobile';
 import { Course } from '../../types';
 import { UploadDocumentModal } from '../common/UploadDocumentModal';
 import {
@@ -241,10 +243,9 @@ export const CourseManagement: React.FC<CourseManagementProps> = ({
     : null;
 
   const handleDownloadDocument = (doc: any) => {
-    const link = document.createElement('a');
-    link.href = doc.dataUrl;
-    link.download = doc.fileName || doc.name;
-    link.click();
+    const url = getCourseDocumentUrl(doc);
+    if (!url) return;
+    openFileUrl(url, 'download', doc.fileName || doc.name);
   };
 
   const handleDeleteDocument = async (doc: any) => {

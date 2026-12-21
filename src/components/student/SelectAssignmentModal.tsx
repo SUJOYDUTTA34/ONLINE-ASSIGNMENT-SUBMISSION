@@ -61,9 +61,6 @@ export const SelectAssignmentModal: React.FC<SelectAssignmentModalProps> = ({
     if (existing) {
       onSelectAssignmentForSubmission(existing);
       onClose();
-      setTimeout(() => {
-        document.getElementById('assignmentFile')?.click();
-      }, 150);
       return;
     }
 
@@ -97,9 +94,6 @@ export const SelectAssignmentModal: React.FC<SelectAssignmentModalProps> = ({
     const saved = storage.saveAssignment(newAsg, user);
     onSelectAssignmentForSubmission(saved);
     onClose();
-    setTimeout(() => {
-      document.getElementById('assignmentFile')?.click();
-    }, 150);
   };
 
   return (
@@ -303,9 +297,6 @@ export const SelectAssignmentModal: React.FC<SelectAssignmentModalProps> = ({
                       onClick={() => {
                         onSelectAssignmentForSubmission(asg);
                         onClose();
-                        setTimeout(() => {
-                          document.getElementById('assignmentFile')?.click();
-                        }, 100);
                       }}
                       className="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-xs transition-colors shrink-0 cursor-pointer"
                     >

@@ -129,6 +129,25 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
 
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    setActiveTab('upload');
+    setFile(null);
+    setFileDataUrl(null);
+    setUrlInput('');
+    setSelectedExistingId(null);
+    setComments('');
+    setError(null);
+    setUploadProgress(0);
+    setIsUploading(false);
+    setShowConfirmDialog(false);
+    setIsSuccess(false);
+    setSyncWarning(null);
+    setSubmittedFile(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  }, [isOpen, assignment?.id]);
+
   // Deadline calculations
   const now = new Date();
   const dueDate = new Date(assignment?.dueAt || now);
@@ -366,12 +385,25 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
           };
           xhr.onload = () => {
             const contentType = xhr.getResponseHeader('content-type') || '';
-            if (xhr.status >= 200 && xhr.status < 300 && contentType.includes('application/json')) {
+            let parsedBody: any = null;
+            if (contentType.includes('application/json')) {
               try {
-                resolve(JSON.parse(xhr.responseText || '{}'));
+                parsedBody = JSON.parse(xhr.responseText || '{}');
               } catch {
-                resolve({});
+                parsedBody = {};
               }
+            }
+            if (xhr.status >= 200 && xhr.status < 300) {
+              resolve(parsedBody || {});
+            } else if (
+              parsedBody ||
+              [400, 401, 403, 413, 415, 422].includes(xhr.status)
+            ) {
+              const serverMsg =
+                parsedBody?.error ||
+                parsedBody?.message ||
+                `File upload rejected by server (HTTP ${xhr.status}).`;
+              reject(Object.assign(new Error(serverMsg), { isServerRejection: true }));
             } else {
               resolve(null);
             }
@@ -394,7 +426,10 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
             serverReceiptId = resData.receiptId;
           }
         }
-      } catch (uploadNetErr) {
+      } catch (uploadNetErr: any) {
+        if (uploadNetErr?.isServerRejection) {
+          throw uploadNetErr;
+        }
         console.warn('Backend vault sync bypassed, recording to local persistence:', uploadNetErr);
       }
 

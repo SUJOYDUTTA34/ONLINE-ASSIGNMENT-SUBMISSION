@@ -99,11 +99,13 @@ export interface Course {
     id: string;
     name: string;
     fileName: string;
+    fileKey?: string;
+    fileUrl?: string;
     fileSize: string;
     fileType: string;
     category: 'syllabus' | 'lecture' | 'guide' | 'manual' | 'reference';
     description?: string;
-    dataUrl: string;
+    dataUrl?: string;
     uploadedBy: string;
     uploadedById: string;
     uploadedAt: string;

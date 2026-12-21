@@ -573,7 +573,6 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                                 whileTap={{ scale: 0.95 }}
                                 onClick={() => {
                                   onOpenSubmitModal(asg);
-                                  document.getElementById('assignmentFile')?.click();
                                 }}
                                 className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center gap-1 shadow-sm cursor-pointer min-h-[36px]"
                               >

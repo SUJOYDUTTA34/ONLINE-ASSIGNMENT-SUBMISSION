@@ -411,7 +411,6 @@ export const StudentSubmissions: React.FC<StudentSubmissionsProps> = ({
                             <button
                               onClick={() => {
                                 onOpenSubmitModal(assignment);
-                                document.getElementById('assignmentFile')?.click();
                               }}
                               className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1 shadow-xs cursor-pointer"
                               title="Resubmit new version"

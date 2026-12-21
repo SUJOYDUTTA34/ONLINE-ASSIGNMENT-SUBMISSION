@@ -2,11 +2,10 @@ import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
-import { getApiUrl, getAuthHeaders, getAuthenticatedFileUrl } from '../../services/dbSync';
+import { getApiUrl, getAuthHeaders, getAuthenticatedFileUrl, getCourseDocumentUrl } from '../../services/dbSync';
 import { playAudioEffect } from '../../lib/audio';
 import { openFileUrl } from '../../lib/mobile';
 import { Course, Assignment } from '../../types';
-import { UploadDocumentModal } from '../common/UploadDocumentModal';
 import { AddCourseModal } from '../common/AddCourseModal';
 import {
   BookOpen,
@@ -43,9 +42,7 @@ export const StudentCourses: React.FC<StudentCoursesProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedDept, setSelectedDept] = useState<string>('ALL');
   const [selectedCourseForModal, setSelectedCourseForModal] = useState<Course | null>(null);
-  const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
   const [isAddCourseModalOpen, setIsAddCourseModalOpen] = useState(false);
-  const [uploadCourseTargetId, setUploadCourseTargetId] = useState<string>('');
   const [courseToDelete, setCourseToDelete] = useState<{ id: string; code: string; title: string } | null>(null);
   const [isDeletingCourse, setIsDeletingCourse] = useState(false);
   const [refreshTrigger, setRefreshTrigger] = useState(0);
@@ -91,55 +88,46 @@ export const StudentCourses: React.FC<StudentCoursesProps> = ({
   };
 
   const handleDownloadDocument = (doc: any) => {
-    const link = document.createElement('a');
-    link.href = doc.dataUrl;
-    link.download = doc.fileName || doc.name;
-    link.click();
+    const url = getCourseDocumentUrl(doc);
+    if (!url) return;
+    openFileUrl(url, 'download', doc.fileName || doc.name);
   };
 
   const confirmDeleteCourse = async () => {
     if (!courseToDelete) return;
     setIsDeletingCourse(true);
     try {
-      storage.deleteCourse(courseToDelete.id, user);
+      const targetCourse = storage.getCourseById(courseToDelete.id);
+      if (targetCourse) {
+        storage.updateCourse(
+          targetCourse.id,
+          {
+            ...targetCourse,
+            enrolledStudentIds: (targetCourse.enrolledStudentIds || []).filter((id) => id !== user.id),
+          },
+          user
+        );
+      }
       playAudioEffect('warning');
       showToast({
         type: 'success',
-        title: 'Course Removed',
-        message: `Course ${courseToDelete.code} has been successfully deleted.`,
+        title: 'Unenrolled from Course',
+        message: `You have been unenrolled from ${courseToDelete.code}.`,
       });
       setCourseToDelete(null);
       setRefreshTrigger((prev) => prev + 1);
     } catch (err: any) {
       showToast({
         type: 'error',
-        title: 'Deletion Failed',
-        message: err.message || 'Failed to delete course.',
+        title: 'Unenroll Failed',
+        message: err.message || 'Failed to unenroll from course.',
       });
     } finally {
       setIsDeletingCourse(false);
     }
   };
 
-  const handleDeleteDocument = async (doc: any) => {
-    if (!activeCourseInModal) return;
-    if (window.confirm(`Are you sure you want to delete document "${doc.name}"? This action is permanent.`)) {
-      if (doc.fileKey) {
-        try {
-          await fetch(getApiUrl(`/api/files/${encodeURIComponent(doc.fileKey)}`), {
-            method: 'DELETE',
-            headers: getAuthHeaders(),
-          });
-        } catch (e) {
-          console.warn('Backend file deletion sync error:', e);
-        }
-      }
-      storage.deleteCourseDocument(activeCourseInModal.id, doc.id, user);
-      setRefreshTrigger((prev) => prev + 1);
-    }
-  };
-
-  // Re-fetch the selected course dynamically to show newly uploaded docs immediately
+  // Re-fetch the selected course dynamically to show updated docs immediately
   const activeCourseInModal = selectedCourseForModal 
     ? (storage.getCourseById(selectedCourseForModal.id) || selectedCourseForModal)
     : null;
@@ -156,7 +144,7 @@ export const StudentCourses: React.FC<StudentCoursesProps> = ({
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-white">My Enrolled Courses</h1>
           <p className="text-sm text-slate-300 mt-1">
-            Access course materials, add/delete your courses, and upload any file or study documents.
+            Access course materials, syllabi, elective enrollment, and submit coursework.
           </p>
         </div>
 
@@ -166,7 +154,7 @@ export const StudentCourses: React.FC<StudentCoursesProps> = ({
             className="px-4 py-2.5 rounded-xl bg-blue-500 hover:bg-blue-600 text-white font-bold text-xs flex items-center gap-2 shadow-md transition-colors cursor-pointer"
           >
             <PlusCircle className="w-4 h-4" />
-            <span>Add New Course</span>
+            <span>Enroll in Elective</span>
           </button>
 
           <div className="flex items-center gap-3 bg-white/10 backdrop-blur-md px-4 py-2.5 rounded-xl border border-white/10 shrink-0">
@@ -209,17 +197,6 @@ export const StudentCourses: React.FC<StudentCoursesProps> = ({
               </option>
             ))}
           </select>
-
-          <button
-            onClick={() => {
-              setUploadCourseTargetId(studentCourses[0]?.id || '');
-              setIsUploadModalOpen(true);
-            }}
-            className="px-3 py-2 text-xs font-bold rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center gap-1.5 transition-colors cursor-pointer"
-          >
-            <UploadCloud className="w-3.5 h-3.5 text-blue-500" />
-            <span>Upload File</span>
-          </button>
         </div>
       </div>
 
@@ -304,21 +281,26 @@ export const StudentCourses: React.FC<StudentCoursesProps> = ({
                     >
                       <BookOpen className="w-3.5 h-3.5 text-blue-500" /> Syllabus
                     </button>
-                    <button
-                      id={`delete-course-btn-${course.id}`}
-                      onClick={() =>
-                        setCourseToDelete({
-                          id: course.id,
-                          code: course.code || course.courseCode || 'Course',
-                          title: course.title || course.courseName || '',
-                        })
-                      }
-                      className="text-xs font-semibold text-rose-600 hover:text-rose-700 dark:text-rose-400 dark:hover:text-rose-300 flex items-center gap-1.5 py-1.5 px-2.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer border border-rose-200 dark:border-rose-900/60"
-                      title="Delete / Unenroll Course"
-                    >
-                      <Trash2 className="w-3.5 h-3.5 text-rose-500" />
-                      <span>Delete</span>
-                    </button>
+                    {course.enrolledStudentIds?.includes(user.id) &&
+                      course.departmentId &&
+                      user.departmentId &&
+                      course.departmentId !== user.departmentId && (
+                        <button
+                          id={`delete-course-btn-${course.id}`}
+                          onClick={() =>
+                            setCourseToDelete({
+                              id: course.id,
+                              code: course.code || course.courseCode || 'Course',
+                              title: course.title || course.courseName || '',
+                            })
+                          }
+                          className="text-xs font-semibold text-rose-600 hover:text-rose-700 dark:text-rose-400 dark:hover:text-rose-300 flex items-center gap-1.5 py-1.5 px-2.5 rounded-lg hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors cursor-pointer border border-rose-200 dark:border-rose-900/60"
+                          title="Unenroll from elective course"
+                        >
+                          <Trash2 className="w-3.5 h-3.5 text-rose-500" />
+                          <span>Unenroll</span>
+                        </button>
+                      )}
                   </div>
 
                   <div className="flex items-center gap-1.5">
@@ -427,12 +409,6 @@ export const StudentCourses: React.FC<StudentCoursesProps> = ({
                   <h4 className="text-xs font-bold text-slate-900 dark:text-white uppercase tracking-wider">
                     Reference Materials & Handouts
                   </h4>
-                  <button
-                    onClick={() => setIsUploadModalOpen(true)}
-                    className="px-2 py-1 rounded bg-blue-50 hover:bg-blue-100 dark:bg-blue-950/60 dark:hover:bg-blue-900/60 text-[10px] font-bold text-blue-600 dark:text-blue-400 border border-blue-100 dark:border-blue-800/60 transition-colors cursor-pointer"
-                  >
-                    + Upload Document
-                  </button>
                 </div>
 
                 {(!activeCourseInModal.documents || activeCourseInModal.documents.length === 0) ? (
@@ -484,13 +460,6 @@ export const StudentCourses: React.FC<StudentCoursesProps> = ({
                           >
                             <Download className="w-4 h-4" />
                           </button>
-                          <button
-                            onClick={() => handleDeleteDocument(doc)}
-                            className="p-1.5 rounded-lg hover:bg-rose-100 dark:hover:bg-rose-950/40 text-rose-600 dark:text-rose-400 transition-colors cursor-pointer"
-                            title="Delete document"
-                          >
-                            <Trash2 className="w-4 h-4" />
-                          </button>
                         </div>
                       </div>
                     ))}
@@ -528,17 +497,6 @@ export const StudentCourses: React.FC<StudentCoursesProps> = ({
         </div>
       )}
 
-      {/* Manual Upload Document Modal */}
-      <UploadDocumentModal
-        isOpen={isUploadModalOpen}
-        onClose={() => setIsUploadModalOpen(false)}
-        preselectedCourseId={selectedCourseForModal?.id || uploadCourseTargetId || studentCourses[0]?.id}
-        onUploaded={() => {
-          // Re-trigger visual updates
-          setRefreshTrigger(prev => prev + 1);
-        }}
-      />
-
       {/* Add Course Modal */}
       <AddCourseModal
         isOpen={isAddCourseModalOpen}
@@ -568,10 +526,10 @@ export const StudentCourses: React.FC<StudentCoursesProps> = ({
               </div>
               <div className="space-y-1">
                 <h3 className="text-lg font-bold text-slate-900 dark:text-white">
-                  Delete Course?
+                  Unenroll from Course?
                 </h3>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Are you sure you want to delete and unenroll from{' '}
+                  Are you sure you want to unenroll from{' '}
                   <span className="font-semibold text-slate-800 dark:text-slate-200">
                     {courseToDelete.code}
                   </span>
@@ -582,10 +540,10 @@ export const StudentCourses: React.FC<StudentCoursesProps> = ({
 
             <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 text-amber-800 dark:text-amber-300 text-xs leading-relaxed space-y-1">
               <p className="font-semibold flex items-center gap-1.5">
-                <span>⚠️</span> Warning: Permanent Action
+                <span>⚠️</span> Confirm Unenrollment
               </p>
               <p className="text-[11px] opacity-90">
-                This course and any associated local coursework links will be removed from your catalog. You can always re-add it anytime using "Add New Course".
+                This elective course will be removed from your enrolled list. You can re-enroll anytime using "Add New Course".
               </p>
             </div>
 
@@ -609,12 +567,12 @@ export const StudentCourses: React.FC<StudentCoursesProps> = ({
                 {isDeletingCourse ? (
                   <>
                     <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    <span>Deleting...</span>
+                    <span>Unenrolling...</span>
                   </>
                 ) : (
                   <>
                     <Trash2 className="w-3.5 h-3.5" />
-                    <span>Yes, Delete Course</span>
+                    <span>Yes, Unenroll</span>
                   </>
                 )}
               </button>

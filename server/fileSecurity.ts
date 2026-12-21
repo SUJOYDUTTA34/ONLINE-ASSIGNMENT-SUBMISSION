@@ -207,12 +207,15 @@ export function validateUploadedFile(
     };
   }
 
-  // Enforce per-assignment allowedTypes when specified
+  // Enforce per-assignment allowedTypes when specified (unless wildcard 'all' / '*' / '*.*' is selected)
   if (options?.allowedTypes && options.allowedTypes.length > 0) {
     const normalizedAllowed = options.allowedTypes
       .map((t) => String(t).trim().toLowerCase().replace(/^\./, ""))
       .filter(Boolean);
-    if (normalizedAllowed.length > 0 && !normalizedAllowed.includes(ext)) {
+    const allowsAll = normalizedAllowed.some(
+      (t) => t === "all" || t === "*" || t === "*.*"
+    );
+    if (!allowsAll && normalizedAllowed.length > 0 && !normalizedAllowed.includes(ext)) {
       return {
         valid: false,
         sanitizedName,

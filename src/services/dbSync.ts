@@ -126,6 +126,17 @@ export function getAuthenticatedFileUrl(
   return `${baseUrl}${sep}token=${encodeURIComponent(token)}`;
 }
 
+export function getCourseDocumentUrl(doc: {
+  fileKey?: string;
+  dataUrl?: string;
+  fileUrl?: string;
+}): string {
+  if (doc?.fileKey) {
+    return getAuthenticatedFileUrl('download', doc.fileKey);
+  }
+  return doc?.dataUrl || doc?.fileUrl || '';
+}
+
 export async function registerUserOnServer(
   payload: Record<string, unknown>
 ): Promise<{
