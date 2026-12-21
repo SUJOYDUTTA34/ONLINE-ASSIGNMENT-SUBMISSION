@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { storage } from '../../services/storage';
-import { getApiUrl, getAuthHeaders } from '../../services/dbSync';
+import { getApiUrl, getAuthHeaders, getCourseDocumentUrl } from '../../services/dbSync';
+import { openFileUrl } from '../../lib/mobile';
 import { Course, User } from '../../types';
 import { UploadDocumentModal } from '../common/UploadDocumentModal';
 import { AddCourseModal } from '../common/AddCourseModal';
@@ -65,10 +66,9 @@ export const FacultyCourses: React.FC = () => {
     : null;
 
   const handleDownloadDocument = (doc: any) => {
-    const link = document.createElement('a');
-    link.href = doc.dataUrl;
-    link.download = doc.fileName || doc.name;
-    link.click();
+    const url = getCourseDocumentUrl(doc);
+    if (!url) return;
+    openFileUrl(url, 'download', doc.fileName || doc.name);
   };
 
   const handleDeleteDocument = async (doc: any) => {

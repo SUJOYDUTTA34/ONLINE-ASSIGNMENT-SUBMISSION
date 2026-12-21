@@ -210,12 +210,26 @@ export const AssignmentDetailsModal: React.FC<AssignmentDetailsModalProps> = ({
                     </div>
                     <button
                       onClick={() => {
+                        if (res.url) {
+                          const a = document.createElement('a');
+                          a.href = res.url;
+                          a.download = res.name;
+                          a.target = '_blank';
+                          a.rel = 'noopener noreferrer';
+                          document.body.appendChild(a);
+                          a.click();
+                          document.body.removeChild(a);
+                          return;
+                        }
                         const blob = new Blob([`Sample template for ${res.name}`], { type: 'text/plain' });
                         const url = URL.createObjectURL(blob);
                         const a = document.createElement('a');
                         a.href = url;
                         a.download = res.name;
+                        document.body.appendChild(a);
                         a.click();
+                        document.body.removeChild(a);
+                        URL.revokeObjectURL(url);
                       }}
                       className="px-3 py-1 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs text-blue-600 dark:text-blue-400 flex items-center gap-1"
                     >
@@ -244,9 +258,6 @@ export const AssignmentDetailsModal: React.FC<AssignmentDetailsModalProps> = ({
               onClick={() => {
                 onClose();
                 onOpenSubmit(assignment);
-                setTimeout(() => {
-                  document.getElementById('assignmentFile')?.click();
-                }, 100);
               }}
               className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-md shadow-blue-600/20 flex items-center gap-2 transition-all hover:scale-[1.01]"
             >

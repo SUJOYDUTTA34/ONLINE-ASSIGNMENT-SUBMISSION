@@ -1585,6 +1585,9 @@ export const storage = {
     if (!resolvedDeleter) {
       throw new Error('Unauthorized: Authentication required.');
     }
+    if (resolvedDeleter.role !== 'admin' && resolvedDeleter.role !== 'faculty') {
+      throw new Error('Forbidden: Only faculty or administrators can delete institutional courses.');
+    }
 
     const course = this.getCourseById(id);
     const courses = this.getCourses().filter((c) => c.id !== id);
@@ -1823,6 +1826,9 @@ export const storage = {
     const resolvedUser = user || this.getCurrentUser();
     if (!resolvedUser) {
       throw new Error('Unauthorized: Authentication required.');
+    }
+    if (resolvedUser.role !== 'admin' && resolvedUser.role !== 'faculty') {
+      throw new Error('Forbidden: Only faculty or administrators can delete assignments.');
     }
 
     const assignment = this.getAssignments(resolvedUser).find((a) => a.id === id);
@@ -2444,7 +2450,7 @@ export const storage = {
   },
 
   addAuditLog(logData: Omit<AuditLog, 'id' | 'timestamp'>): AuditLog {
-    const logs = this.getAuditLogs();
+    const logs = getItem<AuditLog[]>(KEYS.AUDIT_LOGS, INITIAL_AUDIT_LOGS);
     const newLog: AuditLog = {
       ...logData,
       details: redactSensitive(logData.details || ''),
@@ -2469,14 +2475,11 @@ export const storage = {
     const idx = list.findIndex((t) => t.id === template.id);
     const savedTemplate: EmailTemplate = { ...template, lastUpdated: new Date().toISOString() };
     if (idx >= 0) {
-      list[idx] = { ...template, lastUpdated: new Date().toISOString() };
       list[idx] = savedTemplate;
     } else {
-      list.push({ ...template, lastUpdated: new Date().toISOString() });
       list.push(savedTemplate);
     }
     setItem(KEYS.EMAIL_TEMPLATES, list);
-    return template;
     syncToApi('/email-templates', 'POST', savedTemplate);
     return savedTemplate;
   },

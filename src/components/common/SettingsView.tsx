@@ -355,6 +355,7 @@ export const SettingsView: React.FC = () => {
       document.documentElement.classList.remove('dark');
       localStorage.setItem('theme', 'light');
     }
+    window.dispatchEvent(new CustomEvent('theme-changed', { detail: { isDark: nextDark } }));
     playAudioEffect('chime');
     showToast({
       type: 'info',
@@ -1098,9 +1099,13 @@ export const SettingsView: React.FC = () => {
                   </span>
                 </div>
                 <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                  Chrome on Linux (Local Container Sandbox)
+                  {typeof navigator !== 'undefined'
+                    ? `${/Android/i.test(navigator.userAgent) ? 'Android' : /Windows/i.test(navigator.userAgent) ? 'Windows' : /Mac/i.test(navigator.userAgent) ? 'macOS' : 'Web'} • ${navigator.onLine ? 'Online' : 'Offline'}`
+                    : 'Active Browser Session'}
                 </p>
-                <p className="text-[10px] text-slate-400 mt-1">IP: 127.0.0.1 • TLS 1.3 Verified</p>
+                <p className="text-[10px] text-slate-400 mt-1">
+                  Host: {typeof window !== 'undefined' ? window.location.host : 'localhost'} • Session Token Active
+                </p>
               </div>
 
               <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800">

@@ -26,12 +26,8 @@ export const StudentGrades: React.FC = () => {
   const { user } = useAuth();
   if (!user) return null;
 
-  const courses = storage.getCourses().filter(
-    (c) =>
-      c.enrolledStudentIds?.includes(user.id) ||
-      (user.enrolledCourseIds && user.enrolledCourseIds.includes(c.id))
-  );
-  const submissions = storage.getSubmissions().filter((s) => s.studentId === user.id);
+  const courses = storage.getCoursesForUser(user);
+  const submissions = storage.getSubmissions(user).filter((s) => s.studentId === user.id);
   const graded = submissions.filter((s) => s.status === 'graded' && s.grade);
 
   if (courses.length === 0) {

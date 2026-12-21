@@ -23,7 +23,14 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
   const departments = storage.getDepartments();
   const allUsers = storage.getUsers();
   const facultyMembers = allUsers.filter((u) => u.role === 'faculty');
+  const isStudent = currentUser.role === 'student';
+  const availableElectives = isStudent
+    ? storage
+        .getCourses()
+        .filter((c) => c.status !== 'archived' && !storage.isCourseVisibleToStudent(c, currentUser))
+    : [];
 
+  const [selectedElectiveId, setSelectedElectiveId] = useState(availableElectives[0]?.id || '');
   const [code, setCode] = useState('');
   const [title, setTitle] = useState('');
   const [departmentId, setDepartmentId] = useState(departments[0]?.id || '');
@@ -47,6 +54,40 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+
+    if (isStudent) {
+      const targetCourse =
+        availableElectives.find((c) => c.id === selectedElectiveId) || availableElectives[0];
+      if (!targetCourse) {
+        setError('No additional catalog electives are available for enrollment.');
+        return;
+      }
+      setIsSubmitting(true);
+      try {
+        const updatedCourse = storage.updateCourse(
+          targetCourse.id,
+          {
+            ...targetCourse,
+            enrolledStudentIds: Array.from(
+              new Set([...(targetCourse.enrolledStudentIds || []), currentUser.id])
+            ),
+          },
+          currentUser
+        );
+        setSuccess(`Enrolled in ${updatedCourse.code || updatedCourse.courseCode}!`);
+        if (onCourseCreated) {
+          onCourseCreated(updatedCourse);
+        }
+        setTimeout(() => {
+          setIsSubmitting(false);
+          onClose();
+        }, 700);
+      } catch (err: any) {
+        setIsSubmitting(false);
+        setError(err.message || 'Failed to enroll in elective course.');
+      }
+      return;
+    }
 
     const cleanCode = code.trim().toUpperCase();
     const cleanTitle = title.trim();
@@ -168,14 +209,14 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
             </div>
             <div>
               <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                Add New Course
+                {isStudent ? 'Enroll in Elective Course' : 'Add New Course'}
                 <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 capitalize">
                   {currentUser.role} Portal
                 </span>
               </h3>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                {currentUser.role === 'student'
-                  ? 'Add a course to your enrolled curriculum and course dashboard.'
+                {isStudent
+                  ? 'Select an available published course from another department to enroll.'
                   : currentUser.role === 'faculty'
                   ? 'Publish a new course offering under your academic supervision.'
                   : 'Add a new verified course catalog entry for the institution.'}
@@ -207,6 +248,36 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
 
         {/* Form */}
         <form onSubmit={handleSubmit} className="space-y-3.5 max-h-[70vh] overflow-y-auto pr-1">
+          {isStudent ? (
+            availableElectives.length === 0 ? (
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-center space-y-1">
+                <p className="font-semibold text-slate-800 dark:text-slate-200">
+                  All published catalog courses are already in your curriculum.
+                </p>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Faculty or Administrators can publish additional electives to the institutional catalog.
+                </p>
+              </div>
+            ) : (
+              <div>
+                <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  Available Catalog Courses *
+                </label>
+                <select
+                  value={selectedElectiveId || availableElectives[0]?.id || ''}
+                  onChange={(e) => setSelectedElectiveId(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                >
+                  {availableElectives.map((course) => (
+                    <option key={course.id} value={course.id}>
+                      {course.code || course.courseCode} — {course.title || course.courseName} ({course.departmentName || 'Catalog'})
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )
+          ) : (
+            <>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -352,6 +423,9 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
             />
           </div>
 
+            </>
+          )}
+
           <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
             <button
               type="button"
@@ -362,11 +436,19 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
             </button>
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || (isStudent && availableElectives.length === 0)}
               className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50 transition-colors"
             >
               <Sparkles className="w-4 h-4" />
-              <span>{isSubmitting ? 'Creating Course...' : 'Create Course'}</span>
+              <span>
+                {isSubmitting
+                  ? isStudent
+                    ? 'Enrolling...'
+                    : 'Creating Course...'
+                  : isStudent
+                  ? 'Enroll in Course'
+                  : 'Create Course'}
+              </span>
             </button>
           </div>
         </form>
