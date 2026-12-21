@@ -1456,12 +1456,16 @@ export function createDbRouter(): express.Router {
           console.warn("[SignupWelcomeEmail] Delivery failed:", mailRes.error || mailRes.provider);
         }
         return mailRes;
-      } catch (err: any) {
-        return { sent: false, error: err?.message || "Failed to send welcome email." };
+      } catch {
+        return { sent: false, error: "Failed to send welcome email." };
       }
     };
 
     const resolveNewPasswordHash = (): string | null => {
+      // Older mobile builds put the same client hash in both fields.
+      if (u.password === u.passwordHash && isValidPasswordHashFormat(u.passwordHash)) {
+        return u.passwordHash.trim();
+      }
       if (typeof u.password === "string" && u.password.trim().length >= 6) {
         return hashPasswordPbkdf2(u.password.trim());
       }
@@ -3396,18 +3400,78 @@ export function createDbRouter(): express.Router {
     }
   });
 
+  // Read prior sessions before the client can record the new one. A missing
+  // history must not prevent a valid user from signing in.
+  async function previousLogins(userId: string, email: string): Promise<
+    { ip_address: string; user_agent: string | null }[]
+  > {
+    if (await isMysqlAvailable()) {
+      try {
+        const [rows]: any = await getDbPool().query(
+          `SELECT ip_address, user_agent FROM user_login_sessions
+           WHERE user_id = ? OR LOWER(user_email) = LOWER(?)
+           ORDER BY login_at DESC LIMIT 50`,
+          [userId, email]
+        );
+        return rows;
+      } catch {
+        // The sessions table is created on the first login event.
+      }
+    }
+    return getLocalStore().loginSessions.filter(
+      (s) => s.user_id === userId || s.user_email?.toLowerCase() === email.toLowerCase()
+    );
+  }
+
+  // Only completed sign-ins issue a login notice. Registration issues its
+  // own token and welcome email, and session tracking can be replayed safely.
+  async function issueLoginSession(req: express.Request, user: {
+    id: string; email: string; role: string; name: string;
+    studentIdNumber?: string; employeeIdNumber?: string;
+  }) {
+    const token = issueSessionToken(user);
+    const history = await previousLogins(user.id, user.email).catch(() => []);
+    const account = { userName: user.name, userEmail: user.email, userRole: user.role };
+    const institutionalId = user.studentIdNumber || user.employeeIdNumber;
+
+    // Provider latency or failure should never delay the login response.
+    void getRequestTelemetry(req, req.body?.timezone)
+      .then(async (telemetry) => {
+        const unrecognized = history.length > 0 && !history.some(
+          (s) => s.ip_address === telemetry.ipAddress || s.user_agent === telemetry.userAgent
+        );
+        const mail = unrecognized
+          ? buildSecurityAlertEmail({
+              ...account,
+              alertTitle: user.role === "admin"
+                ? "Unrecognized Administrator Sign-In Detected"
+                : "Unrecognized Account Sign-In Detected",
+              alertDescription: `A new device signed into your account (${institutionalId || user.email}) from ${telemetry.location} (IP: ${telemetry.ipAddress}). If this was not you, change your password immediately and enable Two-Step Verification.`,
+              severity: "critical",
+              telemetry,
+            })
+          : buildLoginAlertEmail({
+              ...account,
+              ...telemetry,
+              institutionalId,
+              loginTime: telemetry.timestamp,
+            });
+        const result = await sendHtmlEmail({ to: user.email, ...mail });
+        if (!result.sent) console.warn("[LoginEmail] Delivery failed:", result.provider);
+      })
+      .catch(() => console.warn("[LoginEmail] Unable to prepare sign-in notification."));
+    return token;
+  }
+
   router.post("/auth/login-event", requireAuth, async (req, res) => {
     try {
       const authUser = req.authUser!;
-      const { sessionId, userId, userName, userEmail, userRole, timezone } = req.body || {};
-      if (authUser.role !== "admin" && userId && userId !== authUser.id) {
+      const { sessionId, userId, timezone } = req.body || {};
+      if (userId && userId !== authUser.id) {
         return res.status(403).json({ success: false, error: "Forbidden: Session user mismatch." });
       }
-      const effectiveUserId = authUser.role === "admin" && userId ? userId : authUser.id;
-      const effectiveName = userName || authUser.name;
-      const effectiveEmail = userEmail || authUser.email;
-      const effectiveRole = authUser.role === "admin" && userRole ? userRole : authUser.role;
-      if (!effectiveEmail || !effectiveName) {
+      const { id: validUserId, name: userName, email: userEmail, role: validRole } = authUser;
+      if (!userEmail || !userName) {
         return res.status(400).json({ success: false, error: "userEmail and userName are required." });
       }
 
@@ -3433,30 +3497,12 @@ export function createDbRouter(): express.Router {
       }
 
       const id = sessionId || `sess-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
-      const validUserId = userId && userId !== "system" ? userId : null;
-      const validRole = userRole === "admin" || userRole === "faculty" ? userRole : "student";
-      let resolvedStudentIdNumber: string | undefined;
-      let isUnrecognizedLogin = false;
 
       const recordInLocalStore = () => {
         const store = getLocalStore();
         const foundUser = store.users.find(
           (u) => u.id === validUserId || (u.email && u.email.toLowerCase() === String(userEmail).toLowerCase())
         );
-        resolvedStudentIdNumber = foundUser?.studentIdNumber || foundUser?.employeeIdNumber;
-
-        const prevSessions = store.loginSessions.filter(
-          (s) =>
-            (validUserId && s.user_id === validUserId) ||
-            s.user_email.toLowerCase() === String(userEmail).toLowerCase()
-        );
-        if (prevSessions.length > 0) {
-          const seenIp = prevSessions.some((s) => s.ip_address === ipAddress);
-          const seenUa = prevSessions.some((s) => String(s.user_agent || "") === userAgent);
-          if (!seenIp && !seenUa) {
-            isUnrecognizedLogin = true;
-          }
-        }
 
         store.loginSessions.unshift({
           id,
@@ -3487,26 +3533,11 @@ export function createDbRouter(): express.Router {
           let resolvedUserId: string | null = null;
           if (validUserId) {
             const [uRows]: any = await db.query(
-              "SELECT id, student_id_number FROM users WHERE id = ? LIMIT 1",
+              "SELECT id FROM users WHERE id = ? LIMIT 1",
               [validUserId]
             );
             if (uRows.length > 0) {
               resolvedUserId = validUserId;
-              resolvedStudentIdNumber = uRows[0].student_id_number || undefined;
-            }
-          }
-
-          const [prevRows]: any = await db.query(
-            `SELECT ip_address, user_agent FROM user_login_sessions
-             WHERE (${resolvedUserId ? "user_id = ?" : "0=1"} OR LOWER(user_email) = LOWER(?))
-             ORDER BY login_at DESC LIMIT 50`,
-            resolvedUserId ? [resolvedUserId, userEmail] : [userEmail]
-          );
-          if (Array.isArray(prevRows) && prevRows.length > 0) {
-            const seenIp = prevRows.some((r: any) => r.ip_address === ipAddress);
-            const seenUa = prevRows.some((r: any) => String(r.user_agent || "") === userAgent);
-            if (!seenIp && !seenUa) {
-              isUnrecognizedLogin = true;
             }
           }
 
@@ -3560,41 +3591,6 @@ export function createDbRouter(): express.Router {
         }
       }
 
-      // Normal sign-in confirmation email is disabled for Users & Admins.
-      // Only send a critical alert email when a sign-in comes from an unrecognized device & IP.
-      let emailSent = false;
-      let emailError: string | undefined;
-      if (isUnrecognizedLogin && userEmail) {
-        const alertMail = buildSecurityAlertEmail({
-          userName,
-          userEmail,
-          userRole: validRole,
-          alertTitle:
-            validRole === "admin"
-              ? "Unauthorized / Unrecognized Administrator Sign-In Detected"
-              : "Unauthorized / Unrecognized Account Sign-In Detected",
-          alertDescription: `Another device or unrecognized session signed into your ${
-            validRole === "admin" ? "Administrator" : validRole === "faculty" ? "Faculty" : "Student"
-          } account (${resolvedStudentIdNumber || userEmail}) from ${geo.location} (IP: ${ipAddress}). If this was not you, change your password immediately and enable Two-Step Verification.`,
-          severity: "critical",
-          telemetry: {
-            ipAddress,
-            location: geo.location,
-            timezone: resolvedTz,
-            userAgent,
-            timestamp: formattedLoginTime,
-          },
-        });
-        const mailResult = await sendHtmlEmail({
-          to: userEmail,
-          subject: alertMail.subject,
-          text: alertMail.text,
-          html: alertMail.html,
-        });
-        emailSent = mailResult.sent;
-        emailError = mailResult.error;
-      }
-
       return res.json({
         success: true,
         sessionId: id,
@@ -3602,8 +3598,6 @@ export function createDbRouter(): express.Router {
         location: geo.location,
         timezone: resolvedTz,
         loginTime: formattedLoginTime,
-        emailSent,
-        emailError,
       });
     } catch (err: any) {
       return res.status(500).json({ success: false, error: err?.message });
@@ -4244,7 +4238,7 @@ export function createDbRouter(): express.Router {
       return res.status(500).json({
         success: false,
         emailSent: false,
-        error: err?.message || "Server error processing password reset request.",
+        error: "Server error processing password reset request.",
       });
     }
   });
@@ -5750,11 +5744,10 @@ export function createDbRouter(): express.Router {
     const deliveredChannels: string[] = [];
     const targetLabels: string[] = [];
     const errors: string[] = [];
-    let emailAlreadySent = false;
     let telegramAlreadySent = false;
 
     const trySendEmail = async () => {
-      if (emailAlreadySent || !deliveryEmail) return false;
+      if (!deliveryEmail) return false;
       const mail = buildLoginTwoFactorEmail({
         userName: userObj.name || "Portal User",
         userEmail: deliveryEmail,
@@ -5772,7 +5765,6 @@ export function createDbRouter(): express.Router {
         html: mail.html,
       });
       if (mailRes.sent) {
-        emailAlreadySent = true;
         deliveredChannels.push("email");
         targetLabels.push(maskEmailAddress(deliveryEmail));
         return true;
@@ -5810,7 +5802,7 @@ export function createDbRouter(): express.Router {
     ]);
 
     // Safety fallback to Email if Telegram-only failed or was disconnected
-    if (deliveredChannels.length === 0 && deliveryEmail && !emailAlreadySent) {
+    if (deliveredChannels.length === 0 && deliveryEmail && !channels.includes("email")) {
       await trySendEmail();
     }
 
@@ -6522,12 +6514,7 @@ export function createDbRouter(): express.Router {
       void syncTwoFactorStatusRow(safeUser.id);
 
       if (!twoFactorEnabled) {
-        const sessionToken = issueSessionToken({
-          id: safeUser.id,
-          role: safeUser.role,
-          email: safeUser.email,
-          name: safeUser.name,
-        });
+        const sessionToken = await issueLoginSession(req, safeUser);
         return res.json({
           valid: true,
           requiresTwoFactor: false,
@@ -6603,7 +6590,7 @@ export function createDbRouter(): express.Router {
     }
   });
 
-  router.post("/auth/verify-login-2fa", (req, res) => {
+  router.post("/auth/verify-login-2fa", async (req, res) => {
     const { challengeId, code } = req.body || {};
     const id = String(challengeId || "").trim();
     const cleanCode = String(code || "").trim();
@@ -6703,12 +6690,7 @@ export function createDbRouter(): express.Router {
       status: "verified",
     });
 
-    const sessionToken = issueSessionToken({
-      id: record.userSnapshot.id,
-      role: record.userSnapshot.role,
-      email: record.userSnapshot.email,
-      name: record.userSnapshot.name,
-    });
+    const sessionToken = await issueLoginSession(req, record.userSnapshot);
     return res.json({
       valid: true,
       user: record.userSnapshot,

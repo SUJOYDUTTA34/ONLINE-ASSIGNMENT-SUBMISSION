@@ -25,6 +25,10 @@ cp .env.example .env
 | :--- | :--- | :--- |
 | `GEMINI_API_KEY` | Server-Side Only | API key for Gemini AI capabilities. |
 | `APP_URL` | Application | The base domain URL where the application is deployed. |
+| `EMAIL_WEBHOOK_URL` | Server only | Deployed email web app URL ending in `/exec`. |
+| `EMAIL_WEBHOOK_SECRET` | Server only | Private value shared with the email script through Script Properties. |
+
+For welcome emails, sign-in alerts and password reset codes, follow the [Google Apps Script setup guide in Bengali](apps-script/README.md). Run `npm test` to test the API and script together using a simulated mail service.
 
 ---
 
