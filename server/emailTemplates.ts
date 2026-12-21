@@ -178,7 +178,6 @@ export function wrapModernEmailLayout(options: {
   const tone = options.tone || "indigo";
   const p = TONE_PALETTE[tone];
   const siteName = options.siteName || DEFAULT_SITE_NAME;
-  const preheaderText = options.preheader || options.subtitle;
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -189,7 +188,6 @@ export function wrapModernEmailLayout(options: {
   <title>${escapeHtml(options.title)}</title>
 </head>
 <body style="margin:0;padding:0;background-color:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#0f172a;-webkit-font-smoothing:antialiased;">
-  <span style="display:none !important;visibility:hidden;opacity:0;color:transparent;height:0;width:0;overflow:hidden;mso-hide:all;">${escapeHtml(preheaderText)}</span>
   <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f8fafc;padding:24px 12px;">
     <tr>
       <td align="center">
@@ -364,56 +362,51 @@ export function buildAccountCreatedEmail(params: {
   location?: string;
 }): RenderedEmail {
   const roleLabel = formatRoleLabel(params.userRole);
-  const subject = `${SUBJECT_BRAND}: Account created for ${params.userName} (${roleLabel})`;
+  const subject = `Welcome to ${SUBJECT_BRAND}, ${params.userName} (${roleLabel})`;
 
   const rows: Array<{ label: string; value: string; mono?: boolean; highlight?: boolean }> = [
-    { label: "Full Name", value: params.userName, highlight: true },
-    { label: "Account Role", value: roleLabel, highlight: true },
-    { label: "Registered Email", value: params.userEmail },
-    ...(params.identifier ? [{ label: "Institutional ID", value: params.identifier, mono: true, highlight: true }] : []),
+    { label: "Name", value: params.userName, highlight: true },
+    { label: "Role", value: roleLabel, highlight: true },
+    { label: "Email", value: params.userEmail },
+    ...(params.identifier ? [{ label: "Portal ID", value: params.identifier, mono: true, highlight: true }] : []),
     { label: "Department", value: params.departmentName || "Computer Science Department" },
-    ...(params.ipAddress ? [{ label: "Registration IP", value: params.ipAddress, mono: true }] : []),
-    ...(params.location ? [{ label: "Location", value: params.location }] : []),
   ];
 
   const bodyHtml = `
     <p style="margin:0 0 12px 0;font-size:14.5px;line-height:1.6;">
-      Welcome, <strong>${escapeHtml(params.userName)}</strong>!
+      Hi <strong>${escapeHtml(params.userName)}</strong>,
     </p>
     <p style="margin:0 0 16px 0;font-size:14px;line-height:1.6;color:#334155;">
-      Thank you for registering with <strong>${escapeHtml(DEFAULT_SITE_NAME)}</strong>. Your <strong>${escapeHtml(roleLabel)}</strong> account is now active, and your academic workspace details are listed below for your records.
+      Your ${escapeHtml(roleLabel)} profile on <strong>${escapeHtml(DEFAULT_SITE_NAME)}</strong> is ready. Here are your academic portal details for quick reference:
     </p>
     ${renderKeyValueCard(rows, "emerald")}
     ${renderCallout(
       params.userRole === "faculty"
-        ? "Your Teacher / Faculty workspace is active. You can create assignments, review student submissions, publish grades, and view your verified invite code in your Profile."
-        : "Your Student workspace is active. You can browse enrolled courses, submit coursework before deadlines, download receipts, and track published grades.",
+        ? "You can now create assignments, review student submissions, publish grades, and manage your courses from the Faculty portal."
+        : "You can now view your enrolled courses, submit assignments, download submission receipts, and check published marks.",
       "emerald"
     )}
     ${renderPortalNote("open your courses, assignments, and notifications")}
   `;
 
   const html = wrapModernEmailLayout({
-    title: "Welcome to Scholaris",
-    subtitle: `Your ${roleLabel} account is now active`,
-    categoryLabel: "Registration Confirmation",
+    title: `Welcome to ${SUBJECT_BRAND}`,
+    subtitle: `${roleLabel} Portal Profile`,
+    categoryLabel: "Welcome Notice",
     role: params.userRole,
     tone: "emerald",
-    preheader: `Welcome ${params.userName}, your Scholaris ${roleLabel} account (${params.identifier || params.userEmail}) is active.`,
     bodyHtml,
   });
 
   const text =
-    `Welcome ${params.userName}!\n\n` +
-    `Thank you for registering with ${DEFAULT_SITE_NAME}. Your ${roleLabel} account is now active.\n\n` +
-    `Account Details:\n` +
+    `Hi ${params.userName},\n\n` +
+    `Your ${roleLabel} profile on ${DEFAULT_SITE_NAME} is ready.\n\n` +
+    `Portal Details:\n` +
     `- Role: ${roleLabel}\n` +
     `- Email: ${params.userEmail}\n` +
-    (params.identifier ? `- Institutional ID: ${params.identifier}\n` : "") +
-    `- Department: ${params.departmentName || "Computer Science Department"}\n` +
-    (params.ipAddress ? `- Registration IP: ${params.ipAddress}\n` : "") +
-    (params.location ? `- Location: ${params.location}\n` : "") +
-    `\nOpen your Scholaris Mobile app or Academic Portal web dashboard to access your workspace.`;
+    (params.identifier ? `- Portal ID: ${params.identifier}\n` : "") +
+    `- Department: ${params.departmentName || "Computer Science Department"}\n\n` +
+    `Open your Scholaris app or web portal anytime to view your courses and assignments.`;
 
   return { subject, html, text, category: "Onboarding", tone: "emerald" };
 }

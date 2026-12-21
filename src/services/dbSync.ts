@@ -337,10 +337,12 @@ export async function fetchBootstrapFromApi(): Promise<BootstrapPayload | null> 
  */
 export async function fetchServerSessionStatus(): Promise<{
   authenticated: boolean;
+  unauthorized?: boolean;
+  missingToken?: boolean;
   user?: { id: string; role: string; email: string; name: string };
 }> {
   const token = getServerAuthToken();
-  if (!token) return { authenticated: false };
+  if (!token) return { authenticated: false, missingToken: true };
   try {
     const res = await fetchWithTimeout(
       getApiUrl('/api/db/auth/session'),
@@ -350,6 +352,9 @@ export async function fetchServerSessionStatus(): Promise<{
       },
       8000
     );
+    if (res.status === 401 || res.status === 403) {
+      return { authenticated: false, unauthorized: true };
+    }
     if (!res.ok) return { authenticated: false };
     const json = await res.json();
     if (json?.success && json?.user) {

@@ -20,11 +20,12 @@ import { createDbRouter } from "./server/dbRoutes";
 import { createEmailRouter } from "./server/emailRoutes";
 import { sendHtmlEmail, isEmailConfigured, getEmailProviderName } from "./server/emailService";
 import { apiFirewallMiddleware } from "./server/securityFirewall";
-import { attachAuthSession, requireAuth, requireRole } from "./server/authSession";
+import { attachAuthSession, initAuthSessionSecret, requireAuth, requireRole } from "./server/authSession";
 
 async function startServer() {
   const app = express();
   app.disable("x-powered-by");
+  await initAuthSessionSecret().catch(() => {});
   const trustProxySetting: boolean | number | string = process.env.TRUST_PROXY_HOPS
     ? Math.max(0, Number(process.env.TRUST_PROXY_HOPS) || 0)
     : process.env.RENDER || process.env.TRUST_PROXY === "true"

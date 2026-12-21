@@ -130,7 +130,7 @@ export const Header: React.FC<HeaderProps> = ({
             id="header-scholaris-home-btn"
             type="button"
             onClick={onGoHome || (() => setActiveTab('dashboard'))}
-            title={isNative ? 'Go to Dashboard' : 'Go to Scholaris Home Page (stay signed in)'}
+            title={onGoHome ? 'Go to Scholaris Home Page (stay signed in)' : 'Go to Dashboard'}
             className="flex items-center gap-2 sm:gap-2.5 text-left rounded-xl p-1 -ml-1 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 transition-colors cursor-pointer group focus:outline-none focus:ring-2 focus:ring-blue-500 min-w-0"
           >
             <div className="relative w-9 h-9 rounded-xl overflow-hidden shadow-xs border border-slate-200/80 dark:border-slate-700 bg-white flex items-center justify-center p-0.5 group-hover:scale-105 transition-transform shrink-0">

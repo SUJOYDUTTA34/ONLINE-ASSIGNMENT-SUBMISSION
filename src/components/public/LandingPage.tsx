@@ -137,7 +137,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
             <div className="min-w-0">
               <span className="text-base sm:text-xl font-black tracking-tight text-slate-900 dark:text-white flex items-center gap-1 sm:gap-1.5 leading-none">
                 Scholaris
-                <span className="text-[9px] sm:text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 tracking-normal font-sans">
+                <span className="hidden sm:inline-block text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 tracking-normal font-sans">
                   Academic
                 </span>
               </span>
@@ -192,7 +192,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   size="compact"
                   onClick={() => { setMobileMenuOpen(false); onOpenLogin(); }}
                   icon={<LogIn className="w-3.5 h-3.5" />}
-                  className="hidden sm:inline-flex px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs whitespace-nowrap"
+                  className="inline-flex px-2.5 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs whitespace-nowrap"
                 >
                   Sign In
                 </ShinyButton>
@@ -572,7 +572,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                     icon={<BookOpen className="w-4 h-4" />}
                     className="w-full sm:w-auto"
                   >
-                    Faculty Sign In
+                    Portal Sign In
                   </ShinyButton>
                 </>
               )}

@@ -7,21 +7,12 @@ import { Eye } from 'lucide-react';
 import { isPublicDestination } from './components/public/navigation';
 import {
   getInitialDeepLinkFromWindow,
-  hasSeenMobileOnboarding,
   hideNativeSplashScreen,
   isNativeMobileApp,
-  markMobileOnboardingSeen,
   MobileDeepLinkTarget,
   registerAndroidBackHandler,
   subscribeDeepLinks,
 } from './lib/mobile';
-
-const MobileAppEntry = lazy(() =>
-  import('./components/mobile/MobileAppEntry').then((m) => ({ default: m.MobileAppEntry }))
-);
-const MobileOnboarding = lazy(() =>
-  import('./components/mobile/MobileOnboarding').then((m) => ({ default: m.MobileOnboarding }))
-);
 
 const AuthModal = lazy(() =>
   import('./components/public/AuthModal').then((m) => ({ default: m.AuthModal }))
@@ -106,12 +97,18 @@ const AppContent: React.FC = () => {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register'>('login');
   const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false);
-  const [onboardingSeen, setOnboardingSeen] = useState<boolean>(() =>
-    hasSeenMobileOnboarding()
-  );
   const [deepLinkTarget, setDeepLinkTarget] = useState<MobileDeepLinkTarget | null>(() =>
     getInitialDeepLinkFromWindow()
   );
+
+  // Close auth modals and reset landing preview whenever user signs out
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setViewLandingWhenAuth(false);
+      setAuthModalOpen(false);
+      setForgotPasswordOpen(false);
+    }
+  }, [isAuthenticated]);
 
   // Hold native Capacitor SplashScreen until session restore finishes
   useEffect(() => {
@@ -222,8 +219,8 @@ const AppContent: React.FC = () => {
     setAuthModalOpen(true);
   };
 
-  // If user is authenticated and hasn't chosen to view landing page (native app never leaves to marketing site)
-  if (isAuthenticated && user && (isNativeApp || !viewLandingWhenAuth)) {
+  // If user is authenticated and hasn't chosen to view landing page
+  if (isAuthenticated && user && !viewLandingWhenAuth) {
     return (
       <div className="relative min-h-screen">
         <Suspense
@@ -240,7 +237,7 @@ const AppContent: React.FC = () => {
               logout();
               setViewLandingWhenAuth(false);
             }}
-            onGoHome={isNativeApp ? undefined : () => setViewLandingWhenAuth(true)}
+            onGoHome={() => setViewLandingWhenAuth(true)}
           />
         </Suspense>
 
@@ -261,49 +258,7 @@ const AppContent: React.FC = () => {
     );
   }
 
-  // Native Mobile App Entry View (First-time onboarding -> Institutional Login)
-  if (isNativeApp) {
-    if (!onboardingSeen) {
-      return (
-        <Suspense fallback={<div className="min-h-dvh bg-[#070b14]" />}>
-          <MobileOnboarding
-            onComplete={() => {
-              markMobileOnboardingSeen();
-              setOnboardingSeen(true);
-            }}
-          />
-        </Suspense>
-      );
-    }
-
-    return (
-      <div className="min-h-dvh bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors">
-        <Suspense
-          fallback={
-            <div className="min-h-dvh flex items-center justify-center bg-slate-50 dark:bg-slate-950">
-              <div className="w-8 h-8 rounded-full border-3 border-blue-600 border-t-transparent animate-spin" />
-            </div>
-          }
-        >
-          <MobileAppEntry
-            onOpenForgotPassword={() => setForgotPasswordOpen(true)}
-          />
-        </Suspense>
-
-        {forgotPasswordOpen && (
-          <Suspense fallback={null}>
-            <ForgotPasswordModal
-              isOpen={forgotPasswordOpen}
-              onClose={() => setForgotPasswordOpen(false)}
-              onBackToLogin={() => setForgotPasswordOpen(false)}
-            />
-          </Suspense>
-        )}
-      </div>
-    );
-  }
-
-  // Public Landing Page View (Unauthenticated OR user chose to view landing page)
+  // Public Landing Page View (Always shown first when unauthenticated on web & mobile, or when user chooses Home)
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors">
       {/* Main Landing Page */}

@@ -2,6 +2,7 @@ import crypto from "crypto";
 import express from "express";
 import fs from "fs";
 import path from "path";
+import { getDbPool, isMysqlAvailable } from "./db";
 
 export type SessionRole = "student" | "faculty" | "admin";
 
@@ -27,9 +28,11 @@ const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 const FALLBACK_RUNTIME_SECRET = crypto.randomBytes(32).toString("hex");
 const PERSISTED_SECRET_PATH = path.resolve(process.cwd(), "private_storage", ".session_secret");
 let cachedPersistedSecret: string | null = null;
+let secretInitPromise: Promise<string> | null = null;
+let secretInitialized = false;
 let warnedMissingSecret = false;
 
-function getOrCreatePersistedSecret(): string {
+function readOrCreateLocalSecret(): string {
   if (cachedPersistedSecret) return cachedPersistedSecret;
   try {
     const dir = path.dirname(PERSISTED_SECRET_PATH);
@@ -48,11 +51,12 @@ function getOrCreatePersistedSecret(): string {
     cachedPersistedSecret = generated;
     return generated;
   } catch {
+    cachedPersistedSecret = FALLBACK_RUNTIME_SECRET;
     return FALLBACK_RUNTIME_SECRET;
   }
 }
 
-function getSessionSecret(): string {
+function getConfiguredEnvSecret(): string | null {
   const configured =
     process.env.SESSION_SECRET?.trim() ||
     process.env.AUTH_TOKEN_SECRET?.trim() ||
@@ -66,18 +70,95 @@ function getSessionSecret(): string {
     }
     return configured;
   }
+  return null;
+}
 
-  if (process.env.REQUIRE_SESSION_SECRET === "true") {
+/**
+ * Loads or initializes the canonical session signing secret.
+ * When SESSION_SECRET env var is unset (e.g. Render ephemeral disks), persists the generated
+ * secret in MySQL (`app_runtime_config`) so active user tokens survive container restarts/redeploys.
+ */
+export async function initAuthSessionSecret(): Promise<string> {
+  const configured = getConfiguredEnvSecret();
+  if (configured) {
+    secretInitialized = true;
+    return configured;
+  }
+
+  if (secretInitialized && cachedPersistedSecret) {
+    return cachedPersistedSecret;
+  }
+
+  if (secretInitPromise) {
+    return secretInitPromise;
+  }
+
+  secretInitPromise = (async () => {
+    const localCandidate = readOrCreateLocalSecret();
+    if (await isMysqlAvailable()) {
+      try {
+        const db = getDbPool();
+        await db.query(`
+          CREATE TABLE IF NOT EXISTS app_runtime_config (
+            config_key VARCHAR(64) PRIMARY KEY,
+            config_value TEXT NOT NULL,
+            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+          ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+        `);
+        await db.query(
+          `INSERT IGNORE INTO app_runtime_config (config_key, config_value, updated_at)
+           VALUES ('session_secret', ?, NOW())`,
+          [localCandidate]
+        );
+        const [rows]: any = await db.query(
+          `SELECT config_value FROM app_runtime_config WHERE config_key = 'session_secret' LIMIT 1`
+        );
+        const dbSecret = typeof rows?.[0]?.config_value === "string" ? rows[0].config_value.trim() : "";
+        if (dbSecret.length >= 32) {
+          cachedPersistedSecret = dbSecret;
+          try {
+            const dir = path.dirname(PERSISTED_SECRET_PATH);
+            if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+            fs.writeFileSync(PERSISTED_SECRET_PATH, dbSecret, { encoding: "utf8", mode: 0o600 });
+          } catch {}
+          secretInitialized = true;
+          return dbSecret;
+        }
+      } catch (err: any) {
+        console.warn("[AuthSession] Could not sync secret with MySQL:", err?.message || err);
+      }
+    }
+
+    if (process.env.REQUIRE_SESSION_SECRET === "true") {
+      throw new Error("[AuthSession] SESSION_SECRET is required when REQUIRE_SESSION_SECRET=true.");
+    }
+
+    if (process.env.NODE_ENV === "production" && !warnedMissingSecret) {
+      warnedMissingSecret = true;
+      console.warn(
+        "[AuthSession] Warning: SESSION_SECRET is not set; using persisted secret fallback."
+      );
+    }
+    secretInitialized = true;
+    return localCandidate;
+  })();
+
+  try {
+    return await secretInitPromise;
+  } finally {
+    secretInitPromise = null;
+  }
+}
+
+export function getSessionSecret(): string {
+  const configured = getConfiguredEnvSecret();
+  if (configured) return configured;
+
+  if (process.env.REQUIRE_SESSION_SECRET === "true" && !cachedPersistedSecret) {
     throw new Error("[AuthSession] SESSION_SECRET is required when REQUIRE_SESSION_SECRET=true.");
   }
 
-  if (process.env.NODE_ENV === "production" && !warnedMissingSecret) {
-    warnedMissingSecret = true;
-    console.warn(
-      "[AuthSession] Warning: SESSION_SECRET is not set; using persisted private_storage secret."
-    );
-  }
-  return getOrCreatePersistedSecret();
+  return readOrCreateLocalSecret();
 }
 
 const revokedTokenIds = new Map<string, number>();
@@ -196,17 +277,24 @@ export function extractBearerOrQueryToken(req: express.Request): string | null {
   return null;
 }
 
-export function attachAuthSession(
+export async function attachAuthSession(
   req: express.Request,
   _res: express.Response,
   next: express.NextFunction
-): void {
-  const rawToken = extractBearerOrQueryToken(req);
-  if (rawToken) {
-    const verified = verifySessionToken(rawToken);
-    if (verified) {
-      req.authUser = verified;
+): Promise<void> {
+  try {
+    if (!secretInitialized) {
+      await initAuthSessionSecret();
     }
+    const rawToken = extractBearerOrQueryToken(req);
+    if (rawToken) {
+      const verified = verifySessionToken(rawToken);
+      if (verified) {
+        req.authUser = verified;
+      }
+    }
+  } catch {
+    // Non-fatal; proceed unauthenticated if verification fails
   }
   next();
 }

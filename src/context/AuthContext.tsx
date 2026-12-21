@@ -238,9 +238,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (cancelled) return;
         if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
         storage
-          .syncFromDatabase()
-          .then((synced) => {
-            if (!synced || cancelled) return;
+          .syncFromDatabaseDetailed()
+          .then(async (syncRes) => {
+            if (cancelled) return;
+            if (syncRes.ok && !syncRes.authenticated && activeUser?.id) {
+              const sessionStatus = await fetchServerSessionStatus();
+              if (!cancelled && (sessionStatus.unauthorized || sessionStatus.missingToken)) {
+                removeSessionToken();
+                setServerAuthToken(null);
+                storage.setCurrentUserId('');
+                storage.setCurrentUserSnapshot(null);
+                setUser(null);
+                return;
+              }
+            }
+            if (!syncRes.ok || !syncRes.authenticated) return;
             if (activeUser?.id) {
               const refreshed = storage.getUserById(activeUser.id);
               if (refreshed) {
@@ -262,8 +274,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     void restoreSessionFast();
+
+    let authInvalidCheckInFlight = false;
+    const handleServerAuthInvalid = () => {
+      if (cancelled || authInvalidCheckInFlight) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      authInvalidCheckInFlight = true;
+      void fetchServerSessionStatus()
+        .then((status) => {
+          if (cancelled) return;
+          if (status.unauthorized || status.missingToken) {
+            removeSessionToken();
+            setServerAuthToken(null);
+            storage.setCurrentUserId('');
+            storage.setCurrentUserSnapshot(null);
+            setUser(null);
+          }
+        })
+        .finally(() => {
+          authInvalidCheckInFlight = false;
+        });
+    };
+    window.addEventListener('oass:server-auth-invalid', handleServerAuthInvalid);
+
     return () => {
       cancelled = true;
+      window.removeEventListener('oass:server-auth-invalid', handleServerAuthInvalid);
     };
   }, []);
 
@@ -283,10 +319,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     storage.setCurrentUserId(foundUser.id, rememberMe);
     storage.setCurrentUserSnapshot(foundUser, rememberMe);
 
-    // Wait briefly for DB sync so submissions/assignments are immediately populated after login
+    // Wait for DB sync so users/submissions/assignments are immediately populated after login
     await Promise.race([
       storage.syncFromDatabase().catch(() => false),
-      new Promise((resolve) => setTimeout(resolve, 1200)),
+      new Promise((resolve) => setTimeout(resolve, 3500)),
     ]);
 
     setUser(foundUser);
@@ -687,6 +723,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(newUser);
     storage.setCurrentUserId(newUser.id, true);
     storage.setCurrentUserSnapshot(newUser, true);
+    void storage.syncFromDatabase();
     if (serverReg.welcomeEmailSent === undefined) {
       sendAccountCreatedEmail({
         email: newUser.email,

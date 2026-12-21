@@ -1,11 +1,11 @@
 import crypto from "crypto";
 import express from "express";
 import { extractClientIp } from "./emailService";
+import { getSessionSecret } from "./authSession";
 
-const FIREWALL_SECRET =
-  process.env.FIREWALL_SECRET?.trim() ||
-  process.env.SESSION_SECRET?.trim() ||
-  crypto.randomBytes(32).toString("hex");
+function getFirewallSecret(): string {
+  return process.env.FIREWALL_SECRET?.trim() || getSessionSecret();
+}
 
 interface IpWindowRecord {
   timestamps: number[];
@@ -223,7 +223,7 @@ function pruneUsedNonces(): void {
 
 function signChallengePayload(payloadB64: string): string {
   return crypto
-    .createHmac("sha256", FIREWALL_SECRET)
+    .createHmac("sha256", getFirewallSecret())
     .update(payloadB64)
     .digest("hex");
 }

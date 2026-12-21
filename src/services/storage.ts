@@ -415,6 +415,8 @@ export const storage = {
         if (!activeUid && !token) {
           if (data.departments.length > 0) setItem(KEYS.DEPARTMENTS, data.departments);
           if (data.courses.length > 0) setItem(KEYS.COURSES, data.courses);
+        } else if (activeUid && typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('oass:server-auth-invalid'));
         }
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('oass:db-synced'));

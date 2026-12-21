@@ -80,12 +80,21 @@ export const UserManagement: React.FC<UserManagementProps> = ({
   const [showDeletedLedger, setShowDeletedLedger] = useState(false);
   const [syncingUsers, setSyncingUsers] = useState(false);
   const [deletingUserId, setDeletingUserId] = useState<string | null>(null);
+  const currentUserRef = React.useRef(currentUser);
+  const isSyncingRef = React.useRef(false);
 
-  const loadDeletionAdminData = async (isManual = false) => {
-    setSyncingUsers(true);
+  React.useEffect(() => {
+    currentUserRef.current = currentUser;
+    setUsers(storage.getUsers(currentUser));
+  }, [currentUser]);
+
+  const loadDeletionAdminData = React.useCallback(async (isManual = false, silent = false) => {
+    if (isSyncingRef.current && !isManual) return;
+    isSyncingRef.current = true;
+    if (!silent) setSyncingUsers(true);
     try {
       const syncRes = await storage.syncFromDatabaseDetailed();
-      setUsers(storage.getUsers(currentUser));
+      setUsers(storage.getUsers(currentUserRef.current));
       const [reqs, dels] = await Promise.all([
         fetchAccountDeletionRequests(),
         fetchDeletedAccounts(),
@@ -106,7 +115,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
             message: 'Please sign out and sign in again to refresh live directory records.',
           });
         } else {
-          const freshUsers = storage.getUsers(currentUser);
+          const freshUsers = storage.getUsers(currentUserRef.current);
           showToast({
             type: 'success',
             title: 'Directory synced',
@@ -115,20 +124,36 @@ export const UserManagement: React.FC<UserManagementProps> = ({
         }
       }
     } finally {
-      setSyncingUsers(false);
+      isSyncingRef.current = false;
+      if (!silent) setSyncingUsers(false);
     }
-  };
+  }, [showToast]);
 
   React.useEffect(() => {
-    loadDeletionAdminData(false);
+    void loadDeletionAdminData(false, false);
     const onDbSynced = () => {
-      setUsers(storage.getUsers(currentUser));
+      setUsers(storage.getUsers(currentUserRef.current));
+    };
+    const onFocusOrVisible = () => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        void loadDeletionAdminData(false, true);
+      }
     };
     window.addEventListener('oass:db-synced', onDbSynced);
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+
+    // Real-time background directory refresh every 10 seconds while visible
+    const intervalId = window.setInterval(onFocusOrVisible, 10000);
+
     return () => {
       window.removeEventListener('oass:db-synced', onDbSynced);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+      window.clearInterval(intervalId);
     };
-  }, []);
+  }, [loadDeletionAdminData]);
 
   const handleReviewDeletion = async (
     reqItem: AccountDeletionRequestRecord,

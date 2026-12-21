@@ -120,9 +120,7 @@ export async function sendHtmlEmail(options: {
   const errors: string[] = [];
   const entityRefId = `scholaris-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
   const transactionalHeaders = {
-    "X-Auto-Response-Suppress": "OOF, AutoReply",
     "X-Entity-Ref-ID": entityRefId,
-    "X-Mailer": "Scholaris Academic Portal",
   };
 
   // 1. Brevo HTTP API (Port 443 — works on Render Free Tier & Cloud Run)

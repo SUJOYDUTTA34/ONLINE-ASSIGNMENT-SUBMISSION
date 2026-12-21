@@ -65,8 +65,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const [visitorLogs, setVisitorLogs] = useState<VisitorLogRecord[]>([]);
   const [, setRefreshTick] = useState(0);
 
-  const loadLiveAdminFeeds = useCallback(async (isManual = false) => {
-    setSyncing(true);
+  const loadLiveAdminFeeds = useCallback(async (isManual = false, silent = false) => {
+    if (!silent) setSyncing(true);
     try {
       const syncRes = await storage.syncFromDatabaseDetailed();
       const [reqs, sessions, visRes] = await Promise.all([
@@ -103,25 +103,40 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         }
       }
     } finally {
-      setSyncing(false);
+      if (!silent) setSyncing(false);
     }
   }, [showToast]);
 
   useEffect(() => {
-    void loadLiveAdminFeeds(false);
+    void loadLiveAdminFeeds(false, false);
     const onSynced = () => setRefreshTick((t) => t + 1);
     const onDeletionUpdate = () => {
       void fetchAccountDeletionRequests().then((reqs) =>
         setPendingDeletions(reqs.filter((r) => r.status === 'pending'))
       );
     };
+    const onFocusOrVisible = () => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        void loadLiveAdminFeeds(false, true);
+      }
+    };
     window.addEventListener('oass:db-synced', onSynced);
     window.addEventListener('oass:submissions-updated', onSynced);
     window.addEventListener('oass:deletion-requests-updated', onDeletionUpdate);
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+
+    // Real-time background refresh every 12 seconds while visible
+    const intervalId = window.setInterval(onFocusOrVisible, 12000);
+
     return () => {
       window.removeEventListener('oass:db-synced', onSynced);
       window.removeEventListener('oass:submissions-updated', onSynced);
       window.removeEventListener('oass:deletion-requests-updated', onDeletionUpdate);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+      window.clearInterval(intervalId);
     };
   }, [loadLiveAdminFeeds]);
 

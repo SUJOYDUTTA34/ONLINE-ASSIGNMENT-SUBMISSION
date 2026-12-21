@@ -885,7 +885,12 @@ export function createDbRouter(): express.Router {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
     res.setHeader("Pragma", "no-cache");
     const isAuthenticated = Boolean(req.authUser);
-    if (!(await isMysqlAvailable())) {
+    let mysqlReady = await isMysqlAvailable();
+    if (!mysqlReady) {
+      const probe = await testDbConnection();
+      mysqlReady = probe.connected;
+    }
+    if (!mysqlReady) {
       return res.json({
         success: true,
         authenticated: isAuthenticated,
@@ -1685,7 +1690,12 @@ export function createDbRouter(): express.Router {
       return { ok: true, isNew: false };
     };
 
-    if (!(await isMysqlAvailable())) {
+    let mysqlReadyForUser = await isMysqlAvailable();
+    if (!mysqlReadyForUser) {
+      const probe = await testDbConnection();
+      mysqlReadyForUser = probe.connected;
+    }
+    if (!mysqlReadyForUser) {
       const localRes = upsertLocal();
       if (!localRes.ok) {
         return res.status(localRes.status || 400).json({ success: false, error: localRes.error });
@@ -1953,7 +1963,8 @@ export function createDbRouter(): express.Router {
       );
       void syncTwoFactorStatusRow(userId);
       return res.json({ success: true });
-    } catch {
+    } catch (err: any) {
+      console.warn("[POST /users] MySQL fallback:", err?.message || err);
       markMysqlUnavailable();
       const localRes = upsertLocal();
       if (!localRes.ok) {
