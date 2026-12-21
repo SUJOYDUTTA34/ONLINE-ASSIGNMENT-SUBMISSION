@@ -12,7 +12,6 @@ import { hashPassword } from '../src/lib/security.ts';
 // Exercise the actual Express routes and Apps Script together, with no real
 // mail provider, production credentials, local user data or database access.
 const localFetch = globalThis.fetch;
-const originalDir = process.cwd();
 const temp = mkdtempSync(join(tmpdir(), 'scholaris-mail-'));
 const webhook = 'https://example.invalid/exec';
 const secret = 'test-only-webhook-secret';
@@ -21,8 +20,10 @@ const messages = [];
 let server, base, store, script, failure, quota, attempts;
 
 before(async () => {
-  process.chdir(temp);
+  // A real chdir lets compiler subprocesses keep the temp directory locked on Windows.
+  const cwd = mock.method(process, 'cwd', () => temp);
   Object.assign(process.env, {
+    DB_HOST: '', DB_NAME: '', DB_USER: '', DB_PASSWORD: '', DB_PORT: '',
     BREVO_API_KEY: '', RENDER: 'true', EMAIL_WEBHOOK_URL: webhook,
     EMAIL_WEBHOOK_SECRET: secret, EMAIL_REPLY_TO: 'support@example.org',
     SESSION_SECRET: 'local-testing-only-do-not-deploy-this',
@@ -31,6 +32,9 @@ before(async () => {
   mock.method(getDbPool(), 'query', async () => { throw new Error('Test with local storage'); });
   const { createDbRouter } = await import('../server/dbRoutes.ts');
   const { attachAuthSession } = await import('../server/authSession.ts');
+  cwd.mock.restore();
+  const { SECURE_STORAGE_DIR } = await import('../server/fileSecurity.ts');
+  assert.equal(SECURE_STORAGE_DIR, join(temp, 'private_storage', 'secure_uploads'));
   store = (await import('../server/localStore.ts')).getLocalStore();
 
   script = {
@@ -70,7 +74,6 @@ beforeEach(() => {
 after(async () => {
   if (server) await new Promise(resolve => server.close(resolve));
   mock.restoreAll();
-  process.chdir(originalDir);
   rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
 });
 
@@ -103,6 +106,35 @@ async function register(id, options = {}) {
 function mobileLogin(email) {
   return post('/auth/verify-credentials', { identifier: email, password, clientPlatform: 'mobile' });
 }
+
+test('registration rejects a real duplicate and distinguishes a recovery address', async () => {
+  await register('existing', { alternateEmail: 'recovery-address@example.org' });
+  for (const [email, reason] of [
+    [' EXISTING@Example.org ', /email already exists/],
+    ['Recovery-Address@example.org', /recovery address/],
+  ]) {
+    const result = await post('/users', { id: 'retry', name: 'Test User', email, password }, null, 409);
+    assert.match(result.error, reason);
+    assert.equal(result.sessionToken, undefined);
+  }
+  assert.equal(messages.length, 1);
+});
+
+test('a configured database outage never consults or creates a local signup', async () => {
+  await register('stale');
+  process.env.DB_HOST = 'unavailable.invalid';
+  try {
+    for (const email of ['stale@example.org', 'new@example.org']) {
+      const result = await post('/users', { id: 'outage', name: 'Test User', email, password }, null, 503);
+      assert.match(result.error, /database/);
+      assert.equal(result.sessionToken, undefined);
+    }
+    assert.equal(store.users.some(u => u.id === 'outage'), false);
+    assert.equal(messages.length, 1);
+  } finally {
+    process.env.DB_HOST = '';
+  }
+});
 
 for (const client of ['web', 'mobile']) {
   test(`${client} registration and sign-in each send one email to the account owner`, async () => {

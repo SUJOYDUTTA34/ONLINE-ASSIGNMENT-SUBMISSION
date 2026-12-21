@@ -9,6 +9,7 @@ import {
 } from "./authSession";
 import {
   getDbPool,
+  hasMysqlConfig,
   testDbConnection,
   isMysqlAvailable,
   markMysqlUnavailable,
@@ -1489,11 +1490,15 @@ export function createDbRouter(): express.Router {
       const existing = idx >= 0 ? store.users[idx] : null;
 
       if (!existing) {
+        const emailKey = userEmail.toLowerCase();
         const dupEmail = store.users.some(
-          (item) => item.email && item.email.toLowerCase() === userEmail.toLowerCase()
+          (item) => item.email?.trim().toLowerCase() === emailKey
         );
         if (dupEmail) {
           return { ok: false, status: 409, error: "An account with this email already exists." };
+        }
+        if (store.users.some((item) => item.alternateEmail?.trim().toLowerCase() === emailKey)) {
+          return { ok: false, status: 409, error: "This email is already linked to an account as a recovery address." };
         }
         if (requestedRole === "admin" && !isSessionAdmin && !hasValidAdminPasskey) {
           return {
@@ -1689,7 +1694,18 @@ export function createDbRouter(): express.Router {
       return { ok: true, isNew: false };
     };
 
-    if (!(await isMysqlAvailable())) {
+    // Never check or write a separate JSON user list when the configured
+    // database is temporarily unreachable. Recheck a cached outage on signup.
+    const databaseUnavailable = () => res.status(503).json({
+      success: false,
+      error: "Could not confirm the account with the database. Please try again shortly.",
+    });
+    let mysqlReady = await isMysqlAvailable();
+    if (!mysqlReady && hasMysqlConfig()) {
+      mysqlReady = (await testDbConnection()).connected;
+      if (!mysqlReady) return databaseUnavailable();
+    }
+    if (!mysqlReady) {
       const localRes = upsertLocal();
       if (!localRes.ok) {
         return res.status(localRes.status || 400).json({ success: false, error: localRes.error });
@@ -1728,14 +1744,19 @@ export function createDbRouter(): express.Router {
       const existingRow = existingByIdRows?.[0] || null;
 
       if (!existingRow) {
+        // Both addresses are accepted by sign-in and password recovery.
         const [dupEmailRows]: any = await db.query(
-          "SELECT id FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1",
-          [userEmail]
+          `SELECT LOWER(TRIM(email)) = LOWER(?) AS primary_match FROM users
+           WHERE LOWER(TRIM(email)) = LOWER(?) OR LOWER(TRIM(alternate_email)) = LOWER(?)
+           ORDER BY primary_match DESC LIMIT 1`,
+          [userEmail, userEmail, userEmail]
         );
         if (dupEmailRows && dupEmailRows.length > 0) {
           return res.status(409).json({
             success: false,
-            error: "An account with this email already exists.",
+            error: dupEmailRows[0].primary_match
+              ? "An account with this email already exists."
+              : "This email is already linked to an account as a recovery address.",
           });
         }
         if (requestedRole === "admin" && !isSessionAdmin && !hasValidAdminPasskey) {
@@ -1957,32 +1978,17 @@ export function createDbRouter(): express.Router {
       );
       void syncTwoFactorStatusRow(userId);
       return res.json({ success: true });
-    } catch {
-      markMysqlUnavailable();
-      const localRes = upsertLocal();
-      if (!localRes.ok) {
-        return res.status(localRes.status || 400).json({ success: false, error: localRes.error });
+    } catch (err: any) {
+      // Concurrent registrations can still collide on a unique key such as
+      // the institutional ID. Do not label every conflict a duplicate email.
+      if (err?.code === "ER_DUP_ENTRY") {
+        return res.status(409).json({
+          success: false,
+          error: "An account detail is already in use. Check the email and institutional ID.",
+        });
       }
-      const token = localRes.isNew ? createdSessionToken() : undefined;
-      const welcomeMail = localRes.isNew
-        ? await dispatchWelcomeForNewUser(
-            localRes.institutionalId || proposedInstitutionalId,
-            localRes.departmentName || u.departmentName || "Computer Science Department"
-          )
-        : { sent: false };
-      return res.json({
-        success: true,
-        ...(localRes.institutionalId ? { institutionalId: localRes.institutionalId } : {}),
-        ...(localRes.facultyInviteCode ? { facultyInviteCode: localRes.facultyInviteCode } : {}),
-        ...(token ? { sessionToken: token } : {}),
-        ...(localRes.isNew
-          ? {
-              welcomeEmailSent: welcomeMail.sent,
-              welcomeEmailProvider: welcomeMail.provider,
-              ...(welcomeMail.error ? { welcomeEmailError: welcomeMail.error } : {}),
-            }
-          : {}),
-      });
+      console.error("[Users] Database write failed:", err?.code || "unknown");
+      return databaseUnavailable();
     }
   });
 

@@ -134,7 +134,6 @@ interface AuthContextType {
     institutionalId?: string;
     approvalNotice?: string;
     welcomeEmailSent?: boolean;
-    offline?: boolean;
   }>;
   logout: () => void;
   switchDemoUser: (role: UserRole) => void;
@@ -576,15 +575,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   ) => {
     setIsLoading(true);
 
-    if (!data.email || !data.name) {
+    const email = data.email?.trim();
+    if (!email || !data.name) {
       setIsLoading(false);
       return { success: false, message: 'Name and email are required.' };
-    }
-
-    const existing = storage.getUserByEmail(data.email);
-    if (existing) {
-      setIsLoading(false);
-      return { success: false, message: 'An account with this email address already exists.' };
     }
 
     // Allow student and faculty self-registration; administrator creation requires server authorization
@@ -628,7 +622,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const newUser: User = {
       id: `user-${role.slice(0, 3)}-${Date.now()}`,
       name: data.name,
-      email: data.email,
+      email,
       role,
       avatarUrl:
         role === 'admin'
@@ -651,6 +645,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
 
     const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
+    // The device cache can contain deleted or offline profiles. Only the
+    // registration endpoint can confirm an email conflict or create an account.
     const serverReg = await registerUserOnServer({
       ...newUser,
       passwordHash: hashedPassword,
@@ -658,9 +654,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       ...(cleanInviteCode ? { facultyInviteCode: cleanInviteCode } : {}),
       ...((data as any).adminPasskey ? { adminPasskey: (data as any).adminPasskey } : {}),
     });
-    if (!serverReg.success && (role === 'admin' || role === 'faculty' || !serverReg.networkError)) {
+    if (!serverReg.success) {
       setIsLoading(false);
-      return { success: false, message: serverReg.error || 'Registration failed.' };
+      return {
+        success: false,
+        message: serverReg.networkError
+          ? 'Could not confirm registration. Check your connection and try signing in or registering again.'
+          : serverReg.error || 'Registration failed.',
+      };
     }
 
     if (serverReg.facultyInviteCode) {
@@ -688,7 +689,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(newUser);
     storage.setCurrentUserId(newUser.id, true);
     storage.setCurrentUserSnapshot(newUser, true);
-    if (serverReg.success && serverReg.welcomeEmailSent === undefined) {
+    if (serverReg.welcomeEmailSent === undefined) {
       sendAccountCreatedEmail({
         email: newUser.email,
         name: newUser.name,
@@ -725,7 +726,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       success: true,
       institutionalId: finalId,
       welcomeEmailSent: serverReg.welcomeEmailSent,
-      offline: !serverReg.success,
     };
   };
 

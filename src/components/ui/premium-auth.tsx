@@ -380,13 +380,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
     setLoading(false);
 
     if (res.success) {
-      if (res.offline) {
-        showToast({
-          type: 'warning',
-          title: 'Profile saved on this device',
-          message: 'The server did not confirm registration. Reconnect to check your account and email.',
-        });
-      } else if (res.welcomeEmailSent === false) {
+      if (res.welcomeEmailSent === false) {
         showToast({
           type: 'warning',
           title: 'Account created',
