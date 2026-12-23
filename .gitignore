@@ -11,6 +11,8 @@ coverage/
 *.keystore
 keystore.properties
 private_storage/
+public/downloads/
+*.apk
 
 # Keep a nested local checkout out of the project tree.
 /ONLINE-ASSIGNMENT-SUBMISSION/
