@@ -71,6 +71,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
   const [phone, setPhone] = useState('');
   const [semester, setSemester] = useState(1);
   const [program, setProgram] = useState('');
+  const [designation, setDesignation] = useState('');
   const [password, setPassword] = useState('');
   const [status, setStatus] = useState<'active' | 'inactive'>('active');
 
@@ -231,6 +232,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
     setPhone('');
     setSemester(1);
     setProgram('');
+    setDesignation('');
     setPassword('');
     setStatus('active');
     setFormError(null);
@@ -246,6 +248,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
     setPhone(target.phone || '');
     setSemester(target.semester || 1);
     setProgram(target.program || '');
+    setDesignation(target.designation || '');
     setPassword('');
     setStatus(target.status);
     setFormError(null);
@@ -263,6 +266,8 @@ export const UserManagement: React.FC<UserManagementProps> = ({
 
     try {
       const selectedDeptObj = departments.find((d) => d.id === departmentId);
+      const resolvedProgram = program.trim() || selectedDeptObj?.name || 'Computer Science Department';
+      const resolvedDesignation = designation.trim() || (role === 'faculty' ? 'Faculty Member' : role === 'admin' ? 'System Administrator' : undefined);
       const userData: any = {
         name: name.trim(),
         email: email.trim().toLowerCase(),
@@ -272,7 +277,8 @@ export const UserManagement: React.FC<UserManagementProps> = ({
         phone: phone.trim(),
         status,
         semester: role === 'student' ? Number(semester) : undefined,
-        program: program.trim() || (role === 'student' ? 'Computer Science' : 'Faculty'),
+        program: resolvedProgram,
+        designation: resolvedDesignation,
         studentIdNumber: role === 'student' ? (idNumber.trim() || generateIdForRole('student')) : undefined,
         employeeIdNumber: role !== 'student' ? (idNumber.trim() || generateIdForRole(role)) : undefined,
       };
