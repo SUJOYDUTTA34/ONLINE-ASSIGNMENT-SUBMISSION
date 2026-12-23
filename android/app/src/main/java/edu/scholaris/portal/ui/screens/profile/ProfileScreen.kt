@@ -85,7 +85,7 @@ fun ProfileScreen(
             OutlinedButton(
                 onClick = onOpenSettings,
                 shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.bounceClick { onOpenSettings() }
+                modifier = Modifier.bounceClick()
             ) {
                 Icon(Icons.Default.Settings, contentDescription = null, tint = ScholarisPrimary, modifier = Modifier.size(16.dp))
                 Spacer(modifier = Modifier.width(4.dp))
@@ -108,6 +108,7 @@ fun ProfileScreen(
                     .padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                val initialLetter = user?.name?.firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "S"
                 Box(
                     modifier = Modifier
                         .size(80.dp)
@@ -115,7 +116,7 @@ fun ProfileScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = user?.name?.take(1)?.uppercase() ?: "S",
+                        text = initialLetter,
                         color = Color.White,
                         fontSize = 36.sp,
                         fontWeight = FontWeight.Bold
@@ -227,7 +228,7 @@ fun ProfileScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(ScholarisButtonHeight)
-                .bounceClick { onSignOut() }
+                .bounceClick()
         ) {
             Icon(Icons.Default.ExitToApp, contentDescription = null)
             Spacer(modifier = Modifier.width(8.dp))

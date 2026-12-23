@@ -13,6 +13,20 @@ import androidx.compose.ui.draw.scale
 
 @Composable
 fun Modifier.bounceClick(
+    scaleDown: Float = 0.96f
+): Modifier {
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) scaleDown else 1f,
+        animationSpec = tween(durationMillis = 150),
+        label = "BounceClickScale"
+    )
+    return this.scale(scale)
+}
+
+@Composable
+fun Modifier.bounceClick(
     scaleDown: Float = 0.96f,
     onClick: () -> Unit
 ): Modifier {

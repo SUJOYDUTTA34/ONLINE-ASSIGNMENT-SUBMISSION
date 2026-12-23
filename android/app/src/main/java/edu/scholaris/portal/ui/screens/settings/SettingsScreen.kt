@@ -210,7 +210,7 @@ fun SettingsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
-                            .bounceClick { showExportSuccessDialog = true }
+                            .bounceClick()
                     ) {
                         Icon(Icons.Default.Download, contentDescription = null, tint = ScholarisPrimary)
                         Spacer(modifier = Modifier.width(8.dp))
@@ -228,7 +228,7 @@ fun SettingsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
-                            .bounceClick { showDeleteConfirmDialog = true }
+                            .bounceClick()
                     ) {
                         Icon(Icons.Default.DeleteForever, contentDescription = null, tint = ScholarisError)
                         Spacer(modifier = Modifier.width(8.dp))
@@ -250,7 +250,7 @@ fun SettingsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(ScholarisButtonHeight)
-                    .bounceClick { onSignOut() }
+                    .bounceClick()
             ) {
                 Icon(Icons.Default.ExitToApp, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
@@ -270,7 +270,7 @@ fun SettingsScreen(
                     Text("Your complete academic history, enrolled courses, and submission records have been compiled into a secure JSON ledger export.", fontSize = 13.sp, color = ScholarisTextSecondary)
                 },
                 confirmButton = {
-                    Button(onClick = { showExportSuccessDialog = false }, colors = ButtonDefaults.buttonColors(containerColor = ScholarisPrimary)) {
+                    Button(onClick = { showExportSuccessDialog = false }, colors = ButtonDefaults.buttonColors(containerColor = ScholarisPrimary), modifier = Modifier.bounceClick()) {
                         Text("OK")
                     }
                 }
@@ -294,7 +294,8 @@ fun SettingsScreen(
                                 snackbarHostState.showSnackbar("Account deletion request submitted to administration.")
                             }
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = ScholarisError)
+                        colors = ButtonDefaults.buttonColors(containerColor = ScholarisError),
+                        modifier = Modifier.bounceClick()
                     ) {
                         Text("Submit Request")
                     }

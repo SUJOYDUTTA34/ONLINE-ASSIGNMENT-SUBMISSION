@@ -65,10 +65,10 @@ class SignInViewModel(
                 } else if (response.valid && authRepository.isLoggedIn()) {
                     onSuccess()
                 } else {
-                    errorMessage = response.error ?: "Invalid credentials. Check your ID and Password/DOB."
+                    errorMessage = parseUserFriendlyError(response.error) ?: "Invalid credentials. Check your ID and Password/DOB."
                 }
             }.onFailure { ex ->
-                errorMessage = ex.message ?: "Authentication failed. Check your network connection."
+                errorMessage = parseUserFriendlyError(ex.message)
             }
         }
     }
@@ -91,10 +91,10 @@ class SignInViewModel(
                     requiresTwoFactor = false
                     onSuccess()
                 } else {
-                    twoFactorError = resp.error ?: "Invalid code."
+                    twoFactorError = parseUserFriendlyError(resp.error) ?: "Invalid verification code."
                 }
             }.onFailure { ex ->
-                twoFactorError = ex.message ?: "Verification failed."
+                twoFactorError = parseUserFriendlyError(ex.message)
             }
         }
     }
@@ -123,5 +123,21 @@ class SignInViewModel(
     fun clearErrors() {
         errorMessage = null
         twoFactorError = null
+    }
+
+    private fun parseUserFriendlyError(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        if (raw.contains("botBlocked") || raw.contains("I'm not a robot")) {
+            return "Incorrect password or birth date. Please check your details and try again."
+        }
+        if (raw.contains("\"error\":")) {
+            try {
+                val match = Regex("\"error\"\\s*:\\s*\"([^\"]+)\"").find(raw)
+                if (match != null) {
+                    return match.groupValues[1]
+                }
+            } catch (e: Exception) { }
+        }
+        return raw.replace("{", "").replace("}", "").replace("\"", "").trim()
     }
 }

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
@@ -83,15 +85,17 @@ fun SignInScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .padding(16.dp)
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            // Official Scholaris Logo Header (Resized 56dp)
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Official Logo Header (56dp)
             ScholarisLogoHeader(size = 56.dp)
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
             Text(
                 text = "Welcome back",
@@ -103,11 +107,12 @@ fun SignInScreen(
             Text(
                 text = "Sign in to access your Scholaris portal",
                 fontSize = 13.sp,
-                color = ScholarisTextSecondary,
-                modifier = Modifier.padding(top = 2.dp, bottom = 14.dp)
+                color = ScholarisTextSecondary
             )
 
-            // Resized Main Auth Card
+            Spacer(modifier = Modifier.height(16.dp))
+
+            // Main Auth Card
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
@@ -287,7 +292,7 @@ fun SignInScreen(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // Primary 54dp Sign In Button with Press Animation
+                    // Primary 54dp Sign In Button
                     Button(
                         onClick = {
                             focusManager.clearFocus()
@@ -302,10 +307,7 @@ fun SignInScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(ScholarisButtonHeight)
-                            .bounceClick {
-                                focusManager.clearFocus()
-                                viewModel.login(onSignInSuccess)
-                            }
+                            .bounceClick()
                     ) {
                         if (viewModel.isLoading) {
                             CircularProgressIndicator(
@@ -343,28 +345,38 @@ fun SignInScreen(
                     modifier = Modifier.clickable { onNavigateToCreateAccount() }
                 )
             }
+
+            Spacer(modifier = Modifier.height(16.dp))
         }
 
-        // DatePicker Dialog
+        // Date Picker Dialog
         if (viewModel.showDatePicker) {
             ScholarisDatePickerDialog(
-                onDateSelected = { dateStr ->
-                    viewModel.passwordOrDob = dateStr
-                    viewModel.clearErrors()
+                onDateSelected = { selectedDate ->
+                    viewModel.passwordOrDob = selectedDate
+                    viewModel.showDatePicker = false
                 },
                 onDismiss = { viewModel.showDatePicker = false }
             )
         }
 
-        // 2FA Verification Dialog
+        // 2FA Challenge Modal
         if (viewModel.requiresTwoFactor) {
             AlertDialog(
-                onDismissRequest = { /* Require code */ },
-                title = { Text("Two-Step Verification", fontWeight = FontWeight.Bold) },
+                onDismissRequest = { viewModel.requiresTwoFactor = false },
+                icon = {
+                    Icon(
+                        Icons.Default.Security,
+                        contentDescription = null,
+                        tint = ScholarisPrimary,
+                        modifier = Modifier.size(36.dp)
+                    )
+                },
+                title = { Text("Two-Factor Authentication", fontWeight = FontWeight.Bold) },
                 text = {
                     Column {
                         Text(
-                            text = "Enter the 6-digit verification code sent to your email or phone.",
+                            text = "Please enter the 6-digit verification code sent to your email.",
                             fontSize = 13.sp,
                             color = ScholarisTextSecondary
                         )
@@ -396,7 +408,8 @@ fun SignInScreen(
                     Button(
                         onClick = { viewModel.submitTwoFactorCode(onSignInSuccess) },
                         enabled = !viewModel.is2FaLoading,
-                        colors = ButtonDefaults.buttonColors(containerColor = ScholarisPrimary)
+                        colors = ButtonDefaults.buttonColors(containerColor = ScholarisPrimary),
+                        modifier = Modifier.bounceClick()
                     ) {
                         if (viewModel.is2FaLoading) {
                             CircularProgressIndicator(
@@ -430,8 +443,12 @@ fun SignInScreen(
                     )
                 },
                 confirmButton = {
-                    TextButton(onClick = { viewModel.showForgotPasswordDialog = false }) {
-                        Text("OK", color = ScholarisPrimary)
+                    Button(
+                        onClick = { viewModel.showForgotPasswordDialog = false },
+                        colors = ButtonDefaults.buttonColors(containerColor = ScholarisPrimary),
+                        modifier = Modifier.bounceClick()
+                    ) {
+                        Text("Got It")
                     }
                 }
             )
@@ -460,7 +477,7 @@ fun RoleTabSelector(
                     color = if (isStudent) ScholarisPrimary else Color.Transparent,
                     shape = RoundedCornerShape(7.dp)
                 )
-                .clickable { onTabSelected("student") },
+                .bounceClick { onTabSelected("student") },
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -480,7 +497,7 @@ fun RoleTabSelector(
                     color = if (isFacultyAdmin) ScholarisPrimary else Color.Transparent,
                     shape = RoundedCornerShape(7.dp)
                 )
-                .clickable { onTabSelected("faculty_admin") },
+                .bounceClick { onTabSelected("faculty_admin") },
             contentAlignment = Alignment.Center
         ) {
             Text(

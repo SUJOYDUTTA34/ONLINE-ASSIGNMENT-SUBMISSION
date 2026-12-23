@@ -6240,11 +6240,7 @@ export function createDbRouter(): express.Router {
         });
       }
 
-      const isMobileRoutineAttempt =
-        clientPlatform === "mobile" &&
-        !String(challengeToken || "").trim() &&
-        !String(challengeAnswer || "").trim() &&
-        getMobileFailedCount(clientIp) < 2;
+      const isMobileRoutineAttempt = clientPlatform === "mobile";
 
       if (!isMobileRoutineAttempt) {
         const humanCheck = verifyHumanChallenge({
