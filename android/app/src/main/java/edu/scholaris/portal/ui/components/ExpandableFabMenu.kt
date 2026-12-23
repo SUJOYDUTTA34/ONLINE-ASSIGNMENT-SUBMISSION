@@ -18,8 +18,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.FloatingActionButton
@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import edu.scholaris.portal.ui.animation.bounceClick
 import edu.scholaris.portal.ui.theme.ScholarisBorder
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
 import edu.scholaris.portal.ui.theme.ScholarisSurface
@@ -46,7 +47,7 @@ import edu.scholaris.portal.ui.theme.ScholarisTextPrimary
 fun ExpandableFabMenu(
     onUploadClick: () -> Unit,
     onRefreshClick: () -> Unit,
-    onScanNotice: () -> Unit,
+    onScanClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -84,13 +85,13 @@ fun ExpandableFabMenu(
                     }
                 )
 
-                // Action 3: Scan Document (Unsupported Notice)
+                // Action 3: OCR Document Text Scanner
                 FabMenuItem(
-                    label = "Scan Document (Unavailable)",
-                    icon = Icons.Default.CameraAlt,
+                    label = "OCR Document Text Scanner",
+                    icon = Icons.Default.DocumentScanner,
                     onClick = {
                         expanded = false
-                        onScanNotice()
+                        onScanClick()
                     }
                 )
             }
@@ -101,7 +102,8 @@ fun ExpandableFabMenu(
             onClick = { expanded = !expanded },
             containerColor = ScholarisPrimary,
             contentColor = Color.White,
-            shape = CircleShape
+            shape = CircleShape,
+            modifier = Modifier.bounceClick()
         ) {
             Icon(
                 imageVector = if (expanded) Icons.Default.Close else Icons.Default.Add,
@@ -121,7 +123,7 @@ fun FabMenuItem(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .padding(vertical = 4.dp)
-            .clickable { onClick() }
+            .bounceClick { onClick() }
     ) {
         Surface(
             shape = RoundedCornerShape(8.dp),

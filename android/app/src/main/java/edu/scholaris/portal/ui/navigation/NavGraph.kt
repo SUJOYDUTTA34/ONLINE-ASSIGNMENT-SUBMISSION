@@ -31,6 +31,7 @@ import edu.scholaris.portal.data.repository.AuthRepository
 import edu.scholaris.portal.data.repository.PortalRepository
 import edu.scholaris.portal.ui.components.BottomTab
 import edu.scholaris.portal.ui.components.ExpandableFabMenu
+import edu.scholaris.portal.ui.components.OcrScannerDialog
 import edu.scholaris.portal.ui.components.ScholarisBottomBar
 import edu.scholaris.portal.ui.screens.assignments.AssignmentDetailScreen
 import edu.scholaris.portal.ui.screens.assignments.AssignmentDetailViewModel
@@ -180,12 +181,13 @@ fun MainHostContainer(
     onSignOut: () -> Unit
 ) {
     var selectedTab by remember { mutableStateOf(BottomTab.HOME) }
+    var showOcrScannerDialog by remember { mutableStateOf(false) }
     val dashboardVm = remember { DashboardViewModel(authRepository, portalRepository) }
     val currentUser = authRepository.getCurrentUser()
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
 
-    // Real-Time Session Monitoring: Periodically checks GET /api/db/auth/session
+    // Real-Time Session Monitoring
     LaunchedEffect(Unit) {
         while (true) {
             delay(12000)
@@ -279,13 +281,23 @@ fun MainHostContainer(
                     dashboardVm.refresh()
                     showNotice("Refreshing portal data...")
                 },
-                onScanNotice = {
-                    showNotice("Use OCR Document Scanner in Assignment Submission view.")
+                onScanClick = {
+                    showOcrScannerDialog = true
                 },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 16.dp, bottom = 16.dp)
             )
+
+            // Global OCR Document Text Scanner Dialog
+            if (showOcrScannerDialog) {
+                OcrScannerDialog(
+                    onDismiss = { showOcrScannerDialog = false },
+                    onTextExtracted = { text ->
+                        showNotice("Scanned ${text.length} chars of coursework text with ML Kit OCR.")
+                    }
+                )
+            }
         }
     }
 }
