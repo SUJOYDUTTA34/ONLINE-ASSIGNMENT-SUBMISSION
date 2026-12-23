@@ -46,6 +46,8 @@ import {
   getApiUrl,
   getAuthHeaders,
   getServerAuthToken,
+  saveDirectoryRecord,
+  resetDirectoryPassword,
   syncCourseToApi,
   syncSubmissionToApi,
   syncToApi,
@@ -263,6 +265,8 @@ interface DatabaseSyncResult {
   error?: string;
 }
 
+// A refresh started before an admin save can return the old directory afterwards.
+let directoryRevision = 0;
 let inFlightDbSync: {
   token: string | null;
   userId: string;
@@ -396,6 +400,7 @@ export const storage = {
       error: 'The sign-in session changed during refresh. Refresh again to load the current account.',
     };
     const fetchStartedAtMs = Date.now();
+    const revisionAtStart = directoryRevision;
     const promise = (async () => {
       const { response, error } = await fetchBootstrapResponseDetailedFromApi();
       if (sessionChanged()) return superseded;
@@ -474,9 +479,11 @@ export const storage = {
       const activeRole =
         snapshot?.role || mergedUsers.find((u) => u.id === activeUid)?.role;
 
-      setItem(KEYS.DEPARTMENTS, data.departments);
+      if (revisionAtStart === directoryRevision) {
+        setItem(KEYS.DEPARTMENTS, data.departments);
+        setItem(KEYS.USERS, mergedUsers);
+      }
       setItem(KEYS.COURSES, data.courses);
-      setItem(KEYS.USERS, mergedUsers);
       setItem(KEYS.ASSIGNMENTS, data.assignments);
       setItem(KEYS.SUBMISSIONS, mergedSubmissions);
       mergeServerNotificationsIntoLocal(
@@ -604,24 +611,12 @@ export const storage = {
     return verifyPassword(cleanPass, storedHash);
   },
 
-  createUser(userData: Partial<User>, creator?: User): User {
-    const users = getItem<User[]>(KEYS.USERS, INITIAL_USERS);
-    const id = userData.id || `user-${userData.role}-${Date.now().toString().slice(-4)}`;
+  async createUser(userData: Partial<User>, creator?: User) {
+    const id = userData.id || `user-${userData.role}-${secureRandomHex(8)}`;
 
     const rawPassword = typeof userData.password === 'string' ? userData.password.trim() : '';
     const isAlreadyHashed =
       rawPassword.startsWith('pbkdf2:') || /^[a-f0-9]{64}$/i.test(rawPassword);
-
-    // Store credentials in isolated vault - NEVER plaintext in user directory
-    if (rawPassword) {
-      if (isAlreadyHashed) {
-        setStoredCredentialHash(id, rawPassword);
-      } else {
-        void hashPassword(rawPassword).then((hashed) => {
-          setStoredCredentialHash(id, hashed);
-        });
-      }
-    }
 
     const newUser: User = {
       id,
@@ -639,17 +634,22 @@ export const storage = {
       employeeIdNumber: userData.employeeIdNumber,
       semester: userData.semester,
       program: userData.program,
+      designation: userData.designation,
       joinedDate: new Date().toISOString(),
       createdAt: new Date().toISOString(),
     };
 
-    users.unshift(newUser);
-    setItem(KEYS.USERS, users);
-    syncToApi('/users', 'POST', {
+    const result = await saveDirectoryRecord('/users', {
       ...newUser,
-      ...(isAlreadyHashed ? { passwordHash: rawPassword } : rawPassword ? { password: rawPassword } : {}),
-      actorId: creator?.id,
+      ...(isAlreadyHashed ? { passwordHash: rawPassword } : { password: rawPassword }),
     });
+    if (result.institutionalId) {
+      if (newUser.role === 'student') newUser.studentIdNumber = result.institutionalId;
+      else newUser.employeeIdNumber = result.institutionalId;
+    }
+    directoryRevision++;
+    this.saveUser(newUser, creator, true);
+    if (rawPassword) setStoredCredentialHash(id, isAlreadyHashed ? rawPassword : await hashPassword(rawPassword));
 
     if (creator) {
       this.addAuditLog({
@@ -664,10 +664,10 @@ export const storage = {
       });
     }
 
-    return newUser;
+    return { user: newUser, mode: result.mode };
   },
 
-  updateUser(id: string, updates: Partial<User>, updater?: User): User {
+  async updateUser(id: string, updates: Partial<User>, updater?: User) {
     const users = getItem<User[]>(KEYS.USERS, INITIAL_USERS);
     const index = users.findIndex((u) => u.id === id);
     if (index < 0) throw new Error('User not found');
@@ -687,6 +687,9 @@ export const storage = {
         'role',
         'status',
         'departmentId',
+        'departmentName',
+        'program',
+        'designation',
         'studentIdNumber',
         'employeeIdNumber',
         'facultyInviteCode',
@@ -702,14 +705,8 @@ export const storage = {
     const { password, ...safeUpdates } = updates;
     const cleanPass = typeof password === 'string' ? password.trim() : '';
     const isHashed = cleanPass.startsWith('pbkdf2:') || /^[a-f0-9]{64}$/i.test(cleanPass);
-    if (cleanPass) {
-      if (isHashed) {
-        setStoredCredentialHash(id, cleanPass);
-      } else {
-        void hashPassword(cleanPass).then((hashed) => {
-          setStoredCredentialHash(id, hashed);
-        });
-      }
+    if (cleanPass && !isHashed && cleanPass.length < 6) {
+      throw new Error('Password must be at least 6 characters long.');
     }
 
     // Sanitize user inputs
@@ -717,19 +714,16 @@ export const storage = {
     if (safeUpdates.phone) safeUpdates.phone = sanitizeTextInput(safeUpdates.phone);
     if (safeUpdates.program) safeUpdates.program = sanitizeTextInput(safeUpdates.program);
 
-    const updated = { ...users[index], ...safeUpdates };
-    users[index] = updated;
-    setItem(KEYS.USERS, users);
-    syncToApi('/users', 'POST', { ...updated, actorId: resolvedUpdater.id });
-    if (cleanPass) {
-      syncToApi(
-        `/users/${id}/password`,
-        'PATCH',
-        isHashed
-          ? { passwordHash: cleanPass, actorId: resolvedUpdater.id }
-          : { newPassword: cleanPass, actorId: resolvedUpdater.id }
-      );
-    }
+    const updated = { ...users[index], ...safeUpdates, id };
+    // A status-only update may be based on an older directory snapshot.
+    const result = await saveDirectoryRecord('/users', {
+      ...updated,
+      departmentId: safeUpdates.departmentId,
+      program: safeUpdates.program,
+      designation: safeUpdates.designation,
+    });
+    directoryRevision++;
+    this.saveUser(updated, resolvedUpdater, true);
 
     this.addAuditLog({
       userId: resolvedUpdater.id,
@@ -742,7 +736,11 @@ export const storage = {
       ipAddress: '127.0.0.1',
     });
 
-    return updated;
+    if (cleanPass) {
+      await resetDirectoryPassword(id, isHashed ? { passwordHash: cleanPass } : { newPassword: cleanPass });
+      setStoredCredentialHash(id, isHashed ? cleanPass : await hashPassword(cleanPass));
+    }
+    return { user: updated, mode: result.mode };
   },
 
   updateUserPassword(
@@ -1076,8 +1074,7 @@ export const storage = {
     }));
   },
 
-  createDepartment(deptData: Partial<Department>, creator?: User): Department {
-    const depts = this.getDepartments();
+  async createDepartment(deptData: Partial<Department>, creator?: User) {
     const resolvedCreator = creator || this.getCurrentUser();
     if (!resolvedCreator || resolvedCreator.role !== 'admin') {
       throw new Error('Unauthorized: Only system administrators can create academic departments.');
@@ -1096,9 +1093,7 @@ export const storage = {
       status: 'active',
       coursesCount: 0,
     };
-    depts.push(newDept);
-    setItem(KEYS.DEPARTMENTS, depts);
-    syncToApi('/departments', 'POST', newDept);
+    const saved = await this.saveDepartment(newDept, resolvedCreator);
 
     this.addAuditLog({
       userId: resolvedCreator.id,
@@ -1111,10 +1106,10 @@ export const storage = {
       ipAddress: '127.0.0.1',
     });
 
-    return newDept;
+    return saved;
   },
 
-  updateDepartment(id: string, updates: Partial<Department>, updater?: User): Department {
+  async updateDepartment(id: string, updates: Partial<Department>, updater?: User) {
     const resolvedUpdater = updater || this.getCurrentUser();
     if (!resolvedUpdater || resolvedUpdater.role !== 'admin') {
       throw new Error('Unauthorized: Only system administrators can update academic departments.');
@@ -1127,40 +1122,10 @@ export const storage = {
     const updated = {
       ...depts[index],
       ...updates,
-      head: updates.headOfDepartment || updates.head || depts[index].head,
-      headOfDepartment: updates.headOfDepartment || updates.head || depts[index].headOfDepartment,
+      head: updates.headOfDepartment ?? updates.head ?? depts[index].head,
+      headOfDepartment: updates.headOfDepartment ?? updates.head ?? depts[index].headOfDepartment,
     };
-    depts[index] = updated;
-    setItem(KEYS.DEPARTMENTS, depts);
-    syncToApi('/departments', 'POST', { ...updated, actorId: resolvedUpdater.id });
-
-    // Propagate Focal Member / Department Chair updates to matching faculty user in users store & TiDB/MySQL
-    if (updated.headOfDepartment && updated.headOfDepartment !== 'Department Head') {
-      try {
-        const usersList = this.getUsers(resolvedUpdater);
-        const headClean = updated.headOfDepartment.trim().toLowerCase();
-        const targetFaculty = usersList.find(
-          (u) =>
-            u.name.trim().toLowerCase() === headClean ||
-            u.email.trim().toLowerCase() === headClean ||
-            u.id === headClean
-        );
-        if (targetFaculty) {
-          this.updateUser(
-            targetFaculty.id,
-            {
-              departmentId: id,
-              departmentName: updated.name,
-              program: updated.name,
-              designation: 'Department Chair / Focal Member',
-            },
-            resolvedUpdater
-          );
-        }
-      } catch (err) {
-        console.warn('[Storage] Notice on Focal Member user update:', err);
-      }
-    }
+    const saved = await this.saveDepartment(updated, resolvedUpdater);
 
     this.addAuditLog({
       userId: resolvedUpdater.id,
@@ -1173,24 +1138,33 @@ export const storage = {
       ipAddress: '127.0.0.1',
     });
 
-    return updated;
+    return saved;
   },
 
-  saveDepartment(dept: Department, caller?: User): Department {
+  async saveDepartment(dept: Department, caller?: User) {
     const resolved = caller || this.getCurrentUser();
     if (!resolved || resolved.role !== 'admin') {
       throw new Error('Unauthorized: Administrator privilege required.');
     }
+    const result = await saveDirectoryRecord('/departments', dept);
+    directoryRevision++;
+    const head = result.headName || dept.head;
+    const department = { ...dept, head, headOfDepartment: head };
     const depts = this.getDepartments();
-    const index = depts.findIndex((d) => d.id === dept.id);
-    if (index >= 0) {
-      depts[index] = dept;
-    } else {
-      depts.push(dept);
-    }
+    const index = depts.findIndex(d => d.id === dept.id);
+    if (index >= 0) depts[index] = department;
+    else depts.push(department);
     setItem(KEYS.DEPARTMENTS, depts);
-    syncToApi('/departments', 'POST', dept);
-    return dept;
+
+    const users = getItem<User[]>(KEYS.USERS, INITIAL_USERS);
+    setItem(KEYS.USERS, users.map(user => {
+      if (user.id === result.facultyId && user.role === 'faculty') {
+        return { ...user, departmentId: dept.id, departmentName: dept.name, program: dept.name,
+          designation: 'Department Chair / Focal Member' };
+      }
+      return user.departmentId === dept.id ? { ...user, departmentName: dept.name } : user;
+    }));
+    return { department, facultyId: result.facultyId, mode: result.mode };
   },
 
   deleteDepartment(id: string, deleter?: User): boolean {

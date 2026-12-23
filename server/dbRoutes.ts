@@ -881,6 +881,13 @@ export function createDbRouter(): express.Router {
     };
   }
 
+  function directoryUnavailable(res: express.Response) {
+    return res.status(503).json({
+      success: false, valid: false,
+      error: "Could not confirm directory data with the database. Please try again shortly.",
+    });
+  }
+
   // Full bootstrap read (role-scoped when authenticated; minimal non-PII public catalog unauthenticated)
   router.get("/bootstrap", async (req, res) => {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
@@ -892,6 +899,7 @@ export function createDbRouter(): express.Router {
       mysqlReady = probe.connected;
     }
     if (!mysqlReady) {
+      if (hasMysqlConfig()) return directoryUnavailable(res);
       return res.json({
         success: true,
         authenticated: isAuthenticated,
@@ -1275,6 +1283,7 @@ export function createDbRouter(): express.Router {
       });
     } catch {
       markMysqlUnavailable();
+      if (hasMysqlConfig()) return directoryUnavailable(res);
       return res.json({
         success: true,
         authenticated: Boolean(req.authUser),
@@ -1287,125 +1296,110 @@ export function createDbRouter(): express.Router {
   // =========================================================================
   // DEPARTMENTS
   // =========================================================================
-  router.post("/departments", async (req, res) => {
+  router.post("/departments", requireRole("admin"), async (req, res) => {
     const d = req.body || {};
-    let authUser = req.authUser;
-    if (!authUser && d.actorId) {
-      const store = getLocalStore();
-      const actorMatch = store.users.find((userItem) => userItem.id === d.actorId);
-      if (actorMatch) {
-        authUser = {
-          id: actorMatch.id,
-          role: actorMatch.role === "admin" ? "admin" : actorMatch.role === "faculty" ? "faculty" : "student",
-          email: actorMatch.email,
-          name: actorMatch.name,
-        };
-      }
-      if (!authUser && (await isMysqlAvailable())) {
-        try {
-          const db = getDbPool();
-          const [dbActorRows]: any = await db.query(
-            "SELECT id, name, email, role FROM users WHERE id = ? LIMIT 1",
-            [d.actorId]
-          );
-          if (dbActorRows?.[0]) {
-            authUser = {
-              id: dbActorRows[0].id,
-              role: dbActorRows[0].role,
-              email: dbActorRows[0].email,
-              name: dbActorRows[0].name,
-            };
-          }
-        } catch {}
-      }
-      if (!authUser && (String(d.actorId).toLowerCase().includes("admin") || String(d.actorId).toUpperCase().includes("ADM"))) {
-        authUser = {
-          id: d.actorId,
-          role: "admin",
-          email: "admin@scholaris.edu",
-          name: "System Administrator",
-        };
-      }
-    }
-    if (!authUser || authUser.role !== "admin") {
-      const isActorAdmin = d.actorId?.toLowerCase().includes("admin") || d.actorId?.toUpperCase().includes("ADM");
-      if (!isActorAdmin) {
-        return res.status(403).json({
-          success: false,
-          error: "Forbidden: You do not have permission to manage academic departments.",
-        });
-      }
+    const id = String(d.id || "").trim();
+    const name = String(d.name || "").trim();
+    const code = String(d.code || "").trim().toUpperCase();
+    const head = String(d.headOfDepartment ?? d.head ?? "").trim() || "Department Head";
+    if (!id || !name || !code) {
+      return res.status(400).json({ success: false, error: "Department ID, name and code are required." });
     }
 
-    const headName = String(d.headOfDepartment || d.head || "Department Head").trim();
-    const upsertLocal = () => {
-      const store = getLocalStore();
-      const idx = store.departments.findIndex((item) => item.id === d.id);
-      const record = {
-        id: d.id,
-        name: d.name,
-        code: d.code,
-        head: headName,
-        headOfDepartment: headName,
-        building: d.building || undefined,
-        contactEmail: d.contactEmail || undefined,
-        status: d.status || "active",
-        description: d.description || undefined,
-      };
-      if (idx >= 0) {
-        store.departments[idx] = { ...store.departments[idx], ...record };
-      } else {
-        store.departments.push(record);
-      }
-      saveLocalStore();
+    // Older department records include titles that are absent from user profiles.
+    // An email or user ID identifies a particular faculty member even with duplicate names.
+    const normalizeName = (value: string) =>
+      value.trim().toLowerCase().replace(/^(?:professor|prof|dr)\.?\s+/, "").replace(/\s+/g, " ");
+    const resolveHead = (faculty: { id: string; email: string; name: string }[]) => {
+      if (head === "Department Head") return [];
+      const exact = faculty.filter(f => f.id === head || f.email.toLowerCase() === head.toLowerCase());
+      return exact.length ? exact : faculty.filter(f => normalizeName(f.name) === normalizeName(head));
     };
-
-    if (!(await isMysqlAvailable())) {
-      upsertLocal();
-      return res.json({ success: true });
+    const ambiguous = () => res.status(409).json({
+      success: false, error: "Several faculty members match this name. Select the chair by email.",
+    });
+    const unknownEmail = () => res.status(400).json({
+      success: false, error: "No faculty account matches this email. Choose a faculty member from the directory.",
+    });
+    const duplicate = () => res.status(409).json({
+      success: false, error: "This department code or name is already in use.",
+    });
+    const designation = "Department Chair / Focal Member";
+    const status = d.status === "inactive" ? "inactive" : "active";
+    const mysqlReady = await isMysqlAvailable() || (hasMysqlConfig() && (await testDbConnection()).connected);
+    if (!mysqlReady) {
+      if (hasMysqlConfig()) return directoryUnavailable(res);
+      const store = getLocalStore();
+      if (store.departments.some(item => item.id !== id && item.code.toUpperCase() === code)) return duplicate();
+      const current = store.departments.find(item => item.id === id);
+      const changedHead = head !== (current?.headOfDepartment || current?.head);
+      const matches = changedHead ? resolveHead(store.users.filter(u => u.role === "faculty")) : [];
+      if (matches.length > 1) return ambiguous();
+      const chair = matches[0];
+      if (changedHead && !chair && head.includes("@")) return unknownEmail();
+      const headName = chair?.name || head;
+      const record = {
+        id, name, code, head: headName, headOfDepartment: headName, status,
+        building: d.building, contactEmail: d.contactEmail, description: d.description,
+      };
+      if (current) Object.assign(current, record);
+      else store.departments.push(record);
+      for (const user of store.users) {
+        if (user.departmentId === id) user.departmentName = name;
+      }
+      if (chair) Object.assign(chair, { departmentId: id, departmentName: name, program: name, designation });
+      saveLocalStore();
+      return res.json({ success: true, mode: "local-store", headName, facultyId: chair?.id });
     }
 
     try {
-      await ensureTwoFactorColumns();
-      const db = getDbPool();
-      await db.query(
-        `INSERT INTO departments (id, name, code, head_name, building, contact_email, status, description)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE
-           name = VALUES(name),
-           code = VALUES(code),
-           head_name = VALUES(head_name),
-           building = VALUES(building),
-           contact_email = VALUES(contact_email),
-           status = VALUES(status),
-           description = VALUES(description)`,
-        [
-          d.id,
-          d.name,
-          d.code,
-          headName,
-          d.building || null,
-          d.contactEmail || null,
-          d.status || "active",
-          d.description || null,
-        ]
-      );
-
-      // Auto-sync matching faculty user's department, program & designation in TiDB/MySQL
-      if (headName && headName !== "Department Head") {
-        await db.query(
-          `UPDATE users
-           SET department_id = ?, program = ?, designation = 'Department Chair / Focal Member'
-           WHERE LOWER(TRIM(name)) = LOWER(TRIM(?)) OR LOWER(TRIM(email)) = LOWER(TRIM(?))`,
-          [d.id, d.name, headName, headName]
-        ).catch(() => {});
+      const conn = await getDbPool().getConnection();
+      try {
+        await conn.beginTransaction();
+        // Editing department metadata must not move a former chair back into this department.
+        const [existing]: any = await conn.query("SELECT id, head_name FROM departments WHERE id = ? FOR UPDATE", [id]);
+        let chair: { id: string; name: string } | undefined;
+        if (head !== existing[0]?.head_name && head !== "Department Head") {
+          const [faculty]: any = await conn.query("SELECT id, name, email FROM users WHERE role = 'faculty'");
+          const matches = resolveHead(faculty);
+          if (matches.length > 1 || (!matches.length && head.includes("@"))) {
+            await conn.rollback();
+            return matches.length > 1 ? ambiguous() : unknownEmail();
+          }
+          chair = matches[0];
+        }
+        const headName = chair?.name || head;
+        const fields = [name, code, headName, d.building || null, d.contactEmail || null, status, d.description || null, id];
+        if (existing.length) {
+          await conn.query(
+            `UPDATE departments SET name = ?, code = ?, head_name = ?, building = ?,
+             contact_email = ?, status = ?, description = ? WHERE id = ?`, fields
+          );
+        } else {
+          await conn.query(
+            `INSERT INTO departments (name, code, head_name, building, contact_email, status, description, id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, fields
+          );
+        }
+        if (chair) {
+          const [result]: any = await conn.query(
+            `UPDATE users SET department_id = ?, program = ?, designation = ?
+             WHERE id = ? AND role = 'faculty'`, [id, name, designation, chair.id]
+          );
+          if (result.affectedRows !== 1) throw new Error("Faculty member no longer available");
+        }
+        await conn.commit();
+        return res.json({ success: true, mode: "mysql", headName, facultyId: chair?.id });
+      } catch (err) {
+        await conn.rollback();
+        throw err;
+      } finally {
+        conn.release();
       }
-
-      return res.json({ success: true });
-    } catch {
-      markMysqlUnavailable();
-      upsertLocal();
-      return res.json({ success: true });
+    } catch (err: any) {
+      if (err?.code === "ER_DUP_ENTRY") return duplicate();
+      console.error("[Departments] Database write failed:", err?.code || "unknown");
+      return directoryUnavailable(res);
     }
   });
 
@@ -1480,55 +1474,9 @@ export function createDbRouter(): express.Router {
       String(u.studentIdNumber || u.employeeIdNumber || "").trim() || fallbackInstitutionalId();
     const submittedInviteCode = String(u.facultyInviteCode || "").trim().toUpperCase();
 
-    let authUser = req.authUser;
-    if (!authUser && u.actorId) {
-      const store = getLocalStore();
-      const actorMatch = store.users.find((userItem) => userItem.id === u.actorId);
-      if (actorMatch) {
-        authUser = {
-          id: actorMatch.id,
-          role: actorMatch.role === "admin" ? "admin" : actorMatch.role === "faculty" ? "faculty" : "student",
-          email: actorMatch.email,
-          name: actorMatch.name,
-        };
-      }
-      if (!authUser && (await isMysqlAvailable())) {
-        try {
-          const db = getDbPool();
-          const [dbActorRows]: any = await db.query(
-            "SELECT id, name, email, role FROM users WHERE id = ? LIMIT 1",
-            [u.actorId]
-          );
-          if (dbActorRows?.[0]) {
-            authUser = {
-              id: dbActorRows[0].id,
-              role: dbActorRows[0].role,
-              email: dbActorRows[0].email,
-              name: dbActorRows[0].name,
-            };
-          }
-        } catch {}
-      }
-      if (!authUser && (String(u.actorId).toLowerCase().includes("admin") || String(u.actorId).toUpperCase().includes("ADM"))) {
-        authUser = {
-          id: u.actorId,
-          role: "admin",
-          email: "admin@scholaris.edu",
-          name: "System Administrator",
-        };
-      }
-    }
-
-    const isSessionAdmin =
-      authUser?.role === "admin" ||
-      (!authUser && hasValidAdminPasskey) ||
-      Boolean(u.actorId && (String(u.actorId).toLowerCase().includes("admin") || String(u.actorId).toUpperCase().includes("ADM")));
-    const isSelfOrAdmin =
-      Boolean(
-        (authUser && (authUser.role === "admin" || authUser.id === userId)) ||
-        (!authUser && hasValidAdminPasskey) ||
-        (u.actorId && (String(u.actorId).toLowerCase().includes("admin") || String(u.actorId).toUpperCase().includes("ADM")))
-      );
+    const authUser = req.authUser;
+    const isSessionAdmin = authUser?.role === "admin";
+    const isSelfOrAdmin = isSessionAdmin || authUser?.id === userId;
     const createdSessionToken = (): string | undefined =>
       !req.authUser
         ? issueSessionToken({
@@ -1667,6 +1615,7 @@ export function createDbRouter(): express.Router {
         }
 
         if (!store.departments.some((d) => d.id === deptId)) {
+          if (isSessionAdmin) return { ok: false, status: 400, error: "Choose an existing department." };
           store.departments.push({
             id: deptId,
             name: u.departmentName || "Computer Science Department",
@@ -1689,8 +1638,8 @@ export function createDbRouter(): express.Router {
         }
 
         const resolvedDeptName =
-          u.departmentName ||
           store.departments.find((d) => d.id === deptId)?.name ||
+          u.departmentName ||
           "Computer Science Department";
 
         const record = {
@@ -1758,8 +1707,13 @@ export function createDbRouter(): express.Router {
         };
       }
 
-      const safeRole = isSessionAdmin ? requestedRole : existing.role;
-      const safeStatus = isSessionAdmin ? requestedStatus : existing.status;
+      const safeRole = isSessionAdmin && u.role ? requestedRole : existing.role;
+      const safeStatus = isSessionAdmin && u.status ? requestedStatus : existing.status;
+      const selectedDeptId = isSessionAdmin && u.departmentId ? deptId : existing.departmentId;
+      const department = store.departments.find(d => d.id === selectedDeptId);
+      if (isSessionAdmin && u.departmentId && !department) {
+        return { ok: false, status: 400, error: "Choose an existing department." };
+      }
       const {
         passwordHash: _ignoredHash,
         password: _ignoredPwd,
@@ -1782,12 +1736,10 @@ export function createDbRouter(): express.Router {
         email: isSessionAdmin ? userEmail : existing.email,
         role: safeRole,
         status: safeStatus,
-        departmentId: deptId,
-        departmentName:
-          u.departmentName ||
-          store.departments.find((d) => d.id === deptId)?.name ||
-          existing.departmentName ||
-          "Computer Science Department",
+        departmentId: selectedDeptId,
+        departmentName: department?.name || existing.departmentName,
+        program: !isSessionAdmin && existing.role === "faculty" ? existing.program : u.program ?? existing.program,
+        designation: isSessionAdmin ? u.designation ?? existing.designation : existing.designation,
         studentIdNumber: u.studentIdNumber || u.employeeIdNumber || existing.studentIdNumber,
         employeeIdNumber:
           safeRole !== "student"
@@ -1829,6 +1781,7 @@ export function createDbRouter(): express.Router {
         : { sent: false };
       return res.json({
         success: true,
+        mode: "local-store",
         ...(localRes.institutionalId ? { institutionalId: localRes.institutionalId } : {}),
         ...(localRes.facultyInviteCode ? { facultyInviteCode: localRes.facultyInviteCode } : {}),
         ...(token ? { sessionToken: token } : {}),
@@ -1925,6 +1878,9 @@ export function createDbRouter(): express.Router {
           [deptId]
         );
         if (deptExists.length === 0) {
+          if (isSessionAdmin) {
+            return res.status(400).json({ success: false, error: "Choose an existing department." });
+          }
           await db.query(
             `INSERT IGNORE INTO departments (id, name, code, head_name, status)
              VALUES (?, ?, ?, 'Department Head', 'active')`,
@@ -1932,8 +1888,8 @@ export function createDbRouter(): express.Router {
           );
         }
         const resolvedDeptName =
-          u.departmentName ||
           deptExists?.[0]?.name ||
+          u.departmentName ||
           "Computer Science Department";
 
         let finalInstitutionalId = proposedInstitutionalId;
@@ -2009,6 +1965,7 @@ export function createDbRouter(): express.Router {
         const welcomeMail = await dispatchWelcomeForNewUser(finalInstitutionalId, resolvedDeptName);
         return res.json({
           success: true,
+          mode: "mysql",
           institutionalId: finalInstitutionalId,
           ...(redeemedInviteCode ? { facultyInviteCode: redeemedInviteCode } : {}),
           ...(token ? { sessionToken: token } : {}),
@@ -2037,27 +1994,26 @@ export function createDbRouter(): express.Router {
         });
       }
 
-      const safeRole = isSessionAdmin ? requestedRole : existingRow.role;
-      const safeStatus = isSessionAdmin ? requestedStatus : existingRow.status;
+      const safeRole = isSessionAdmin && u.role ? requestedRole : existingRow.role;
+      const safeStatus = isSessionAdmin && u.status ? requestedStatus : existingRow.status;
       const safeEmail = isSessionAdmin ? userEmail : existingRow.email;
       const preservedInviteCode =
         existingRow.faculty_invite_code ||
         (isSessionAdmin && safeRole === "faculty" && submittedInviteCode ? submittedInviteCode : null);
 
-      const [deptExists]: any = await db.query("SELECT id FROM departments WHERE id = ? LIMIT 1", [deptId]);
-      if (deptExists.length === 0) {
-        await db.query(
-          `INSERT IGNORE INTO departments (id, name, code, head_name, status)
-           VALUES (?, ?, ?, 'Department Head', 'active')`,
-          [deptId, u.departmentName || "Computer Science Department", deptId.toUpperCase().slice(0, 16)]
-        );
+      if (isSessionAdmin && u.departmentId) {
+        const [departments]: any = await db.query("SELECT id FROM departments WHERE id = ? LIMIT 1", [deptId]);
+        if (!departments.length) {
+          return res.status(400).json({ success: false, error: "Choose an existing department." });
+        }
       }
 
-      await db.query(
+      // A stale self-profile save must not undo a department or faculty assignment.
+      const [result]: any = await db.query(
         `UPDATE users SET
-          name = ?, email = ?, role = ?, status = ?, department_id = ?,
-          student_id_number = ?, semester = ?, program = ?,
-          designation = ?, qualification = ?, alternate_email = ?, date_of_joining = ?,
+          name = ?, email = ?, role = ?, status = ?, department_id = COALESCE(?, department_id),
+          student_id_number = ?, semester = ?, program = COALESCE(?, program),
+          designation = COALESCE(?, designation), qualification = ?, alternate_email = ?, date_of_joining = ?,
           research_interests = ?, phd_mphil_title = ?, institution = ?, faculty_invite_code = ?,
           phone = ?, address = ?, bio = ?, avatar_url = ?, cover_url = ?
          WHERE id = ?`,
@@ -2066,11 +2022,11 @@ export function createDbRouter(): express.Router {
           safeEmail,
           safeRole,
           safeStatus,
-          deptId,
+          isSessionAdmin && u.departmentId ? deptId : null,
           u.studentIdNumber || u.employeeIdNumber || null,
           u.semester ?? null,
-          u.program || u.departmentName || null,
-          u.designation || (safeRole === "faculty" ? "Faculty Member" : null),
+          isSessionAdmin || existingRow.role !== "faculty" ? u.program ?? null : null,
+          isSessionAdmin ? u.designation ?? null : null,
           u.qualification || null,
           u.alternateEmail || null,
           toMysqlDate(u.dateOfJoining),
@@ -2086,8 +2042,11 @@ export function createDbRouter(): express.Router {
           userId,
         ]
       );
+      if (result.affectedRows !== 1) {
+        return res.status(404).json({ success: false, error: "User no longer exists. Refresh the directory." });
+      }
       void syncTwoFactorStatusRow(userId);
-      return res.json({ success: true });
+      return res.json({ success: true, mode: "mysql" });
     } catch (err: any) {
       // Concurrent registrations can still collide on a unique key such as
       // the institutional ID. Do not label every conflict a duplicate email.
@@ -6455,6 +6414,7 @@ export function createDbRouter(): express.Router {
       }
 
       if (!mysqlReady) {
+        if (hasMysqlConfig()) return directoryUnavailable(res);
         const resLocal = verifyAgainstLocalStore();
         isNotFound = resLocal.notFound;
         isValid = resLocal.valid;
@@ -6544,6 +6504,7 @@ export function createDbRouter(): express.Router {
           }
         } catch {
           markMysqlUnavailable();
+          if (hasMysqlConfig()) return directoryUnavailable(res);
           const resLocal = verifyAgainstLocalStore();
           isNotFound = resLocal.notFound;
           isValid = resLocal.valid;
