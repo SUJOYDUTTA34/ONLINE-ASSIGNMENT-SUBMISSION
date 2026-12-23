@@ -1132,7 +1132,35 @@ export const storage = {
     };
     depts[index] = updated;
     setItem(KEYS.DEPARTMENTS, depts);
-    syncToApi('/departments', 'POST', updated);
+    syncToApi('/departments', 'POST', { ...updated, actorId: resolvedUpdater.id });
+
+    // Propagate Focal Member / Department Chair updates to matching faculty user in users store & TiDB/MySQL
+    if (updated.headOfDepartment && updated.headOfDepartment !== 'Department Head') {
+      try {
+        const usersList = this.getUsers(resolvedUpdater);
+        const headClean = updated.headOfDepartment.trim().toLowerCase();
+        const targetFaculty = usersList.find(
+          (u) =>
+            u.name.trim().toLowerCase() === headClean ||
+            u.email.trim().toLowerCase() === headClean ||
+            u.id === headClean
+        );
+        if (targetFaculty) {
+          this.updateUser(
+            targetFaculty.id,
+            {
+              departmentId: id,
+              departmentName: updated.name,
+              program: updated.name,
+              designation: 'Department Chair / Focal Member',
+            },
+            resolvedUpdater
+          );
+        }
+      } catch (err) {
+        console.warn('[Storage] Notice on Focal Member user update:', err);
+      }
+    }
 
     this.addAuditLog({
       userId: resolvedUpdater.id,
