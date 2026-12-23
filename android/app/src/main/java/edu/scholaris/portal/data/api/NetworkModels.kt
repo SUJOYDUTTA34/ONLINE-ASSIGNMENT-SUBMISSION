@@ -21,6 +21,12 @@ data class VerifyCredentialsResponse(
     val error: String? = null
 )
 
+data class SessionStatusResponse(
+    val authenticated: Boolean = false,
+    val user: UserDto? = null,
+    val error: String? = null
+)
+
 data class Verify2FaRequest(
     val challengeId: String,
     val code: String,

@@ -2,6 +2,7 @@ package edu.scholaris.portal.ui.screens.profile
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,11 +25,13 @@ import androidx.compose.material.icons.filled.ExitToApp
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -53,6 +56,7 @@ import edu.scholaris.portal.ui.theme.ScholarisTextSecondary
 @Composable
 fun ProfileScreen(
     user: UserDto?,
+    onOpenSettings: () -> Unit = {},
     onSignOut: () -> Unit
 ) {
     Column(
@@ -63,15 +67,31 @@ fun ProfileScreen(
             .verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(
-            text = "User Profile & Settings",
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold,
-            color = ScholarisTextPrimary,
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 12.dp)
-        )
+                .padding(vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "User Profile",
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+                color = ScholarisTextPrimary
+            )
+
+            // Settings Button
+            OutlinedButton(
+                onClick = onOpenSettings,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.bounceClick { onOpenSettings() }
+            ) {
+                Icon(Icons.Default.Settings, contentDescription = null, tint = ScholarisPrimary, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Settings", color = ScholarisPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
+        }
 
         // Header Card: Avatar & Primary User Info
         Card(

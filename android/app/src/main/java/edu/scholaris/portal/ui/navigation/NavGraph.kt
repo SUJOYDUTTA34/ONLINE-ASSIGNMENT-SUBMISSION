@@ -11,6 +11,7 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,8 +43,10 @@ import edu.scholaris.portal.ui.screens.dashboard.DashboardScreen
 import edu.scholaris.portal.ui.screens.dashboard.DashboardViewModel
 import edu.scholaris.portal.ui.screens.dashboard.FacultyDashboard
 import edu.scholaris.portal.ui.screens.profile.ProfileScreen
+import edu.scholaris.portal.ui.screens.settings.SettingsScreen
 import edu.scholaris.portal.ui.screens.splash.SplashScreen
 import edu.scholaris.portal.ui.screens.tasks.TasksScreen
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 sealed class Screen(val route: String) {
@@ -51,6 +54,7 @@ sealed class Screen(val route: String) {
     object SignIn : Screen("signin")
     object CreateAccount : Screen("create_account")
     object MainHost : Screen("main_host")
+    object Settings : Screen("settings")
     object AssignmentDetail : Screen("assignment_detail/{assignmentId}") {
         fun createRoute(assignmentId: String) = "assignment_detail/$assignmentId"
     }
@@ -121,10 +125,27 @@ fun NavGraph(
                 onNavigateToAssignment = { assignment ->
                     navController.navigate(Screen.AssignmentDetail.createRoute(assignment.id))
                 },
+                onNavigateToSettings = {
+                    navController.navigate(Screen.Settings.route)
+                },
                 onSignOut = {
                     authRepository.logout()
                     navController.navigate(Screen.SignIn.route) {
                         popUpTo(Screen.MainHost.route) { inclusive = true }
+                    }
+                }
+            )
+        }
+
+        composable(Screen.Settings.route) {
+            SettingsScreen(
+                authRepository = authRepository,
+                portalRepository = portalRepository,
+                onBackClick = { navController.popBackStack() },
+                onSignOut = {
+                    authRepository.logout()
+                    navController.navigate(Screen.SignIn.route) {
+                        popUpTo(Screen.Settings.route) { inclusive = true }
                     }
                 }
             )
@@ -155,6 +176,7 @@ fun MainHostContainer(
     authRepository: AuthRepository,
     portalRepository: PortalRepository,
     onNavigateToAssignment: (AssignmentDto) -> Unit,
+    onNavigateToSettings: () -> Unit,
     onSignOut: () -> Unit
 ) {
     var selectedTab by remember { mutableStateOf(BottomTab.HOME) }
@@ -162,6 +184,18 @@ fun MainHostContainer(
     val currentUser = authRepository.getCurrentUser()
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
+
+    // Real-Time Session Monitoring: Periodically checks GET /api/db/auth/session
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(12000)
+            val isValid = authRepository.checkSessionWithServer()
+            if (!isValid) {
+                onSignOut()
+                break
+            }
+        }
+    }
 
     val showNotice: (String) -> Unit = { message ->
         coroutineScope.launch {
@@ -225,6 +259,7 @@ fun MainHostContainer(
                 BottomTab.PROFILE -> {
                     ProfileScreen(
                         user = currentUser,
+                        onOpenSettings = onNavigateToSettings,
                         onSignOut = onSignOut
                     )
                 }
@@ -245,7 +280,7 @@ fun MainHostContainer(
                     showNotice("Refreshing portal data...")
                 },
                 onScanNotice = {
-                    showNotice("Document OCR scan is not available on current backend.")
+                    showNotice("Use OCR Document Scanner in Assignment Submission view.")
                 },
                 modifier = Modifier
                     .align(Alignment.BottomEnd)

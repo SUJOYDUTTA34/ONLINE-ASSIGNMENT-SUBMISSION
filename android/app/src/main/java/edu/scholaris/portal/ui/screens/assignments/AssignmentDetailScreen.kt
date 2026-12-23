@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.AlertDialog
@@ -67,8 +68,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import edu.scholaris.portal.data.api.AssignmentDto
-import edu.scholaris.portal.data.api.SubmitAssignmentResponse
 import edu.scholaris.portal.ui.components.AttachmentBottomSheet
+import edu.scholaris.portal.ui.components.OcrScannerDialog
 import edu.scholaris.portal.ui.theme.ScholarisAccent
 import edu.scholaris.portal.ui.theme.ScholarisBackground
 import edu.scholaris.portal.ui.theme.ScholarisBorder
@@ -83,6 +84,8 @@ import edu.scholaris.portal.ui.theme.ScholarisSurfaceVariant
 import edu.scholaris.portal.ui.theme.ScholarisTextPrimary
 import edu.scholaris.portal.ui.theme.ScholarisTextSecondary
 import kotlinx.coroutines.launch
+import java.io.File
+import java.io.FileOutputStream
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -96,6 +99,7 @@ fun AssignmentDetailScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val sheetState = rememberModalBottomSheetState()
     var showBottomSheet by remember { mutableStateOf(false) }
+    var showOcrScanner by remember { mutableStateOf(false) }
     var showReceiptDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(assignment.id) {
@@ -260,7 +264,7 @@ fun AssignmentDetailScreen(
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            val types = if (assignment.allowedFileTypes.isNotEmpty()) assignment.allowedFileTypes.joinToString(", ") else "PDF, DOCX, ZIP"
+                            val types = if (assignment.allowedFileTypes.isNotEmpty()) assignment.allowedFileTypes.joinToString(", ") else "PDF, DOCX, ZIP, TXT"
                             Text(
                                 text = "Allowed Formats: $types",
                                 fontSize = 12.sp,
@@ -282,12 +286,23 @@ fun AssignmentDetailScreen(
                     border = androidx.compose.foundation.BorderStroke(1.dp, ScholarisCardBorder)
                 ) {
                     Column(modifier = Modifier.padding(20.dp)) {
-                        Text(
-                            text = "Submission File Attachment",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = ScholarisTextPrimary
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Submission File Attachment",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = ScholarisTextPrimary
+                            )
+
+                            // Quick OCR Trigger Button
+                            IconButton(onClick = { showOcrScanner = true }) {
+                                Icon(Icons.Default.DocumentScanner, contentDescription = "OCR Text Scanner", tint = ScholarisPrimary)
+                            }
+                        }
 
                         Spacer(modifier = Modifier.height(12.dp))
 
@@ -450,11 +465,23 @@ fun AssignmentDetailScreen(
             AttachmentBottomSheet(
                 sheetState = sheetState,
                 onDismiss = { showBottomSheet = false },
-                onChooseFile = {
-                    filePickerLauncher.launch("*/*")
-                },
-                onTakePhoto = {
-                    filePickerLauncher.launch("image/*")
+                onChooseFile = { filePickerLauncher.launch("*/*") },
+                onTakePhoto = { filePickerLauncher.launch("image/*") },
+                onOcrScan = { showOcrScanner = true }
+            )
+        }
+
+        // OCR Scanner Dialog
+        if (showOcrScanner) {
+            OcrScannerDialog(
+                onDismiss = { showOcrScanner = false },
+                onTextExtracted = { scannedText ->
+                    val file = File(context.cacheDir, "scanned_coursework_${System.currentTimeMillis()}.txt")
+                    FileOutputStream(file).use { out ->
+                        out.write(scannedText.toByteArray())
+                    }
+                    val uri = Uri.fromFile(file)
+                    viewModel.onFileSelected(uri, file.name, "text/plain")
                 }
             )
         }

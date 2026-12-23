@@ -20,10 +20,35 @@ class AuthRepository(context: Context) {
     private val gson = Gson()
 
     init {
-        // Restore active token into ApiClient on app launch
         val savedToken = prefs.getString(KEY_SESSION_TOKEN, null)
         if (!savedToken.isNull_or_blank()) {
             ApiClient.setAuthToken(savedToken)
+        }
+    }
+
+    suspend fun checkSessionWithServer(): Boolean = withContext(Dispatchers.IO) {
+        val token = getSessionToken()
+        if (token.isNull_or_blank()) return@withContext false
+
+        try {
+            val response = ApiClient.apiService.checkAuthSession()
+            if (response.isSuccessful && response.body() != null) {
+                val body = response.body()!!
+                if (!body.authenticated || body.user == null || body.user.status == "inactive") {
+                    logout()
+                    false
+                } else {
+                    saveSession(body.user, token!!)
+                    true
+                }
+            } else if (response.code() == 401 || response.code() == 403 || response.code() == 404) {
+                logout()
+                false
+            } else {
+                true
+            }
+        } catch (e: Exception) {
+            true
         }
     }
 

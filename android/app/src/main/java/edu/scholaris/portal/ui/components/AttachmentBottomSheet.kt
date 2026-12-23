@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CameraAlt
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -34,7 +35,8 @@ fun AttachmentBottomSheet(
     sheetState: SheetState,
     onDismiss: () -> Unit,
     onChooseFile: () -> Unit,
-    onTakePhoto: () -> Unit
+    onTakePhoto: () -> Unit,
+    onOcrScan: () -> Unit = {}
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -54,7 +56,7 @@ fun AttachmentBottomSheet(
                 color = ScholarisTextPrimary
             )
             Text(
-                text = "Select a file from your device storage or take a photo",
+                text = "Select a file, capture a photo, or scan document text with OCR",
                 fontSize = 13.sp,
                 color = ScholarisTextSecondary,
                 modifier = Modifier.padding(top = 4.dp, bottom = 20.dp)
@@ -68,7 +70,7 @@ fun AttachmentBottomSheet(
                         onChooseFile()
                         onDismiss()
                     }
-                    .padding(vertical = 14.dp),
+                    .padding(vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
@@ -81,7 +83,7 @@ fun AttachmentBottomSheet(
                 Column {
                     Text(
                         text = "Choose from System Storage",
-                        fontSize = 16.sp,
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = ScholarisTextPrimary
                     )
@@ -93,7 +95,40 @@ fun AttachmentBottomSheet(
                 }
             }
 
-            // Option 2: Camera / Document Scan
+            // Option 2: OCR Document Scanner
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        onOcrScan()
+                        onDismiss()
+                    }
+                    .padding(vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Default.DocumentScanner,
+                    contentDescription = null,
+                    tint = ScholarisPrimary,
+                    modifier = Modifier.size(24.dp)
+                )
+                Spacer(modifier = Modifier.width(16.dp))
+                Column {
+                    Text(
+                        text = "OCR Document Text Scanner",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = ScholarisTextPrimary
+                    )
+                    Text(
+                        text = "Scan handwritten or printed text automatically",
+                        fontSize = 12.sp,
+                        color = ScholarisTextSecondary
+                    )
+                }
+            }
+
+            // Option 3: Camera Image Capture
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -101,7 +136,7 @@ fun AttachmentBottomSheet(
                         onTakePhoto()
                         onDismiss()
                     }
-                    .padding(vertical = 14.dp),
+                    .padding(vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Icon(
@@ -113,13 +148,13 @@ fun AttachmentBottomSheet(
                 Spacer(modifier = Modifier.width(16.dp))
                 Column {
                     Text(
-                        text = "Take Photo / Document Scan",
-                        fontSize = 16.sp,
+                        text = "Capture Photo",
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = ScholarisTextPrimary
                     )
                     Text(
-                        text = "Capture image with device camera",
+                        text = "Take picture with device camera",
                         fontSize = 12.sp,
                         color = ScholarisTextSecondary
                     )

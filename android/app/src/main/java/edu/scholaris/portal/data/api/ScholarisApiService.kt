@@ -33,6 +33,9 @@ interface ScholarisApiService {
         @Body request: RegisterUserRequest
     ): Response<RegisterUserResponse>
 
+    @GET("api/db/auth/session")
+    suspend fun checkAuthSession(): Response<SessionStatusResponse>
+
     @GET("api/db/bootstrap")
     suspend fun getBootstrap(
         @Query("_t") timestamp: Long = System.currentTimeMillis()

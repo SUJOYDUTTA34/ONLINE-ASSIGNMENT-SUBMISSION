@@ -20,20 +20,20 @@ import edu.scholaris.portal.ui.theme.ScholarisBorder
 
 @Composable
 fun ScholarisLogoHeader(
-    size: Dp = 72.dp,
+    size: Dp = 56.dp,
     modifier: Modifier = Modifier
 ) {
     Surface(
         modifier = modifier
             .size(size)
-            .border(1.5.dp, ScholarisBorder, shape = RoundedCornerShape(20.dp)),
-        shape = RoundedCornerShape(20.dp),
-        shadowElevation = 4.dp
+            .border(1.2.dp, ScholarisBorder, shape = RoundedCornerShape(14.dp)),
+        shape = RoundedCornerShape(14.dp),
+        shadowElevation = 2.dp
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .clip(RoundedCornerShape(20.dp)),
+                .clip(RoundedCornerShape(14.dp)),
             contentAlignment = Alignment.Center
         ) {
             Image(
