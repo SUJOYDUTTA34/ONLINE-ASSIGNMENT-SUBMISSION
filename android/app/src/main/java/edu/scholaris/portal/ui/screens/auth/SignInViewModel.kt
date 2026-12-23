@@ -7,15 +7,20 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import edu.scholaris.portal.data.repository.AuthRepository
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Locale
 
 class SignInViewModel(
     private val authRepository: AuthRepository
 ) : ViewModel() {
 
-    var email by mutableStateOf("")
-    var password by mutableStateOf("")
-    var selectedRole by mutableStateOf("student") // "student" or "faculty"
+    var selectedRoleTab by mutableStateOf("student") // "student" or "faculty_admin"
+    var identifier by mutableStateOf("")
+    var passwordOrDob by mutableStateOf("")
+    var rememberMe by mutableStateOf(true)
     var passwordVisible by mutableStateOf(false)
+    var showDatePicker by mutableStateOf(false)
 
     var isLoading by mutableStateOf(false)
     var errorMessage by mutableStateOf<String?>(null)
@@ -27,12 +32,21 @@ class SignInViewModel(
     var twoFactorError by mutableStateOf<String?>(null)
     var is2FaLoading by mutableStateOf(false)
 
-    // Forgot Password State
+    // Forgot Password Dialog
     var showForgotPasswordDialog by mutableStateOf(false)
 
     fun login(onSuccess: () -> Unit) {
-        if (email.isBlank() || password.isBlank()) {
-            errorMessage = "Please enter email and password."
+        if (identifier.isBlank()) {
+            errorMessage = if (selectedRoleTab == "student") {
+                "Please enter your Student ID, Email, or Phone."
+            } else {
+                "Please enter your Teacher/Admin ID, Email, or Phone."
+            }
+            return
+        }
+
+        if (passwordOrDob.isBlank()) {
+            errorMessage = "Please enter your Password or Birth Date (YYYY-MM-DD)."
             return
         }
 
@@ -40,8 +54,8 @@ class SignInViewModel(
         errorMessage = null
 
         viewModelScope.launch {
-            val roleParam = if (selectedRole == "faculty") "admin_or_faculty" else "student"
-            val result = authRepository.login(email, password, roleParam)
+            val preferredRole = if (selectedRoleTab == "faculty_admin") "admin_or_faculty" else "student"
+            val result = authRepository.login(identifier, passwordOrDob, preferredRole)
 
             isLoading = false
             result.onSuccess { response ->
@@ -51,10 +65,10 @@ class SignInViewModel(
                 } else if (response.valid && authRepository.isLoggedIn()) {
                     onSuccess()
                 } else {
-                    errorMessage = response.error ?: "Invalid email or password."
+                    errorMessage = response.error ?: "Invalid credentials. Check your ID and Password/DOB."
                 }
             }.onFailure { ex ->
-                errorMessage = ex.message ?: "Authentication failed. Check connection."
+                errorMessage = ex.message ?: "Authentication failed. Check your network connection."
             }
         }
     }
@@ -87,6 +101,23 @@ class SignInViewModel(
 
     fun togglePasswordVisibility() {
         passwordVisible = !passwordVisible
+    }
+
+    fun calculateAge(dobString: String): Int? {
+        if (dobString.isBlank() || !Regex("^\\d{4}-\\d{2}-\\d{2}$").matches(dobString.trim())) return null
+        return try {
+            val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            val birthDate = sdf.parse(dobString.trim()) ?: return null
+            val dobCal = Calendar.getInstance().apply { time = birthDate }
+            val today = Calendar.getInstance()
+            var age = today.get(Calendar.YEAR) - dobCal.get(Calendar.YEAR)
+            if (today.get(Calendar.DAY_OF_YEAR) < dobCal.get(Calendar.DAY_OF_YEAR)) {
+                age--
+            }
+            if (age in 1..120) age else null
+        } catch (e: Exception) {
+            null
+        }
     }
 
     fun clearErrors() {

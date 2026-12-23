@@ -28,13 +28,19 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -44,11 +50,13 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,12 +73,18 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import edu.scholaris.portal.ui.animation.bounceClick
+import edu.scholaris.portal.ui.components.PasswordStrengthMeter
+import edu.scholaris.portal.ui.components.ScholarisDatePickerDialog
+import edu.scholaris.portal.ui.components.ScholarisLogoHeader
 import edu.scholaris.portal.ui.theme.ScholarisBackground
 import edu.scholaris.portal.ui.theme.ScholarisBorder
 import edu.scholaris.portal.ui.theme.ScholarisButtonHeight
 import edu.scholaris.portal.ui.theme.ScholarisCardBorder
 import edu.scholaris.portal.ui.theme.ScholarisError
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
+import edu.scholaris.portal.ui.theme.ScholarisSuccess
+import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
 import edu.scholaris.portal.ui.theme.ScholarisSurface
 import edu.scholaris.portal.ui.theme.ScholarisTextPrimary
 import edu.scholaris.portal.ui.theme.ScholarisTextSecondary
@@ -81,6 +95,8 @@ fun CreateAccountScreen(
     onNavigateToSignIn: () -> Unit,
     onRegistrationSuccess: () -> Unit
 ) {
+    var showReceiptModal by remember { mutableStateOf(false) }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -93,12 +109,13 @@ fun CreateAccountScreen(
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Header with Back Button
+            // Header Bar with Back Button & Official Logo
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 16.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .padding(top = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 IconButton(onClick = {
                     if (viewModel.currentStep == 2) {
@@ -113,7 +130,9 @@ fun CreateAccountScreen(
                         tint = ScholarisPrimary
                     )
                 }
-                Spacer(modifier = Modifier.weight(1f))
+
+                ScholarisLogoHeader(size = 48.dp)
+
                 Text(
                     text = "Step ${viewModel.currentStep} of 2",
                     fontSize = 14.sp,
@@ -124,23 +143,23 @@ fun CreateAccountScreen(
 
             Spacer(modifier = Modifier.height(16.dp))
 
-            // Animated Stepper Indicator Bar
+            // Animated Stepper Progress Bar
             StepperIndicator(currentStep = viewModel.currentStep)
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(20.dp))
 
             Text(
-                text = if (viewModel.currentStep == 1) "Create Your Account" else "Academic Profile",
-                fontSize = 26.sp,
+                text = if (viewModel.currentStep == 1) "Create Your Account" else "Academic & Security Profile",
+                fontSize = 24.sp,
                 fontWeight = FontWeight.Bold,
                 color = ScholarisTextPrimary
             )
 
             Text(
-                text = if (viewModel.currentStep == 1) "Enter your basic account information" else "Select your department and institutional details",
-                fontSize = 14.sp,
+                text = if (viewModel.currentStep == 1) "Enter your personal contact details" else "Select your department, institutional ID, and password",
+                fontSize = 13.sp,
                 color = ScholarisTextSecondary,
-                modifier = Modifier.padding(top = 4.dp, bottom = 24.dp)
+                modifier = Modifier.padding(top = 4.dp, bottom = 20.dp)
             )
 
             // Animated Stepper Content Box
@@ -152,7 +171,7 @@ fun CreateAccountScreen(
                 border = androidx.compose.foundation.BorderStroke(1.dp, ScholarisCardBorder)
             ) {
                 Column(
-                    modifier = Modifier.padding(24.dp)
+                    modifier = Modifier.padding(20.dp)
                 ) {
                     AnimatedContent(
                         targetState = viewModel.currentStep,
@@ -172,7 +191,11 @@ fun CreateAccountScreen(
                         } else {
                             Step2Form(
                                 viewModel = viewModel,
-                                onComplete = { viewModel.completeRegistration(onRegistrationSuccess) }
+                                onComplete = {
+                                    viewModel.completeRegistration {
+                                        showReceiptModal = true
+                                    }
+                                }
                             )
                         }
                     }
@@ -198,7 +221,7 @@ fun CreateAccountScreen(
 
                     Spacer(modifier = Modifier.height(24.dp))
 
-                    // Navigation Action Buttons
+                    // Action Navigation Buttons
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -220,7 +243,9 @@ fun CreateAccountScreen(
                                 if (viewModel.currentStep == 1) {
                                     viewModel.goToNextStep()
                                 } else {
-                                    viewModel.completeRegistration(onRegistrationSuccess)
+                                    viewModel.completeRegistration {
+                                        showReceiptModal = true
+                                    }
                                 }
                             },
                             enabled = !viewModel.isSubmitting,
@@ -232,6 +257,15 @@ fun CreateAccountScreen(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(ScholarisButtonHeight)
+                                .bounceClick {
+                                    if (viewModel.currentStep == 1) {
+                                        viewModel.goToNextStep()
+                                    } else {
+                                        viewModel.completeRegistration {
+                                            showReceiptModal = true
+                                        }
+                                    }
+                                }
                         ) {
                             if (viewModel.isSubmitting) {
                                 CircularProgressIndicator(
@@ -241,7 +275,7 @@ fun CreateAccountScreen(
                                 )
                             } else {
                                 Text(
-                                    text = if (viewModel.currentStep == 1) "Next Step" else "Create Account",
+                                    text = if (viewModel.currentStep == 1) "Next Step" else "Complete Registration",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 15.sp
                                 )
@@ -271,6 +305,77 @@ fun CreateAccountScreen(
                 )
             }
         }
+
+        // DatePicker Dialog for DOB
+        if (viewModel.showDatePicker) {
+            ScholarisDatePickerDialog(
+                onDateSelected = { dateStr ->
+                    viewModel.dob = dateStr
+                    viewModel.errorMessage = null
+                },
+                onDismiss = { viewModel.showDatePicker = false }
+            )
+        }
+
+        // Registration Success Receipt Dialog
+        if (showReceiptModal && viewModel.registeredInfo != null) {
+            val receipt = viewModel.registeredInfo!!
+            AlertDialog(
+                onDismissRequest = { /* Require user click done */ },
+                icon = {
+                    Icon(
+                        Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        tint = ScholarisSuccessDark,
+                        modifier = Modifier.size(40.dp)
+                    )
+                },
+                title = {
+                    Text(
+                        text = "Account Created Successfully!",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp,
+                        textAlign = TextAlign.Center
+                    )
+                },
+                text = {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            text = "Welcome to Scholaris portal. Your account details:",
+                            fontSize = 13.sp,
+                            color = ScholarisTextSecondary
+                        )
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(ScholarisSuccess, shape = RoundedCornerShape(12.dp))
+                                .padding(16.dp)
+                        ) {
+                            Column {
+                                Text(text = "Name: ${receipt.name}", fontWeight = FontWeight.Bold, color = ScholarisSuccessDark)
+                                Text(text = "Role: ${receipt.role}", fontSize = 13.sp, color = ScholarisSuccessDark)
+                                Text(text = "Institutional ID: ${receipt.idNumber}", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = ScholarisSuccessDark)
+                                Text(text = "Department: ${receipt.department}", fontSize = 12.sp, color = ScholarisSuccessDark)
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            showReceiptModal = false
+                            onRegistrationSuccess()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = ScholarisPrimary)
+                    ) {
+                        Text("Go to Portal Dashboard")
+                    }
+                }
+            )
+        }
     }
 }
 
@@ -285,9 +390,12 @@ fun Step1Form(viewModel: CreateAccountViewModel) {
             modifier = Modifier.padding(bottom = 8.dp)
         )
 
-        RoleSelector(
-            selectedRole = viewModel.selectedRole,
-            onRoleSelected = { viewModel.selectedRole = it }
+        RoleTabSelector(
+            selectedTab = if (viewModel.selectedRole == "student") "student" else "faculty_admin",
+            onTabSelected = {
+                viewModel.selectedRole = if (it == "student") "student" else "faculty"
+                viewModel.generateDefaultInstitutionalId()
+            }
         )
 
         Spacer(modifier = Modifier.height(16.dp))
@@ -328,24 +436,50 @@ fun Step1Form(viewModel: CreateAccountViewModel) {
 
         Spacer(modifier = Modifier.height(14.dp))
 
-        // Password
+        // Date of Birth (DOB) Field with DatePicker Button
+        Column(modifier = Modifier.fillMaxWidth()) {
+            OutlinedTextField(
+                value = viewModel.dob,
+                onValueChange = { viewModel.dob = it },
+                label = { Text("Date of Birth (YYYY-MM-DD)") },
+                placeholder = { Text("e.g. 2004-05-15") },
+                leadingIcon = { Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = ScholarisPrimary) },
+                trailingIcon = {
+                    IconButton(onClick = { viewModel.showDatePicker = true }) {
+                        Icon(Icons.Default.CalendarMonth, contentDescription = "Pick Date", tint = ScholarisPrimary)
+                    }
+                },
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = ScholarisPrimary,
+                    unfocusedBorderColor = ScholarisBorder
+                ),
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            viewModel.calculateAge(viewModel.dob)?.let { age ->
+                Text(
+                    text = "Age: $age yrs",
+                    color = ScholarisPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = 4.dp, start = 4.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Mobile Phone Number (+91 10-digit format)
         OutlinedTextField(
-            value = viewModel.password,
-            onValueChange = { viewModel.password = it },
-            label = { Text("Password (min 6 chars)") },
-            leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, tint = ScholarisPrimary) },
-            trailingIcon = {
-                IconButton(onClick = { viewModel.passwordVisible = !viewModel.passwordVisible }) {
-                    Icon(
-                        imageVector = if (viewModel.passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                        contentDescription = null,
-                        tint = ScholarisTextSecondary
-                    )
-                }
-            },
+            value = viewModel.phone,
+            onValueChange = { viewModel.phone = it },
+            label = { Text("Mobile Phone Number (+91)") },
+            placeholder = { Text("e.g. 9876543210") },
+            leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null, tint = ScholarisPrimary) },
             singleLine = true,
-            visualTransformation = if (viewModel.passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Done),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = ScholarisPrimary,
                 unfocusedBorderColor = ScholarisBorder
@@ -362,26 +496,51 @@ fun Step2Form(
     viewModel: CreateAccountViewModel,
     onComplete: () -> Unit
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    var deptExpanded by remember { mutableStateOf(false) }
+    var semExpanded by remember { mutableStateOf(false) }
 
     Column {
+        // Institutional ID Field
+        val idLabel = if (viewModel.selectedRole == "student") "Student ID Number" else "Employee / Faculty ID"
+        OutlinedTextField(
+            value = viewModel.identifier,
+            onValueChange = { viewModel.identifier = it },
+            label = { Text(idLabel) },
+            leadingIcon = { Icon(Icons.Default.Badge, contentDescription = null, tint = ScholarisPrimary) },
+            trailingIcon = {
+                IconButton(onClick = { viewModel.generateDefaultInstitutionalId() }) {
+                    Icon(Icons.Default.Refresh, contentDescription = "Regenerate ID", tint = ScholarisPrimary)
+                }
+            },
+            singleLine = true,
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = ScholarisPrimary,
+                unfocusedBorderColor = ScholarisBorder
+            ),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Department Selection Dropdown
         Text(
             text = "Department",
-            fontSize = 13.sp,
+            fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             color = ScholarisTextSecondary,
-            modifier = Modifier.padding(bottom = 6.dp)
+            modifier = Modifier.padding(bottom = 4.dp)
         )
 
         ExposedDropdownMenuBox(
-            expanded = expanded,
-            onExpandedChange = { expanded = !expanded }
+            expanded = deptExpanded,
+            onExpandedChange = { deptExpanded = !deptExpanded }
         ) {
             OutlinedTextField(
                 value = viewModel.selectedDepartmentName,
                 onValueChange = {},
                 readOnly = true,
-                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = deptExpanded) },
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = ScholarisPrimary,
                     unfocusedBorderColor = ScholarisBorder
@@ -389,12 +548,12 @@ fun Step2Form(
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .menuAnchor()
+                    .menuAnchor(type = MenuAnchorType.PrimaryNotEditable)
             )
 
             ExposedDropdownMenu(
-                expanded = expanded,
-                onDismissRequest = { expanded = false }
+                expanded = deptExpanded,
+                onDismissRequest = { deptExpanded = false }
             ) {
                 if (viewModel.departments.isEmpty()) {
                     DropdownMenuItem(
@@ -402,7 +561,7 @@ fun Step2Form(
                         onClick = {
                             viewModel.selectedDepartmentId = "dept-1"
                             viewModel.selectedDepartmentName = "Computer Science Department"
-                            expanded = false
+                            deptExpanded = false
                         }
                     )
                 } else {
@@ -412,7 +571,7 @@ fun Step2Form(
                             onClick = {
                                 viewModel.selectedDepartmentId = dept.id
                                 viewModel.selectedDepartmentName = dept.name
-                                expanded = false
+                                deptExpanded = false
                             }
                         )
                     }
@@ -420,35 +579,61 @@ fun Step2Form(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
 
         if (viewModel.selectedRole == "student") {
-            // Student ID Number
-            OutlinedTextField(
-                value = viewModel.studentIdNumber,
-                onValueChange = { viewModel.studentIdNumber = it },
-                label = { Text("Student ID Number") },
-                placeholder = { Text("e.g. STU-2025-8842") },
-                leadingIcon = { Icon(Icons.Default.Badge, contentDescription = null, tint = ScholarisPrimary) },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = ScholarisPrimary,
-                    unfocusedBorderColor = ScholarisBorder
-                ),
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
+            // Semester Selector Dropdown (1 to 8)
+            Text(
+                text = "Semester",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = ScholarisTextSecondary,
+                modifier = Modifier.padding(bottom = 4.dp)
             )
+
+            ExposedDropdownMenuBox(
+                expanded = semExpanded,
+                onExpandedChange = { semExpanded = !semExpanded }
+            ) {
+                OutlinedTextField(
+                    value = "Semester ${viewModel.semester}",
+                    onValueChange = {},
+                    readOnly = true,
+                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = semExpanded) },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = ScholarisPrimary,
+                        unfocusedBorderColor = ScholarisBorder
+                    ),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .menuAnchor(type = MenuAnchorType.PrimaryNotEditable)
+                )
+
+                ExposedDropdownMenu(
+                    expanded = semExpanded,
+                    onDismissRequest = { semExpanded = false }
+                ) {
+                    (1..8).forEach { sem ->
+                        DropdownMenuItem(
+                            text = { Text("Semester $sem") },
+                            onClick = {
+                                viewModel.semester = sem
+                                semExpanded = false
+                            }
+                        )
+                    }
+                }
+            }
         } else {
             // Faculty Invite Code
             OutlinedTextField(
                 value = viewModel.facultyInviteCode,
                 onValueChange = { viewModel.facultyInviteCode = it },
-                label = { Text("Faculty Invite Code") },
+                label = { Text("Faculty Invite Code (Required)") },
                 placeholder = { Text("e.g. FAC-INV-9921") },
                 leadingIcon = { Icon(Icons.Default.Key, contentDescription = null, tint = ScholarisPrimary) },
                 singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = ScholarisPrimary,
                     unfocusedBorderColor = ScholarisBorder
@@ -457,6 +642,88 @@ fun Step2Form(
                 modifier = Modifier.fillMaxWidth()
             )
         }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Password & Confirm Password Row with Strong Password Generator
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "Account Security",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = ScholarisTextPrimary
+            )
+
+            TextButton(onClick = { viewModel.generateStrongPassword() }) {
+                Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = ScholarisPrimary, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("Generate Strong Password", fontSize = 12.sp, color = ScholarisPrimary)
+            }
+        }
+
+        // Password Input
+        OutlinedTextField(
+            value = viewModel.password,
+            onValueChange = { viewModel.password = it },
+            label = { Text("Password (min 8 chars)") },
+            leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, tint = ScholarisPrimary) },
+            trailingIcon = {
+                IconButton(onClick = { viewModel.passwordVisible = !viewModel.passwordVisible }) {
+                    Icon(
+                        imageVector = if (viewModel.passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                        contentDescription = null,
+                        tint = ScholarisTextSecondary
+                    )
+                }
+            },
+            singleLine = true,
+            visualTransformation = if (viewModel.passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Next),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = ScholarisPrimary,
+                unfocusedBorderColor = ScholarisBorder
+            ),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        // Password Strength Meter
+        PasswordStrengthMeter(
+            password = viewModel.password,
+            modifier = Modifier.padding(top = 10.dp)
+        )
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Confirm Password Input
+        OutlinedTextField(
+            value = viewModel.confirmPassword,
+            onValueChange = { viewModel.confirmPassword = it },
+            label = { Text("Confirm Password") },
+            leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, tint = ScholarisPrimary) },
+            trailingIcon = {
+                IconButton(onClick = { viewModel.confirmPasswordVisible = !viewModel.confirmPasswordVisible }) {
+                    Icon(
+                        imageVector = if (viewModel.confirmPasswordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                        contentDescription = null,
+                        tint = ScholarisTextSecondary
+                    )
+                }
+            },
+            singleLine = true,
+            visualTransformation = if (viewModel.confirmPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = ScholarisPrimary,
+                unfocusedBorderColor = ScholarisBorder
+            ),
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 

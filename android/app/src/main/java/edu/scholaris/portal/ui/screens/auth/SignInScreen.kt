@@ -23,13 +23,18 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,6 +56,9 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import edu.scholaris.portal.ui.animation.bounceClick
+import edu.scholaris.portal.ui.components.ScholarisDatePickerDialog
+import edu.scholaris.portal.ui.components.ScholarisLogoHeader
 import edu.scholaris.portal.ui.theme.ScholarisBackground
 import edu.scholaris.portal.ui.theme.ScholarisBorder
 import edu.scholaris.portal.ui.theme.ScholarisButtonHeight
@@ -82,20 +90,8 @@ fun SignInScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            // App Header
-            Box(
-                modifier = Modifier
-                    .size(64.dp)
-                    .background(ScholarisPrimary, shape = RoundedCornerShape(16.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "S",
-                    color = Color.White,
-                    fontSize = 36.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
+            // Official Scholaris Image Logo Header
+            ScholarisLogoHeader(size = 76.dp)
 
             Spacer(modifier = Modifier.height(16.dp))
 
@@ -113,7 +109,7 @@ fun SignInScreen(
                 modifier = Modifier.padding(top = 4.dp, bottom = 24.dp)
             )
 
-            // Main Card
+            // Main Auth Form Card
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(20.dp),
@@ -125,25 +121,31 @@ fun SignInScreen(
                     modifier = Modifier.padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Role Selector Tabs (Student / Faculty)
-                    RoleSelector(
-                        selectedRole = viewModel.selectedRole,
-                        onRoleSelected = { viewModel.selectedRole = it }
+                    // Role Tabs: Student vs Teacher / Faculty / Admin
+                    RoleTabSelector(
+                        selectedTab = viewModel.selectedRoleTab,
+                        onTabSelected = { viewModel.selectedRoleTab = it }
                     )
 
                     Spacer(modifier = Modifier.height(20.dp))
 
-                    // Email Field
+                    // Identifier Field (Student ID / Teacher ID / Email / Phone)
+                    val isStudent = viewModel.selectedRoleTab == "student"
+                    val labelText = if (isStudent) "Student ID, Email, or Phone" else "Teacher / Admin ID, Email, or Phone"
+                    val placeholderText = if (isStudent) "e.g. STU-2025-XXXX, email, or +91..." else "e.g. FAC-2025-XXXX, email, or +91..."
+                    val leadingIconVector = if (isStudent) Icons.Default.Badge else Icons.Default.Person
+
                     OutlinedTextField(
-                        value = viewModel.email,
+                        value = viewModel.identifier,
                         onValueChange = {
-                            viewModel.email = it
+                            viewModel.identifier = it
                             viewModel.clearErrors()
                         },
-                        label = { Text("Email address") },
+                        label = { Text(labelText) },
+                        placeholder = { Text(placeholderText, fontSize = 13.sp) },
                         leadingIcon = {
                             Icon(
-                                Icons.Default.Email,
+                                imageVector = leadingIconVector,
                                 contentDescription = null,
                                 tint = ScholarisPrimary
                             )
@@ -163,57 +165,99 @@ fun SignInScreen(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // Password Field
-                    OutlinedTextField(
-                        value = viewModel.password,
-                        onValueChange = {
-                            viewModel.password = it
-                            viewModel.clearErrors()
-                        },
-                        label = { Text("Password") },
-                        leadingIcon = {
-                            Icon(
-                                Icons.Default.Lock,
-                                contentDescription = null,
-                                tint = ScholarisPrimary
-                            )
-                        },
-                        trailingIcon = {
-                            IconButton(onClick = { viewModel.togglePasswordVisibility() }) {
+                    // Dual Password / Date of Birth (DOB) Field
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        OutlinedTextField(
+                            value = viewModel.passwordOrDob,
+                            onValueChange = {
+                                viewModel.passwordOrDob = it
+                                viewModel.clearErrors()
+                            },
+                            label = { Text("Password or Birth Date (YYYY-MM-DD)") },
+                            placeholder = { Text("Enter password or 2004-05-15", fontSize = 13.sp) },
+                            leadingIcon = {
                                 Icon(
-                                    imageVector = if (viewModel.passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                    contentDescription = "Toggle password visibility",
-                                    tint = ScholarisTextSecondary
+                                    Icons.Default.Lock,
+                                    contentDescription = null,
+                                    tint = ScholarisPrimary
                                 )
-                            }
-                        },
-                        singleLine = true,
-                        visualTransformation = if (viewModel.passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Password,
-                            imeAction = ImeAction.Done
-                        ),
-                        keyboardActions = KeyboardActions(
-                            onDone = {
-                                focusManager.clearFocus()
-                                viewModel.login(onSignInSuccess)
-                            }
-                        ),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = ScholarisPrimary,
-                            unfocusedBorderColor = ScholarisBorder
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                            },
+                            trailingIcon = {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    // DatePicker Trigger Icon Button
+                                    IconButton(onClick = { viewModel.showDatePicker = true }) {
+                                        Icon(
+                                            Icons.Default.CalendarMonth,
+                                            contentDescription = "Pick Birth Date",
+                                            tint = ScholarisPrimary
+                                        )
+                                    }
+                                    // Password Visibility Toggle
+                                    IconButton(onClick = { viewModel.togglePasswordVisibility() }) {
+                                        Icon(
+                                            imageVector = if (viewModel.passwordVisible) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                            contentDescription = "Toggle password visibility",
+                                            tint = ScholarisTextSecondary
+                                        )
+                                    }
+                                }
+                            },
+                            singleLine = true,
+                            visualTransformation = if (viewModel.passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    focusManager.clearFocus()
+                                    viewModel.login(onSignInSuccess)
+                                }
+                            ),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = ScholarisPrimary,
+                                unfocusedBorderColor = ScholarisBorder
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        )
 
-                    // Forgot Password Link
+                        // Age feedback calculation if DOB is entered
+                        viewModel.calculateAge(viewModel.passwordOrDob)?.let { age ->
+                            Text(
+                                text = "Age: $age yrs",
+                                color = ScholarisPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(top = 4.dp, start = 4.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    // Remember Me & Forgot Password Row
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 8.dp),
-                        horizontalArrangement = Arrangement.End
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.clickable { viewModel.rememberMe = !viewModel.rememberMe }
+                        ) {
+                            Checkbox(
+                                checked = viewModel.rememberMe,
+                                onCheckedChange = { viewModel.rememberMe = it },
+                                colors = CheckboxDefaults.colors(checkedColor = ScholarisPrimary)
+                            )
+                            Text(
+                                text = "Remember me",
+                                fontSize = 13.sp,
+                                color = ScholarisTextSecondary
+                            )
+                        }
+
                         Text(
                             text = "Forgot password?",
                             color = ScholarisPrimary,
@@ -242,9 +286,9 @@ fun SignInScreen(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(20.dp))
 
-                    // Primary 54dp Sign In Button
+                    // Primary 54dp Sign In Button with Press Scale Animation
                     Button(
                         onClick = {
                             focusManager.clearFocus()
@@ -259,6 +303,10 @@ fun SignInScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(ScholarisButtonHeight)
+                            .bounceClick {
+                                focusManager.clearFocus()
+                                viewModel.login(onSignInSuccess)
+                            }
                     ) {
                         if (viewModel.isLoading) {
                             CircularProgressIndicator(
@@ -298,20 +346,26 @@ fun SignInScreen(
             }
         }
 
+        // DatePicker Dialog
+        if (viewModel.showDatePicker) {
+            ScholarisDatePickerDialog(
+                onDateSelected = { dateStr ->
+                    viewModel.passwordOrDob = dateStr
+                    viewModel.clearErrors()
+                },
+                onDismiss = { viewModel.showDatePicker = false }
+            )
+        }
+
         // 2FA Verification Dialog
         if (viewModel.requiresTwoFactor) {
             AlertDialog(
-                onDismissRequest = { /* Require code submit */ },
-                title = {
-                    Text(
-                        text = "Two-Step Verification",
-                        fontWeight = FontWeight.Bold
-                    )
-                },
+                onDismissRequest = { /* Require code */ },
+                title = { Text("Two-Step Verification", fontWeight = FontWeight.Bold) },
                 text = {
                     Column {
                         Text(
-                            text = "Enter the 6-digit verification code sent to your registered email/phone.",
+                            text = "Enter the 6-digit verification code sent to your registered email or phone.",
                             fontSize = 14.sp,
                             color = ScholarisTextSecondary
                         )
@@ -371,7 +425,7 @@ fun SignInScreen(
                 title = { Text("Reset Password", fontWeight = FontWeight.Bold) },
                 text = {
                     Text(
-                        text = "To reset your password, please contact your institutional department administrator or request a reset code on the web portal.",
+                        text = "You can reset your password using your registered email address or contact your institutional department administrator.",
                         fontSize = 14.sp,
                         color = ScholarisTextSecondary
                     )
@@ -387,9 +441,9 @@ fun SignInScreen(
 }
 
 @Composable
-fun RoleSelector(
-    selectedRole: String,
-    onRoleSelected: (String) -> Unit
+fun RoleTabSelector(
+    selectedTab: String,
+    onTabSelected: (String) -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -398,42 +452,42 @@ fun RoleSelector(
             .border(1.dp, ScholarisBorder, shape = RoundedCornerShape(12.dp))
             .padding(4.dp)
     ) {
-        val studentSelected = selectedRole == "student"
+        val isStudent = selectedTab == "student"
         Box(
             modifier = Modifier
                 .weight(1f)
-                .height(40.dp)
+                .height(42.dp)
                 .background(
-                    color = if (studentSelected) ScholarisPrimary else Color.Transparent,
+                    color = if (isStudent) ScholarisPrimary else Color.Transparent,
                     shape = RoundedCornerShape(8.dp)
                 )
-                .clickable { onRoleSelected("student") },
+                .clickable { onTabSelected("student") },
             contentAlignment = Alignment.Center
         ) {
             Text(
                 text = "Student",
-                color = if (studentSelected) Color.White else ScholarisTextSecondary,
-                fontWeight = if (studentSelected) FontWeight.Bold else FontWeight.Medium,
+                color = if (isStudent) Color.White else ScholarisTextSecondary,
+                fontWeight = if (isStudent) FontWeight.Bold else FontWeight.Medium,
                 fontSize = 14.sp
             )
         }
 
-        val facultySelected = selectedRole == "faculty"
+        val isFacultyAdmin = selectedTab == "faculty_admin"
         Box(
             modifier = Modifier
                 .weight(1f)
-                .height(40.dp)
+                .height(42.dp)
                 .background(
-                    color = if (facultySelected) ScholarisPrimary else Color.Transparent,
+                    color = if (isFacultyAdmin) ScholarisPrimary else Color.Transparent,
                     shape = RoundedCornerShape(8.dp)
                 )
-                .clickable { onRoleSelected("faculty") },
+                .clickable { onTabSelected("faculty_admin") },
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = "Faculty",
-                color = if (facultySelected) Color.White else ScholarisTextSecondary,
-                fontWeight = if (facultySelected) FontWeight.Bold else FontWeight.Medium,
+                text = "Teacher / Admin",
+                color = if (isFacultyAdmin) Color.White else ScholarisTextSecondary,
+                fontWeight = if (isFacultyAdmin) FontWeight.Bold else FontWeight.Medium,
                 fontSize = 14.sp
             )
         }

@@ -18,9 +18,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Badge
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.ExitToApp
-import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.School
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material3.Button
@@ -38,7 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import edu.scholaris.portal.data.api.UserDto
-import edu.scholaris.portal.ui.theme.ScholarisAccent
+import edu.scholaris.portal.ui.animation.bounceClick
 import edu.scholaris.portal.ui.theme.ScholarisBackground
 import edu.scholaris.portal.ui.theme.ScholarisButtonHeight
 import edu.scholaris.portal.ui.theme.ScholarisCardBorder
@@ -63,7 +64,7 @@ fun ProfileScreen(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
-            text = "User Profile",
+            text = "User Profile & Settings",
             fontSize = 24.sp,
             fontWeight = FontWeight.Bold,
             color = ScholarisTextPrimary,
@@ -72,7 +73,7 @@ fun ProfileScreen(
                 .padding(vertical = 12.dp)
         )
 
-        // Profile Avatar & Name Card
+        // Header Card: Avatar & Primary User Info
         Card(
             modifier = Modifier
                 .fillMaxWidth()
@@ -135,7 +136,7 @@ fun ProfileScreen(
 
         Spacer(modifier = Modifier.height(16.dp))
 
-        // Institutional & Account Details Card
+        // Academic Profile Card
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
@@ -145,7 +146,7 @@ fun ProfileScreen(
         ) {
             Column(modifier = Modifier.padding(20.dp)) {
                 Text(
-                    text = "Account Details",
+                    text = "Academic & Institutional Profile",
                     fontSize = 16.sp,
                     fontWeight = FontWeight.Bold,
                     color = ScholarisTextPrimary,
@@ -158,10 +159,11 @@ fun ProfileScreen(
                     value = user?.departmentName ?: "Computer Science Department"
                 )
 
+                val idValue = user?.studentIdNumber ?: user?.employeeIdNumber ?: "STU-2025-XXXX"
                 ProfileDetailItem(
                     icon = Icons.Default.Badge,
-                    label = if (user?.role == "student") "Student ID" else "Employee ID",
-                    value = user?.studentIdNumber ?: user?.employeeIdNumber ?: "STU-2025-001"
+                    label = if (user?.role == "student") "Student ID Number" else "Employee / Faculty ID",
+                    value = idValue
                 )
 
                 ProfileDetailItem(
@@ -170,17 +172,31 @@ fun ProfileScreen(
                     value = user?.email ?: "student@scholaris.edu"
                 )
 
+                user?.phone?.let { ph ->
+                    ProfileDetailItem(
+                        icon = Icons.Default.Phone,
+                        label = "Mobile Phone",
+                        value = ph
+                    )
+                }
+
                 ProfileDetailItem(
                     icon = Icons.Default.Security,
-                    label = "Two-Step Verification",
+                    label = "Two-Step Verification (2FA)",
                     value = if (user?.twoFactorEnabled == true) "Enabled (${user.twoFactorMethod ?: "Email"})" else "Disabled"
+                )
+
+                ProfileDetailItem(
+                    icon = Icons.Default.Dns,
+                    label = "Backend API Environment",
+                    value = "online-assignment-submission.onrender.com"
                 )
             }
         }
 
         Spacer(modifier = Modifier.height(24.dp))
 
-        // Sign Out Button
+        // Sign Out Button with Bounce Animation
         Button(
             onClick = onSignOut,
             shape = RoundedCornerShape(14.dp),
@@ -191,11 +207,12 @@ fun ProfileScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(ScholarisButtonHeight)
+                .bounceClick { onSignOut() }
         ) {
             Icon(Icons.Default.ExitToApp, contentDescription = null)
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = "Sign Out",
+                text = "Sign Out of Scholaris Portal",
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold
             )

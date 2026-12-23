@@ -37,8 +37,10 @@ import edu.scholaris.portal.ui.screens.auth.CreateAccountScreen
 import edu.scholaris.portal.ui.screens.auth.CreateAccountViewModel
 import edu.scholaris.portal.ui.screens.auth.SignInScreen
 import edu.scholaris.portal.ui.screens.auth.SignInViewModel
+import edu.scholaris.portal.ui.screens.dashboard.AdminDashboard
 import edu.scholaris.portal.ui.screens.dashboard.DashboardScreen
 import edu.scholaris.portal.ui.screens.dashboard.DashboardViewModel
+import edu.scholaris.portal.ui.screens.dashboard.FacultyDashboard
 import edu.scholaris.portal.ui.screens.profile.ProfileScreen
 import edu.scholaris.portal.ui.screens.splash.SplashScreen
 import edu.scholaris.portal.ui.screens.tasks.TasksScreen
@@ -157,10 +159,11 @@ fun MainHostContainer(
 ) {
     var selectedTab by remember { mutableStateOf(BottomTab.HOME) }
     val dashboardVm = remember { DashboardViewModel(authRepository, portalRepository) }
+    val currentUser = authRepository.getCurrentUser()
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
 
-    val showNotice = { message: String ->
+    val showNotice: (String) -> Unit = { message ->
         coroutineScope.launch {
             snackbarHostState.showSnackbar(
                 message = message,
@@ -185,13 +188,30 @@ fun MainHostContainer(
         ) {
             when (selectedTab) {
                 BottomTab.HOME -> {
-                    DashboardScreen(
-                        viewModel = dashboardVm,
-                        onAssignmentClick = onNavigateToAssignment,
-                        onSwipeReminderNotice = {
-                            showNotice("Reminders feature is not available on current backend.")
+                    when (currentUser?.role) {
+                        "faculty" -> {
+                            FacultyDashboard(
+                                viewModel = dashboardVm,
+                                onNavigateToAssignment = onNavigateToAssignment,
+                                onShowNotice = showNotice
+                            )
                         }
-                    )
+                        "admin" -> {
+                            AdminDashboard(
+                                viewModel = dashboardVm,
+                                onShowNotice = showNotice
+                            )
+                        }
+                        else -> {
+                            DashboardScreen(
+                                viewModel = dashboardVm,
+                                onAssignmentClick = onNavigateToAssignment,
+                                onSwipeReminderNotice = {
+                                    showNotice("Reminders feature is not available on current backend.")
+                                }
+                            )
+                        }
+                    }
                 }
                 BottomTab.TASKS -> {
                     TasksScreen(
@@ -204,7 +224,7 @@ fun MainHostContainer(
                 }
                 BottomTab.PROFILE -> {
                     ProfileScreen(
-                        user = authRepository.getCurrentUser(),
+                        user = currentUser,
                         onSignOut = onSignOut
                     )
                 }

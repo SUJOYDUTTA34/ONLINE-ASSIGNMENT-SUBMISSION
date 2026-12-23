@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -19,10 +17,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import edu.scholaris.portal.ui.components.ScholarisLogoHeader
 import edu.scholaris.portal.ui.theme.ScholarisBackground
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
 import edu.scholaris.portal.ui.theme.ScholarisTextSecondary
@@ -32,19 +30,19 @@ import kotlinx.coroutines.delay
 fun SplashScreen(
     onSplashFinished: () -> Unit
 ) {
-    val scale = remember { Animatable(0.8f) }
+    val scale = remember { Animatable(0.7f) }
     val alpha = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
         scale.animateTo(
             targetValue = 1.0f,
-            animationSpec = tween(durationMillis = 300)
+            animationSpec = tween(durationMillis = 400)
         )
         alpha.animateTo(
             targetValue = 1.0f,
-            animationSpec = tween(durationMillis = 200)
+            animationSpec = tween(durationMillis = 300)
         )
-        delay(600)
+        delay(800)
         onSplashFinished()
     }
 
@@ -61,27 +59,15 @@ fun SplashScreen(
                 .scale(scale.value)
                 .alpha(alpha.value)
         ) {
-            // Centered Violet "S" Logo Card
-            Box(
-                modifier = Modifier
-                    .size(96.dp)
-                    .background(ScholarisPrimary, shape = RoundedCornerShape(24.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "S",
-                    color = Color.White,
-                    fontSize = 54.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
+            // Centered Official Scholaris Logo Header
+            ScholarisLogoHeader(size = 96.dp)
 
             Spacer(modifier = Modifier.height(24.dp))
 
             Text(
                 text = "Scholaris",
                 color = ScholarisPrimary,
-                fontSize = 32.sp,
+                fontSize = 34.sp,
                 fontWeight = FontWeight.Bold
             )
 
