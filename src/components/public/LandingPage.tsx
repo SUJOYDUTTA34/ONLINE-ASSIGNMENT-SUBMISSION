@@ -206,14 +206,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <ShinyButton
                   id="landing-get-started-btn"
                   type="button"
-                  variant="primary"
+                  variant="outline"
                   size="compact"
                   onClick={() => { setMobileMenuOpen(false); onOpenRegister(); }}
                   icon={<UserPlus className="w-3.5 h-3.5" />}
                   className="hidden sm:inline-flex px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs whitespace-nowrap"
                 >
-                  <span className="hidden sm:inline">Create Account</span>
-                  <span className="sm:hidden">Register</span>
+                  Create Student Account
                 </ShinyButton>
               </>
             )}
@@ -286,10 +285,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                         setMobileMenuOpen(false);
                         onOpenRegister();
                       }}
-                      className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white flex items-center justify-center gap-2 shadow-sm"
+                      className="w-full py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center justify-center gap-2"
                     >
                       <UserPlus className="w-4 h-4" />
-                      Create Account
+                      Create Student Account
                     </button>
                   </>
                 )}
@@ -600,11 +599,11 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
 
   const studentSteps = [
     { num: '01', title: 'Sign In to Portal', desc: 'Secure single-sign-on using institutional student ID and academic credentials.' },
-    { num: '02', title: 'View Assignment Rubrics', desc: 'Inspect deadlines, instructions, allowed formats (PDF, DOCX, ZIP), and downloadable materials.' },
+    { num: '02', title: 'View Assignment Rubrics', desc: 'Review deadlines, instructions, allowed formats (PDF, DOCX, ZIP), and downloadable materials.' },
     { num: '03', title: 'Upload Your Work', desc: 'Drag and drop your files with instant checks for supported file types and size limits.' },
     { num: '04', title: 'Submit with Confirmation', desc: 'Confirm your submission to get an immediate timestamp and downloadable receipt.' },
     { num: '05', title: 'Track Status in Real Time', desc: 'Track whether your work is on time, subject to late penalties, or pending instructor review.' },
-    { num: '06', title: 'Receive Grades & Feedback', desc: 'View comprehensive scores, detailed faculty comments, and academic performance tracking.' },
+    { num: '06', title: 'Receive Grades & Feedback', desc: 'View your grades, detailed faculty comments, and overall academic performance.' },
   ];
 
   const facultySteps = [
@@ -631,7 +630,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
     },
     {
       icon: ShieldCheck,
-      title: 'Secure File Upload',
+      title: 'Secure File Storage',
       desc: 'Private file storage, upload verification checks, and permission-based access.',
       color: 'text-emerald-500 bg-emerald-50 dark:bg-emerald-950/40',
     },
@@ -644,7 +643,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
     {
       icon: MessageSquare,
       title: 'Faculty Feedback',
-      desc: 'Rich inline commentary and actionable evaluation notes published directly to the student.',
+      desc: 'Deliver rich inline commentary and actionable evaluation notes directly to students.',
       color: 'text-rose-500 bg-rose-50 dark:bg-rose-950/40',
     },
     {
@@ -761,7 +760,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                     icon={<BookOpen className="w-4 h-4" />}
                     className="w-full sm:w-auto bg-white hover:bg-blue-50 dark:bg-slate-900 dark:hover:bg-blue-950 text-blue-700 dark:text-blue-300 border-blue-600 hover:border-blue-700 dark:border-blue-500 dark:hover:border-blue-400"
                   >
-                    Portal Sign In
+                    Sign In
                   </ShinyButton>
                 </>
               )}
@@ -778,7 +777,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
             className="mt-14 max-w-5xl mx-auto"
           >
             <p className="mb-3 text-center text-[15px] font-medium text-slate-700 dark:text-slate-300">
-              Explore the interactive preview below. Select tabs to view courses, submissions, and feedback.
+              Preview the student portal. Switch tabs to explore courses, submissions, and feedback.
             </p>
             <div className="relative rounded-3xl p-[1.5px] bg-gradient-to-br from-blue-200 via-indigo-200 to-emerald-200 dark:from-slate-700 dark:via-indigo-900/60 dark:to-slate-700 shadow-2xl shadow-slate-900/10 dark:shadow-slate-950/60">
               <div className="rounded-[22px] overflow-hidden bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-200/80 dark:border-slate-700">
@@ -896,13 +895,15 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                               </span>
                             </div>
                             <h4 className="text-sm font-bold text-slate-900 dark:text-white line-clamp-2">
-                              {(course.courseName || course.title)?.replace(/^Microprocessor Microcontroller$/, 'Microprocessors & Microcontrollers')}
+                              {(course.courseName || course.title)
+                                ?.replace(/^DBMS$/, 'Database Management Systems')
+                                .replace(/^Microprocessor Microcontroller$/, 'Microprocessors & Microcontrollers')}
                             </h4>
                             <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 font-medium">
                               {course.departmentName || 'Academic Department'}
                             </p>
                             <p className="text-xs text-slate-700 dark:text-slate-200 mt-2 line-clamp-2 leading-relaxed">
-                              {course.description}
+                              {course.description?.replace('Matrix Inversion, Root finding, and Numerical Integration.', 'Matrix Inversion, Root Finding, and Numerical Integration.')}
                             </p>
                           </div>
                           <div className="mt-4 pt-3 border-t border-slate-200/80 dark:border-slate-700 flex items-center justify-between text-xs">
@@ -1236,7 +1237,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
             />
           </div>
           <p className="text-slate-600 dark:text-slate-400 text-sm mt-3">
-            Every feature designed to eliminate submission friction, prevent lost assignments, and ensure transparent grading.
+            Designed to eliminate submission friction, prevent lost assignments, and ensure transparent grading.
           </p>
         </motion.div>
 
@@ -1288,29 +1289,28 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
             </p>
 
             {/* Role Switcher Pill */}
-            <div className="inline-flex p-1 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 mt-6 shadow-xs">
-              <motion.button
-                whileTap={{ scale: 0.96 }}
-                onClick={() => setHowItWorksRole('student')}
-                className={`px-5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                  howItWorksRole === 'student'
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
-                }`}
-              >
-                For Students (6 Steps)
-              </motion.button>
-              <motion.button
-                whileTap={{ scale: 0.96 }}
-                onClick={() => setHowItWorksRole('faculty')}
-                className={`px-5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                  howItWorksRole === 'faculty'
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
-                }`}
-              >
-                For Faculty (6 Steps)
-              </motion.button>
+            <div role="group" aria-label="Workflow view" className="mt-6 inline-grid grid-cols-2 rounded-full bg-slate-200 dark:bg-slate-800 p-1">
+              {(['student', 'faculty'] as const).map(role => (
+                <button
+                  key={role}
+                  type="button"
+                  aria-pressed={howItWorksRole === role}
+                  onClick={() => setHowItWorksRole(role)}
+                  className="relative rounded-full px-3 sm:px-5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 aria-pressed:text-blue-700 dark:aria-pressed:text-blue-700 cursor-pointer focus-visible:outline-2 focus-visible:outline-blue-500"
+                >
+                  {howItWorksRole === role && (
+                    <motion.span
+                      layoutId="workflow-selection"
+                      aria-hidden="true"
+                      transition={{ duration: 0.2 }}
+                      className="absolute inset-0 rounded-full bg-white shadow-sm"
+                    />
+                  )}
+                  <span className="relative">
+                    {role === 'student' ? `View Student Steps (${studentSteps.length})` : `For Faculty (${facultySteps.length} Steps)`}
+                  </span>
+                </button>
+              ))}
             </div>
           </motion.div>
 
@@ -1411,11 +1411,11 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
             whileInView={{ opacity: 1, x: 0 }}
             viewport={{ once: true }}
             transition={{ duration: 0.5 }}
-            className="p-8 rounded-2xl bg-gradient-to-br from-slate-900 to-blue-950 text-white border border-slate-800 shadow-xl"
+            className="p-8 rounded-2xl bg-white dark:bg-slate-900 text-slate-900 dark:text-white border border-slate-200 dark:border-slate-800"
           >
             <h3 className="text-xl font-bold mb-4">Secure Authentication Guidelines</h3>
-            <p className="text-xs text-slate-300 mb-6 leading-relaxed">
-              All access to administrative, faculty, and student portals requires entering valid institutional credentials and secure authentication.
+            <p className="text-xs text-slate-600 dark:text-slate-300 mb-6 leading-relaxed">
+              All portal access requires valid institutional credentials.
             </p>
 
             <ul className="space-y-3">
@@ -1423,7 +1423,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                 <GraduationCap aria-hidden="true" className="w-5 h-5 shrink-0 text-emerald-400" />
                 <div>
                   <p className="text-xs font-bold">Student Portal Access</p>
-                  <p className="text-[11px] text-slate-300">Sign in with your student ID, registered email (e.g., student@scholaris.edu), or phone number.</p>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300">Sign in with your student ID, registered email (e.g., student@scholaris.edu), or phone number.</p>
                 </div>
               </li>
 
@@ -1431,7 +1431,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                 <BookOpen aria-hidden="true" className="w-5 h-5 shrink-0 text-blue-400" />
                 <div>
                   <p className="text-xs font-bold">Faculty Portal Access</p>
-                  <p className="text-[11px] text-slate-300">Sign in with your faculty ID and institutional password.</p>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300">Sign in with your faculty ID and institutional password.</p>
                 </div>
               </li>
 
@@ -1439,7 +1439,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                 <ShieldCheck aria-hidden="true" className="w-5 h-5 shrink-0 text-purple-400" />
                 <div>
                   <p className="text-xs font-bold">Administrator Portal Access</p>
-                  <p className="text-[11px] text-slate-300">Restricted to IT Staff & Department Heads via Encrypted Gateway</p>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300">Restricted to IT staff and department heads via encrypted gateway.</p>
                 </div>
               </li>
             </ul>
