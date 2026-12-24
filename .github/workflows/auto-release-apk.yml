@@ -49,9 +49,14 @@ jobs:
           echo "VERSION_CODE=$((BASE_VERSION_CODE + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
           echo "VERSION_NAME=1.0.${GITHUB_RUN_NUMBER}" >> "$GITHUB_ENV"
 
-      - name: Prepare Android SDK and bundled Capacitor portal
+      - name: Set up Android SDK 37
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+          log-accepted-android-sdk-licenses: false
+
+      - name: Build bundled Capacitor portal
         run: |
-          sdkmanager "platforms;android-37.0" "build-tools;37.0.0"
           npm ci
           npm run mobile:build
           chmod +x android/gradlew
