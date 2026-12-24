@@ -9,6 +9,7 @@ import {
   EmailTemplate,
   FacultyInviteCodeRecord,
   FacultyInviteQuotaStatus,
+  PortalStatistics,
 } from '../types';
 import { secureRandomHex } from '../lib/security';
 import { isNativeMobileApp } from '../lib/mobile';
@@ -249,6 +250,25 @@ export interface BootstrapResponse {
   authenticated: boolean;
   mode?: string;
   data: BootstrapPayload;
+}
+
+export async function fetchPortalStatistics(signal?: AbortSignal): Promise<PortalStatistics | null> {
+  try {
+    const response = await fetchWithTimeout(getApiUrl('/api/db/portal-statistics'), {
+      headers: { Accept: 'application/json' },
+      signal,
+      cache: 'no-store',
+    }, 8000, false);
+    if (!response.ok) return null;
+    const result = await safeJsonResponse<{ success: boolean; stats?: PortalStatistics }>(response);
+    if (!result?.success || !result.stats) return null;
+    const { totalStudents, totalFaculty, totalAssignments, totalCourses, totalSubmissions } = result.stats;
+    const counts = [totalStudents, totalFaculty, totalAssignments, totalCourses, totalSubmissions];
+    if (!counts.every(count => Number.isSafeInteger(count) && count >= 0)) return null;
+    return { totalStudents, totalFaculty, totalAssignments, totalCourses, totalSubmissions };
+  } catch {
+    return null;
+  }
 }
 
 export interface BootstrapFetchDetailedResult {

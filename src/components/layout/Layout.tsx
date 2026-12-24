@@ -128,6 +128,7 @@ export const Layout: React.FC<LayoutProps> = ({
     document.addEventListener('visibilitychange', triggerSync);
 
     // Background polling every 15 seconds while visible, paused automatically while offline
+    triggerSync();
     const intervalId = window.setInterval(triggerSync, 15000);
 
     return () => {

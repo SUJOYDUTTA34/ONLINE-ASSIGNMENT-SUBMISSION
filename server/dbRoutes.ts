@@ -1,4 +1,5 @@
 import express from "express";
+import type { PortalStatistics } from "../src/types";
 import crypto from "crypto";
 import {
   AuthSessionUser,
@@ -960,6 +961,44 @@ export function createDbRouter(): express.Router {
       error: "Could not confirm directory data with the database. Please try again shortly.",
     });
   }
+
+  router.get("/portal-statistics", async (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      let stats: PortalStatistics;
+      if (await isMysqlAvailable()) {
+        const [rows]: any = await getDbPool().query(`
+          SELECT
+            (SELECT COUNT(*) FROM users WHERE role = 'student') AS totalStudents,
+            (SELECT COUNT(*) FROM users WHERE role = 'faculty') AS totalFaculty,
+            (SELECT COUNT(*) FROM assignments WHERE status = 'published') AS totalAssignments,
+            (SELECT COUNT(*) FROM courses) AS totalCourses,
+            (SELECT COUNT(*) FROM submissions) AS totalSubmissions
+        `);
+        const counts = rows[0];
+        stats = {
+          totalStudents: Number(counts.totalStudents),
+          totalFaculty: Number(counts.totalFaculty),
+          totalAssignments: Number(counts.totalAssignments),
+          totalCourses: Number(counts.totalCourses),
+          totalSubmissions: Number(counts.totalSubmissions),
+        };
+      } else {
+        if (hasMysqlConfig()) return directoryUnavailable(res);
+        const { users, assignments, courses, submissions } = getLocalStore();
+        stats = {
+          totalStudents: users.filter(user => user.role === "student").length,
+          totalFaculty: users.filter(user => user.role === "faculty").length,
+          totalAssignments: assignments.filter(assignment => assignment.status === "published").length,
+          totalCourses: courses.length,
+          totalSubmissions: submissions.length,
+        };
+      }
+      return res.json({ success: true, stats });
+    } catch {
+      return directoryUnavailable(res);
+    }
+  });
 
   // Full bootstrap read (role-scoped when authenticated; minimal non-PII public catalog unauthenticated)
   router.get("/bootstrap", async (req, res) => {

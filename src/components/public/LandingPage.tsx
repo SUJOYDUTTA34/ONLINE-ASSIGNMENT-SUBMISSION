@@ -12,6 +12,7 @@ import webpageLogo from '../../assets/images/scholaris-logo.jpg';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { ContactAuthorityView } from '../common/ContactAuthorityView';
 import { AndroidDownloadLink } from '../common/AndroidDownloadLink';
+import { PortalStatistics } from './PortalStatistics';
 import { registerAndroidBackHandler } from '../../lib/mobile';
 import {
   GraduationCap,
@@ -374,10 +375,8 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
     }
   }, []);
 
-  const stats = useMemo(() => storage.getSystemStats(), []);
   const coursesList = useMemo(() => storage.getCourses(), []);
-  const assignmentsList = useMemo(() => storage.getAssignments(), []);
-  const submissionsList = useMemo(() => storage.getSubmissions(), []);
+  const submissionsList = user ? storage.getSubmissions(user) : [];
 
   const studentSteps = [
     { num: '01', title: 'Sign In to Portal', desc: 'Secure single-sign-on using institutional student ID and academic credentials.' },
@@ -594,7 +593,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >
-                      📝 Submissions ({submissionsList.length})
+                      📝 Submissions{user ? ` (${submissionsList.length})` : ''}
                     </button>
                     <button
                       type="button"
@@ -676,7 +675,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                       ))}
                       {submissionsList.length === 0 && (
                         <div className="col-span-3 text-center py-10 text-slate-500 text-sm">
-                          No submissions recorded yet. Submit assignments from the student portal to view live tracking here!
+                          {user ? 'No submissions in your portal yet.' : 'Sign in to see your submissions.'}
                         </div>
                       )}
                     </div>
@@ -718,48 +717,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
         </div>
       </section>
 
-      {/* Configurable Statistics Section */}
-      <section id="statistics" className="py-16 bg-white dark:bg-slate-900 border-y border-slate-200 dark:border-slate-800">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6">
-          <motion.div
-            initial={{ opacity: 0, y: 15 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.5 }}
-            className="text-center max-w-xl mx-auto mb-12"
-          >
-            <h2 className="text-xs font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-              Statistics
-            </h2>
-            <p className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-1">
-              Portal Records on This Device
-            </p>
-          </motion.div>
-
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-6 text-center">
-            {[
-              { val: stats.totalStudents, title: 'Students', sub: 'Registered accounts', color: 'text-blue-600 dark:text-blue-400' },
-              { val: stats.totalFaculty, title: 'Faculty', sub: 'Registered accounts', color: 'text-indigo-600 dark:text-indigo-400' },
-              { val: stats.totalAssignments, title: 'Assignments', sub: 'In the catalog', color: 'text-emerald-600 dark:text-emerald-400' },
-              { val: stats.totalCourses, title: 'Courses', sub: 'In the catalog', color: 'text-purple-600 dark:text-purple-400' },
-            ].map((statItem, idx) => (
-              <motion.div
-                key={idx}
-                initial={{ opacity: 0, scale: 0.9 }}
-                whileInView={{ opacity: 1, scale: 1 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.4, delay: idx * 0.1 }}
-                whileHover={{ y: -3 }}
-                className="p-6 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 shadow-xs"
-              >
-                <p className={`text-3xl sm:text-4xl font-black ${statItem.color}`}>{statItem.val}</p>
-                <p className="text-sm font-semibold text-slate-800 dark:text-slate-200 mt-1">{statItem.title}</p>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{statItem.sub}</p>
-              </motion.div>
-            ))}
-          </div>
-        </div>
-      </section>
+      <PortalStatistics />
 
       {/* Features Cards Grid */}
       <section id="features" className="py-20 max-w-7xl mx-auto px-4 sm:px-6">

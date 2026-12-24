@@ -126,6 +126,8 @@ test('secure file vault enforces per-student submission access while sharing cou
 });
 
 test('DB API enforces RBAC while supporting student self-enrollment and coursework submission', async () => {
+  const initial = await api('/portal-statistics');
+  assert.equal(initial.status, 200);
   const reg = await api('/users', {
     method: 'POST',
     body: {
@@ -234,6 +236,57 @@ test('DB API enforces RBAC while supporting student self-enrollment and coursewo
   });
   assert.equal(submit.status, 200);
   assert.ok(store.submissions.some((s) => s.id === 'sub-rbac-1'));
+
+  const draft = { id: 'asg-draft-statistics-test', status: 'draft' };
+  store.assignments.push(draft);
+  try {
+    const refreshed = await api('/portal-statistics');
+    assert.deepEqual(refreshed.json, {
+      success: true,
+      stats: {
+        ...initial.json.stats,
+        totalStudents: initial.json.stats.totalStudents + 1,
+        totalAssignments: initial.json.stats.totalAssignments + 1,
+        totalCourses: initial.json.stats.totalCourses + 1,
+        totalSubmissions: initial.json.stats.totalSubmissions + 1,
+      },
+    });
+    const guestBootstrap = await api('/bootstrap');
+    assert.deepEqual(guestBootstrap.json.data.users, []);
+    assert.deepEqual(guestBootstrap.json.data.assignments, []);
+    assert.deepEqual(guestBootstrap.json.data.submissions, []);
+  } finally {
+    store.assignments = store.assignments.filter(assignment => assignment !== draft);
+  }
+});
+
+test('portal statistics read live MySQL totals and avoid cached zeroes when the database fails', async t => {
+  const { getDbPool, testDbConnection, markMysqlUnavailable } = await import('../server/db.ts');
+  let unavailable = false;
+  const query = t.mock.method(getDbPool(), 'query', async (sql) => {
+    if (sql === 'SELECT 1') return [[{}]];
+    assert.match(sql, /COUNT\(\*\) FROM users WHERE role = 'student'/);
+    assert.match(sql, /COUNT\(\*\) FROM assignments WHERE status = 'published'/);
+    assert.match(sql, /COUNT\(\*\) FROM submissions/);
+    if (unavailable) throw new Error('Test database unavailable');
+    return [[{ totalStudents: '1', totalFaculty: 6, totalAssignments: 1, totalCourses: 4, totalSubmissions: 1 }]];
+  });
+  try {
+    assert.equal((await testDbConnection()).connected, true);
+    const response = await fetch(`${base}/portal-statistics`);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await response.json(), {
+      success: true,
+      stats: { totalStudents: 1, totalFaculty: 6, totalAssignments: 1, totalCourses: 4, totalSubmissions: 1 },
+    });
+    unavailable = true;
+    const failure = await api('/portal-statistics');
+    assert.equal(failure.status, 503);
+    assert.equal(failure.json.stats, undefined);
+  } finally {
+    query.mock.restore();
+    markMysqlUnavailable();
+  }
 });
 
 test('an admin assignment survives sign-in, stale profile saves and a directory refresh', async () => {
@@ -314,6 +367,7 @@ test('a configured database outage cannot report successful local department edi
     assert.equal(edit.status, 503);
     assert.equal(JSON.stringify(current), snapshot);
     assert.equal((await api('/bootstrap', { token })).status, 503);
+    assert.equal((await api('/portal-statistics')).status, 503);
     const login = await api('/auth/verify-credentials', {
       method: 'POST', body: { identifier: 'teacher@example.org', password, clientPlatform: 'mobile' },
     });
