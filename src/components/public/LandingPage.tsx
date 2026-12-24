@@ -12,7 +12,6 @@ import { ThemeToggle } from '../common/ThemeToggle';
 import { ContactAuthorityView } from '../common/ContactAuthorityView';
 import { AndroidDownloadLink } from '../common/AndroidDownloadLink';
 import { HumanVerificationBox, HumanProofValue } from '../common/HumanVerificationBox';
-import { PortalStatistics } from './PortalStatistics';
 import { registerAndroidBackHandler } from '../../lib/mobile';
 import {
   Course,
@@ -778,7 +777,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
             transition={{ delay: 0.45, duration: 0.6 }}
             className="mt-14 max-w-5xl mx-auto"
           >
-            <p className="mb-3 text-center text-xs text-slate-600 dark:text-slate-300">
+            <p className="mb-3 text-center text-[15px] font-medium text-slate-700 dark:text-slate-300">
               Explore the interactive preview below. Select tabs to view courses, submissions, and feedback.
             </p>
             <div className="relative rounded-3xl p-[1.5px] bg-gradient-to-br from-blue-200 via-indigo-200 to-emerald-200 dark:from-slate-700 dark:via-indigo-900/60 dark:to-slate-700 shadow-2xl shadow-slate-900/10 dark:shadow-slate-950/60">
@@ -1216,8 +1215,6 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
         </div>
       </section>
 
-      <PortalStatistics />
-
       {/* Features Cards Grid */}
       <section id="features" className="py-20 max-w-7xl mx-auto px-4 sm:px-6">
         <motion.div
@@ -1253,10 +1250,9 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true }}
                 transition={{ duration: 0.4, delay: i * 0.08 }}
-                whileHover={{ y: -4, transition: { duration: 0.2 } }}
-                className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-500/40 dark:hover:border-blue-500/40 shadow-sm hover:shadow-md transition-all group cursor-pointer"
+                className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800/60"
               >
-                <div className={`w-11 h-11 rounded-xl flex items-center justify-center mb-4 transition-transform group-hover:scale-110 ${f.color}`}>
+                <div className={`w-11 h-11 rounded-xl flex items-center justify-center mb-4 ${f.color}`}>
                   <Icon className="w-5 h-5" />
                 </div>
                 <h3 className="text-base font-bold text-slate-900 dark:text-white mb-2">
@@ -1334,7 +1330,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.3, delay: idx * 0.05 }}
                   whileHover={{ y: -3 }}
-                  className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 relative shadow-xs"
+                  className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 relative shadow-[0_4px_12px_rgba(0,0,0,0.05)]"
                 >
                   <span className="text-2xl font-black text-blue-600 dark:text-blue-400 mb-3 block">
                     {step.num}

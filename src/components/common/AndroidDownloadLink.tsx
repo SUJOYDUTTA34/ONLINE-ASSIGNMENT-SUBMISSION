@@ -24,7 +24,7 @@ export function AndroidDownloadLink({ placement, onDownload }: AndroidDownloadLi
       }}
       className={`items-center justify-center gap-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 ${
         inHero
-          ? 'inline-flex min-h-11 mt-4 text-slate-600 underline underline-offset-4 hover:text-blue-700 dark:text-slate-300 dark:hover:text-blue-300'
+          ? 'inline-flex min-h-11 mt-4 px-4 py-2 rounded-full bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700'
           : 'flex w-full min-h-11 px-3 py-2.5 rounded-lg border border-slate-700 bg-slate-800 text-white hover:bg-slate-700'
       }`}
     >
