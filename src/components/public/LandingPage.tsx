@@ -748,7 +748,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                     size="responsive"
                     onClick={onOpenRegister}
                     icon={<GraduationCap className="w-4 h-4" />}
-                    shimmerColor="rgba(255, 255, 255, 0.08)"
+                    disableShimmer
                     className="w-full sm:w-auto bg-emerald-700 hover:bg-emerald-800"
                   >
                     Register as Student

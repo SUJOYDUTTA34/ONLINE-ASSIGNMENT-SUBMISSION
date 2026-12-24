@@ -14,6 +14,7 @@ export interface ShinyButtonProps
     | 'danger'
     | 'ghost';
   size?: 'responsive' | 'compact' | 'sm' | 'md' | 'lg' | 'icon';
+  disableShimmer?: boolean;
   shimmerColor?: string;
   shimmerDuration?: number;
   icon?: React.ReactNode;
@@ -27,6 +28,7 @@ export const ShinyButton = React.forwardRef<HTMLButtonElement, ShinyButtonProps>
       children,
       variant = 'primary',
       size = 'responsive',
+      disableShimmer = false,
       shimmerColor,
       shimmerDuration = 3,
       icon,
@@ -85,21 +87,23 @@ export const ShinyButton = React.forwardRef<HTMLButtonElement, ShinyButtonProps>
         {...props}
       >
         {/* Animated Shimmer Wave Effect */}
-        <motion.span
-          className="absolute inset-0 block pointer-events-none -z-0 -skew-x-12"
-          initial={{ x: '-150%' }}
-          animate={{ x: '150%' }}
-          transition={{
-            repeat: Infinity,
-            repeatDelay: 2.2,
-            duration: shimmerDuration,
-            ease: [0.4, 0, 0.2, 1],
-          }}
-          style={{
-            background: `linear-gradient(90deg, transparent 0%, ${defaultShimmer} 50%, transparent 100%)`,
-          }}
-          aria-hidden="true"
-        />
+        {!disableShimmer && (
+          <motion.span
+            className="absolute inset-0 block pointer-events-none -z-0 -skew-x-12"
+            initial={{ x: '-150%' }}
+            animate={{ x: '150%' }}
+            transition={{
+              repeat: Infinity,
+              repeatDelay: 2.2,
+              duration: shimmerDuration,
+              ease: [0.4, 0, 0.2, 1],
+            }}
+            style={{
+              background: `linear-gradient(90deg, transparent 0%, ${defaultShimmer} 50%, transparent 100%)`,
+            }}
+            aria-hidden="true"
+          />
+        )}
 
         {/* Ambient Top Highlight Sheen */}
         <span

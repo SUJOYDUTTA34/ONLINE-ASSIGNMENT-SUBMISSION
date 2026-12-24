@@ -10,7 +10,7 @@ const cards = [
   { key: 'totalFaculty', title: 'Faculty', description: 'Registered accounts' },
   { key: 'totalAssignments', title: 'Assignments', description: 'Published coursework' },
   { key: 'totalSubmissions', title: 'Submissions', description: 'Coursework received' },
-  { key: 'totalCourses', title: 'Courses', description: 'Listed in catalog' },
+  { key: 'totalCourses', title: 'Courses', description: 'Active in catalog' },
 ] as const;
 
 export function PortalStatistics() {
