@@ -64,6 +64,8 @@ export interface LoginResult {
   success: boolean;
   botBlocked?: boolean;
   requiresTwoFactor?: boolean;
+  newLoginLocation?: boolean;
+  lockVerificationMethod?: boolean;
   challengeId?: string;
   twoFactorMethod?: string;
   deliveredChannels?: string[];
@@ -87,7 +89,7 @@ interface AuthContextType {
     humanProof?: HumanProofPayload,
     preferredRole?: 'student' | 'admin_or_faculty'
   ) => Promise<LoginResult>;
-  completeTwoFactorLogin: (challengeId: string, code: string) => Promise<LoginResult>;
+  completeTwoFactorLogin: (challengeId: string, code: string, rememberMe?: boolean) => Promise<LoginResult>;
   resendTwoFactorCode: (
     challengeId: string,
     method?: string
@@ -467,6 +469,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         return {
           success: true,
           requiresTwoFactor: true,
+          newLoginLocation: serverAuth.newLoginLocation,
+          lockVerificationMethod: serverAuth.lockVerificationMethod,
           challengeId: serverAuth.challengeId,
           twoFactorMethod: serverAuth.twoFactorMethod || 'email',
           deliveredChannels: serverAuth.deliveredChannels,
@@ -532,10 +536,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return finalizeAuthenticatedSession(foundUser, rememberMe);
   };
 
-  const completeTwoFactorLogin = async (challengeId: string, code: string): Promise<LoginResult> => {
+  const completeTwoFactorLogin = async (challengeId: string, code: string, rememberMe = true): Promise<LoginResult> => {
     setIsLoading(true);
     const res = await verifyLoginTwoFactor({ challengeId, code: code.trim() });
-    if (!res.valid || !res.user) {
+    if (res.valid && res.requiresTwoFactor && res.challengeId) {
+      setIsLoading(false);
+      return { ...res, success: true };
+    }
+    if (!res.valid || !res.user || !res.sessionToken) {
       setIsLoading(false);
       return {
         success: false,
@@ -544,12 +552,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     const foundUser = res.user as User;
-    if (res.sessionToken) {
-      setServerAuthToken(res.sessionToken, true);
-    }
+    setServerAuthToken(res.sessionToken, rememberMe);
     storage.saveUser(foundUser, foundUser, true);
-    storage.setCurrentUserSnapshot(foundUser, true);
-    return finalizeAuthenticatedSession(foundUser, true);
+    storage.setCurrentUserSnapshot(foundUser, rememberMe);
+    return finalizeAuthenticatedSession(foundUser, rememberMe);
   };
 
   const resendTwoFactorCode = async (challengeId: string, method?: string) => {

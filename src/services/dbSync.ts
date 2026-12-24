@@ -1275,6 +1275,20 @@ export async function completeAccountDeletionOnServer(
   }
 }
 
+interface LoginVerificationChallenge {
+  requiresTwoFactor?: boolean;
+  newLoginLocation?: boolean;
+  lockVerificationMethod?: boolean;
+  challengeId?: string;
+  twoFactorMethod?: string;
+  deliveredChannels?: string[];
+  maskedTarget?: string;
+  deliveryNote?: string;
+  smsFallbackUsed?: boolean;
+  cooldownSeconds?: number;
+  remainingResends?: number;
+}
+
 export async function verifyCredentialsWithServer(
   identifier: string,
   password: string,
@@ -1287,19 +1301,10 @@ export async function verifyCredentialsWithServer(
   botBlocked?: boolean;
   twoFactorDeliveryError?: boolean;
   networkError?: boolean;
-  requiresTwoFactor?: boolean;
-  challengeId?: string;
-  twoFactorMethod?: string;
-  deliveredChannels?: string[];
-  maskedTarget?: string;
-  deliveryNote?: string;
-  smsFallbackUsed?: boolean;
-  cooldownSeconds?: number;
-  remainingResends?: number;
   error?: string;
   user?: any;
   sessionToken?: string;
-} | null> {
+} & LoginVerificationChallenge | null> {
   const attemptVerify = async (): Promise<Response> =>
     fetchWithTimeout(
       getApiUrl('/api/db/auth/verify-credentials'),
@@ -1364,7 +1369,7 @@ export async function verifyCredentialsWithServer(
 export async function verifyLoginTwoFactor(params: {
   challengeId: string;
   code: string;
-}): Promise<{ valid: boolean; user?: any; sessionToken?: string; error?: string }> {
+}): Promise<{ valid: boolean; user?: any; sessionToken?: string; error?: string } & LoginVerificationChallenge> {
   try {
     const res = await fetch(getApiUrl('/api/db/auth/verify-login-2fa'), {
       method: 'POST',

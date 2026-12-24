@@ -1092,22 +1092,27 @@ export function buildLoginTwoFactorEmail(params: {
   expiresInMinutes?: number;
   ipAddress?: string;
   location?: string;
+  newLoginLocation?: boolean;
 }): RenderedEmail {
   const roleLabel = formatRoleLabel(params.userRole);
   const mins = params.expiresInMinutes || 10;
-  const subject = `${SUBJECT_BRAND}: Login verification code ${params.code}`;
+  const title = params.newLoginLocation ? "New login location detected" : "Two-Step Verification Code";
+  const subject = params.newLoginLocation
+    ? `${SUBJECT_BRAND}: Verify your new login location`
+    : `${SUBJECT_BRAND}: Login verification code ${params.code}`;
 
   const bodyHtml = `
     <p style="margin:0 0 12px 0;font-size:14.5px;line-height:1.6;">
       Hello <strong>${escapeHtml(params.userName)}</strong>,
     </p>
     <p style="margin:0 0 16px 0;font-size:14px;line-height:1.6;color:#334155;">
+      ${params.newLoginLocation ? "A sign-in was attempted from a new location. " : ""}
       Enter the 6-digit verification code below to finish signing into your <strong>${escapeHtml(roleLabel)}</strong> account (${escapeHtml(params.userEmail)})${params.methodLabel ? ` via ${escapeHtml(params.methodLabel)}` : ""}:
     </p>
 
     <div style="background-color:#f8fafc;border:1px solid #cbd5e1;border-radius:10px;padding:18px;text-align:center;margin:0 0 18px 0;">
       <div style="font-size:11px;font-weight:700;color:#475569;margin-bottom:6px;">
-        Two-Step Verification Code
+        ${title}
       </div>
       <div style="font-size:30px;font-weight:800;letter-spacing:6px;font-family:'SFMono-Regular',Consolas,monospace;color:#1d4ed8;">
         ${escapeHtml(params.code)}
@@ -1136,7 +1141,7 @@ export function buildLoginTwoFactorEmail(params: {
   `;
 
   const html = wrapModernEmailLayout({
-    title: "Two-Step Verification Code",
+    title,
     subtitle: "Sign-in verification",
     categoryLabel: "Sign-In Code",
     role: params.userRole,
@@ -1147,6 +1152,7 @@ export function buildLoginTwoFactorEmail(params: {
 
   const text =
     `Hello ${params.userName},\n\n` +
+    (params.newLoginLocation ? "A sign-in was attempted from a new location.\n" : "") +
     `Your Two-Step Verification login code for ${DEFAULT_SITE_NAME} (${roleLabel}) is: ${params.code}\n` +
     `Valid for ${mins} minutes.\n` +
     (params.ipAddress ? `IP: ${params.ipAddress} (${params.location || "Unknown"})\n` : "") +

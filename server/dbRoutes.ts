@@ -3553,8 +3553,7 @@ export function createDbRouter(): express.Router {
     }
   });
 
-  // Read prior sessions before the client can record the new one. A missing
-  // history must not prevent a valid user from signing in.
+  // Read completed sign-ins before the client can record the new session.
   async function previousLogins(userId: string, email: string): Promise<
     { ip_address: string; user_agent: string | null }[]
   > {
@@ -3567,13 +3566,20 @@ export function createDbRouter(): express.Router {
           [userId, email]
         );
         return rows;
-      } catch {
-        // The sessions table is created on the first login event.
+      } catch (error: any) {
+        // A database without a login sessions table has no recorded sign-ins yet.
+        if (error?.code === "ER_NO_SUCH_TABLE") return [];
+        throw error;
       }
     }
+    if (hasMysqlConfig()) throw new Error("Could not read login history.");
     return getLocalStore().loginSessions.filter(
       (s) => s.user_id === userId || s.user_email?.toLowerCase() === email.toLowerCase()
     );
+  }
+
+  function loginIp(req: express.Request) {
+    return String(req.ip || req.socket.remoteAddress || "").replace(/^::ffff:/, "").toLowerCase();
   }
 
   // Only completed sign-ins issue a login notice. Registration issues its
@@ -3581,9 +3587,10 @@ export function createDbRouter(): express.Router {
   async function issueLoginSession(req: express.Request, user: {
     id: string; email: string; role: string; name: string;
     studentIdNumber?: string; employeeIdNumber?: string;
-  }) {
+  }, options: { locationVerified?: boolean; history?: Awaited<ReturnType<typeof previousLogins>> } = {}) {
     const token = issueSessionToken(user);
-    const history = await previousLogins(user.id, user.email).catch(() => []);
+    if (options.locationVerified) return token;
+    const history = options.history ?? await previousLogins(user.id, user.email).catch(() => []);
     const account = { userName: user.name, userEmail: user.email, userRole: user.role };
     const institutionalId = user.studentIdNumber || user.employeeIdNumber;
 
@@ -3628,7 +3635,7 @@ export function createDbRouter(): express.Router {
         return res.status(400).json({ success: false, error: "userEmail and userName are required." });
       }
 
-      const ipAddress = extractClientIp(req);
+      const ipAddress = loginIp(req);
       const geo = await lookupIpLocation(req, ipAddress);
       const resolvedTz = timezone || geo.timezone || "Asia/Kolkata";
       const userAgent = String(req.headers["user-agent"] || "Web Browser");
@@ -5752,6 +5759,7 @@ export function createDbRouter(): express.Router {
     userSnapshot: any;
     codeHash: string;
     method: string;
+    reason: "two-factor" | "new-location" | "after-new-location";
     deliveryEmail: string;
     deliveryPhone: string;
     telegramChatId: string;
@@ -5880,7 +5888,8 @@ export function createDbRouter(): express.Router {
   async function dispatchLoginTwoFactorOtp(
     req: express.Request,
     userObj: any,
-    methodInput: string
+    methodInput: string,
+    reason: LoginTwoFactorRecord["reason"] = "two-factor"
   ): Promise<{
     sent: boolean;
     otpCode: string;
@@ -5909,6 +5918,7 @@ export function createDbRouter(): express.Router {
         userEmail: deliveryEmail,
         userRole: userObj.role || "student",
         code: otpCode,
+        newLoginLocation: reason === "new-location",
         methodLabel: channels.includes("telegram") ? "Email + Telegram 2FA" : "Email 2FA",
         expiresInMinutes: 10,
         ipAddress: telemetry.ipAddress,
@@ -5958,7 +5968,7 @@ export function createDbRouter(): express.Router {
     ]);
 
     // Safety fallback to Email if Telegram-only failed or was disconnected
-    if (deliveredChannels.length === 0 && deliveryEmail && !channels.includes("email")) {
+    if (reason === "two-factor" && deliveredChannels.length === 0 && deliveryEmail && !channels.includes("email")) {
       await trySendEmail();
     }
 
@@ -6667,8 +6677,12 @@ export function createDbRouter(): express.Router {
       }
       void syncTwoFactorStatusRow(safeUser.id);
 
-      if (!twoFactorEnabled) {
-        const sessionToken = await issueLoginSession(req, safeUser);
+      const history = await previousLogins(safeUser.id, safeUser.email).catch(() => null);
+      if (!history) return directoryUnavailable(res);
+      const knownIps = history.map((record) => record.ip_address?.trim().replace(/^::ffff:/, "").toLowerCase()).filter(Boolean);
+      const newLocation = knownIps.length > 0 && !knownIps.includes(loginIp(req));
+      if (!twoFactorEnabled && !newLocation) {
+        const sessionToken = await issueLoginSession(req, safeUser, { history });
         return res.json({
           valid: true,
           requiresTwoFactor: false,
@@ -6677,72 +6691,87 @@ export function createDbRouter(): express.Router {
         });
       }
 
-      // Two-Step Verification is ENABLED: dispatch 6-digit OTP to selected channel(s)
-      const dispatch = await dispatchLoginTwoFactorOtp(req, safeUser, twoFactorMethod);
-      if (!dispatch.sent) {
-        return res.status(502).json({
-          valid: false,
-          twoFactorDeliveryError: true,
-          error:
-            dispatch.error ||
-            "Could not send your Two-Step Verification code. Please check your Email/Telegram/SMS settings.",
-        });
-      }
-
-      // Prune expired 2FA challenges if store grows
-      if (loginTwoFactorStore.size > 1000) {
-        const now = Date.now();
-        for (const [k, v] of loginTwoFactorStore.entries()) {
-          if (v.used || now > v.expiresAt) loginTwoFactorStore.delete(k);
-        }
-      }
-
-      const challengeId = `2fa-${crypto.randomBytes(16).toString("hex")}`;
-      loginTwoFactorStore.set(challengeId, {
-        challengeId,
-        userId: safeUser.id,
-        userSnapshot: safeUser,
-        codeHash: hashResetCode(challengeId, dispatch.otpCode),
-        method: twoFactorMethod,
-        deliveryEmail: String(safeUser.alternateEmail || safeUser.email || "").trim(),
-        deliveryPhone: String(safeUser.phone || "").trim(),
-        telegramChatId: String(safeUser.telegramChatId || "").trim(),
-        expiresAt: Date.now() + 10 * 60 * 1000,
-        attempts: 0,
-        used: false,
-        lastSentAt: Date.now(),
-        resendCount: 0,
-      });
-
-      void recordOtpAuditEntry({
-        challengeId,
-        userId: safeUser.id,
-        userEmail: String(safeUser.alternateEmail || safeUser.email || "").trim(),
-        userRole: safeUser.role,
-        otpType: "login_2fa",
-        otpCode: dispatch.otpCode,
-        deliveryChannels: dispatch.effectiveMethod,
-        sequenceNo: 1,
-        status: "sent",
-        ipAddress: clientIp,
-      });
-
-      return res.json({
-        valid: true,
-        requiresTwoFactor: true,
-        challengeId,
-        twoFactorMethod: dispatch.effectiveMethod,
-        deliveredChannels: dispatch.deliveredChannels,
-        maskedTarget: dispatch.maskedTarget,
-        deliveryNote: dispatch.deliveryNote,
-        smsFallbackUsed: dispatch.smsFallbackUsed,
-        cooldownSeconds: 60,
-        remainingResends: 2,
-      });
+      return await startLoginVerification(
+        req, res, safeUser, newLocation ? "email" : twoFactorMethod,
+        newLocation ? "new-location" : "two-factor",
+      );
     } catch (err: any) {
       return res.status(500).json({ valid: false, error: err?.message });
     }
   });
+
+  async function startLoginVerification(
+    req: express.Request,
+    res: express.Response,
+    safeUser: any,
+    method: string,
+    reason: LoginTwoFactorRecord["reason"],
+  ) {
+    const dispatch = await dispatchLoginTwoFactorOtp(req, safeUser, method, reason);
+    if (!dispatch.sent) {
+      return res.status(502).json({
+        valid: false,
+        twoFactorDeliveryError: true,
+        error:
+          (reason === "new-location" ? "Could not send the login verification email. Please try again." : dispatch.error) ||
+          "Could not send your Two-Step Verification code. Please check your Email/Telegram/SMS settings.",
+      });
+    }
+
+    // Prune expired 2FA challenges if store grows
+    if (loginTwoFactorStore.size > 1000) {
+      const now = Date.now();
+      for (const [k, v] of loginTwoFactorStore.entries()) {
+        if (v.used || now > v.expiresAt) loginTwoFactorStore.delete(k);
+      }
+    }
+
+    const challengeId = `2fa-${crypto.randomBytes(16).toString("hex")}`;
+    loginTwoFactorStore.set(challengeId, {
+      challengeId,
+      userId: safeUser.id,
+      userSnapshot: safeUser,
+      codeHash: hashResetCode(challengeId, dispatch.otpCode),
+      method,
+      reason,
+      deliveryEmail: String(safeUser.alternateEmail || safeUser.email || "").trim(),
+      deliveryPhone: String(safeUser.phone || "").trim(),
+      telegramChatId: String(safeUser.telegramChatId || "").trim(),
+      expiresAt: Date.now() + 10 * 60 * 1000,
+      attempts: 0,
+      used: false,
+      lastSentAt: Date.now(),
+      resendCount: 0,
+    });
+
+    void recordOtpAuditEntry({
+      challengeId,
+      userId: safeUser.id,
+      userEmail: String(safeUser.alternateEmail || safeUser.email || "").trim(),
+      userRole: safeUser.role,
+      otpType: "login_2fa",
+      otpCode: dispatch.otpCode,
+      deliveryChannels: dispatch.effectiveMethod,
+      sequenceNo: 1,
+      status: "sent",
+      ipAddress: loginIp(req),
+    });
+
+    return res.json({
+      valid: true,
+      requiresTwoFactor: true,
+      newLoginLocation: reason === "new-location",
+      lockVerificationMethod: reason !== "two-factor",
+      challengeId,
+      twoFactorMethod: dispatch.effectiveMethod,
+      deliveredChannels: dispatch.deliveredChannels,
+      maskedTarget: dispatch.maskedTarget,
+      deliveryNote: dispatch.deliveryNote,
+      smsFallbackUsed: dispatch.smsFallbackUsed,
+      cooldownSeconds: 60,
+      remainingResends: 2,
+    });
+  }
 
   router.post("/auth/verify-login-2fa", async (req, res) => {
     const { challengeId, code } = req.body || {};
@@ -6835,7 +6864,29 @@ export function createDbRouter(): express.Router {
       });
     }
 
+    const user = record.userSnapshot;
     record.used = true;
+    if (record.reason !== "two-factor") {
+      try {
+        let current;
+        if (await isMysqlAvailable()) {
+          const [rows]: any = await getDbPool().query("SELECT email, role, status FROM users WHERE id = ? LIMIT 1", [record.userId]);
+          current = rows[0];
+        } else if (hasMysqlConfig()) {
+          record.used = false;
+          return directoryUnavailable(res);
+        } else {
+          current = getLocalStore().users.find((entry) => entry.id === record.userId);
+        }
+        if (!current || current.status === "inactive" || current.email !== user.email || current.role !== user.role) {
+          loginTwoFactorStore.delete(id);
+          return res.status(401).json({ valid: false, error: "This account can no longer sign in. Please start again." });
+        }
+      } catch {
+        record.used = false;
+        return directoryUnavailable(res);
+      }
+    }
     loginTwoFactorStore.delete(id);
     void markOtpAuditStatus({
       challengeId: id,
@@ -6844,7 +6895,14 @@ export function createDbRouter(): express.Router {
       status: "verified",
     });
 
-    const sessionToken = await issueLoginSession(req, record.userSnapshot);
+    if (record.reason === "new-location" && user.twoFactorEnabled && !parseTwoFactorChannels(user.twoFactorMethod).includes("email")) {
+      try {
+        return await startLoginVerification(req, res, user, user.twoFactorMethod, "after-new-location");
+      } catch {
+        return res.status(502).json({ valid: false, error: "Could not send your Two-Step Verification code. Please sign in again." });
+      }
+    }
+    const sessionToken = await issueLoginSession(req, user, { locationVerified: record.reason !== "two-factor" });
     return res.json({
       valid: true,
       user: record.userSnapshot,
@@ -6885,9 +6943,9 @@ export function createDbRouter(): express.Router {
         });
       }
 
-      const targetMethod = method ? normalizeTwoFactorMethodString(method) : record.method;
+      const targetMethod = record.reason === "two-factor" && method ? normalizeTwoFactorMethodString(method) : record.method;
 
-      const dispatch = await dispatchLoginTwoFactorOtp(req, record.userSnapshot, targetMethod);
+      const dispatch = await dispatchLoginTwoFactorOtp(req, record.userSnapshot, targetMethod, record.reason);
       if (!dispatch.sent) {
         return res.status(502).json({
           success: false,

@@ -222,13 +222,59 @@ for (const client of ['web', 'mobile']) {
   });
 }
 
-test('an unfamiliar device and IP trigger just the critical sign-in alert', async () => {
-  await register('new-device');
-  store.loginSessions.unshift({ user_id: 'new-device', user_email: 'new-device@example.org',
-    ip_address: '192.0.2.1', user_agent: 'previous browser' });
-  assert.equal((await mobileLogin('new-device@example.org')).valid, true);
+test('a new IP requires the emailed code even when the browser is familiar', async () => {
+  const id = 'new-location';
+  const email = `${id}@example.org`;
+  await register(id);
+  store.loginSessions.unshift({ user_id: id, user_email: email,
+    ip_address: '192.0.2.1', user_agent: 'undici' });
+
+  const login = await mobileLogin(email);
+  assert.equal(login.newLoginLocation, true);
+  assert.equal(login.requiresTwoFactor, true);
+  assert.equal(login.sessionToken, undefined);
   assert.equal(messages.length, 2);
-  assert.match(messages[1].subject, /Unrecognized Account Sign-In/);
+  assert.equal(messages[1].to, email);
+  assert.match(messages[1].subject, /Verify your new login location/);
+  const code = messages[1].body.match(/\b\d{6}\b/)[0];
+  const wrongCode = code === '123456' ? '654321' : '123456';
+  const rejected = await post('/auth/verify-login-2fa', { challengeId: login.challengeId, code: wrongCode }, null, 400);
+  assert.equal(rejected.sessionToken, undefined);
+  const verified = await post('/auth/verify-login-2fa', { challengeId: login.challengeId, code });
+  assert.ok(verified.sessionToken);
+  await post('/auth/verify-login-2fa', { challengeId: login.challengeId, code }, null, 404);
+  await post('/auth/login-event', { userId: id }, verified.sessionToken);
+  assert.equal(messages.length, 2);
+  const familiar = await mobileLogin(email);
+  assert.equal(familiar.requiresTwoFactor, false);
+  assert.ok(familiar.sessionToken);
+});
+
+test('a new-location sign-in waits if email delivery fails', async () => {
+  const id = 'location-email-unavailable';
+  const email = `${id}@example.org`;
+  await register(id);
+  store.loginSessions.unshift({ user_id: id, user_email: email, ip_address: '192.0.2.2' });
+  failure = { success: true, sent: false, error: 'MAIL_AUTHORIZATION_REQUIRED' };
+  const login = await post('/auth/verify-credentials', { identifier: email, password, clientPlatform: 'mobile' }, null, 502);
+  assert.equal(login.sessionToken, undefined);
+  assert.equal(login.challengeId, undefined);
+  assert.match(login.error, /send the login verification email/);
+});
+
+test('new-location email verification does not replace configured Telegram verification', async () => {
+  const id = 'location-telegram';
+  const email = `${id}@example.org`;
+  await register(id, { twoFactorEnabled: true, twoFactorMethod: 'telegram' });
+  store.loginSessions.unshift({ user_id: id, user_email: email, ip_address: '192.0.2.3' });
+  const login = await mobileLogin(email);
+  assert.equal(login.newLoginLocation, true);
+  assert.equal(login.sessionToken, undefined);
+  const code = messages[1].body.match(/\b\d{6}\b/)[0];
+  // No Telegram destination is configured for this fixture.
+  const verification = await post('/auth/verify-login-2fa', { challengeId: login.challengeId, code }, null, 502);
+  assert.equal(verification.sessionToken, undefined);
+  assert.equal(messages.length, 2);
 });
 
 test('two-factor sign-in sends the login notice only after code verification', async () => {
