@@ -82,14 +82,14 @@ export const ContactAuthorityView: React.FC<ContactAuthorityViewProps> = ({
       });
       const result = await response.json();
       if (response.status === 503 && result?.code === 'EMAIL_NOT_CONFIGURED') {
-        setError('Website sending is not configured yet. Use Direct Mailto to open an email draft.');
+        setError('Website sending is not configured yet. Choose Open in Email Client to open an email draft.');
         return;
       }
       if (!response.ok || result?.success !== true || result?.sent !== true) {
         throw new Error('Unconfirmed submission');
       }
     } catch {
-      setError('We could not confirm your submission. Your entries are still here. Try again or use Direct Mailto.');
+      setError('We could not confirm your submission. Your entries are still here. Try again or choose Open in Email Client.');
       return;
     } finally {
       sending.current = false;
@@ -153,9 +153,9 @@ export const ContactAuthorityView: React.FC<ContactAuthorityViewProps> = ({
       {/* Main Grid: Left Authority Credentials & Right Contact Form */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left Column: Official Administrative Info (5 cols) */}
-        <div className="lg:col-span-5 space-y-5">
+        <div className="lg:col-span-5 flex flex-col gap-5">
           {/* Authority Information Card */}
-          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 shadow-xs space-y-5">
+          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 shadow-xs space-y-5 lg:flex lg:flex-1 lg:flex-col lg:justify-between">
             <div className="flex items-start gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
               <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
                 <Building2 className="w-5 h-5" />
@@ -172,7 +172,7 @@ export const ContactAuthorityView: React.FC<ContactAuthorityViewProps> = ({
 
             {/* Direct Email Addresses */}
             <div className="space-y-3">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
                 Official Email Addresses
               </p>
 
@@ -184,7 +184,7 @@ export const ContactAuthorityView: React.FC<ContactAuthorityViewProps> = ({
                     <p className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate font-mono">
                       {RECIPIENT}
                     </p>
-                    <p className="text-[10px] text-slate-400">Primary Office of Academic Records</p>
+                    <p className="text-[10px] text-slate-600 dark:text-slate-300">Primary Office of Academic Records</p>
                   </div>
                 </div>
                 <button
@@ -209,7 +209,7 @@ export const ContactAuthorityView: React.FC<ContactAuthorityViewProps> = ({
                     <p className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate font-mono">
                       {MAILTO_CC}
                     </p>
-                    <p className="text-[10px] text-slate-400">Confidential Redressal & Disputes</p>
+                    <p className="text-[10px] text-slate-600 dark:text-slate-300">Confidential Redressal & Disputes</p>
                   </div>
                 </div>
                 <button
@@ -249,7 +249,7 @@ export const ContactAuthorityView: React.FC<ContactAuthorityViewProps> = ({
                       void openExternalUrl('https://wa.me/918348227487');
                     }
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs transition-colors shadow-xs cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200 bg-white text-emerald-800 hover:bg-emerald-50 hover:border-emerald-300 dark:bg-slate-900 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950 dark:hover:border-emerald-700 font-semibold text-xs transition-colors cursor-pointer"
                 >
                   <MessageSquare className="w-3.5 h-3.5" />
                   <span>Chat on WhatsApp</span>
@@ -266,14 +266,14 @@ export const ContactAuthorityView: React.FC<ContactAuthorityViewProps> = ({
               Before you send
             </div>
             <p className="text-xs text-blue-100 leading-relaxed">
-              Include the course code and any relevant assignment receipt identifiers. Direct Mailto opens a draft in your email app.
+              Have your course code and assignment IDs ready to help us resolve your request faster.
             </p>
           </div>
         </div>
 
         {/* Right Column: Interactive Form (7 cols) */}
         <div className="lg:col-span-7">
-          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 shadow-xs">
+          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 shadow-xs lg:h-full">
             <AnimatePresence mode="wait">
               {submitted ? (
                 /* Confirmed submission */
@@ -345,7 +345,7 @@ export const ContactAuthorityView: React.FC<ContactAuthorityViewProps> = ({
                     <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                       Submit Direct Inquiry or Formal Grievance
                     </h3>
-                    <span className="text-[11px] text-slate-400 font-medium">Fields marked * are required</span>
+                    <span className="text-[11px] text-slate-600 dark:text-slate-300 font-medium">Fields marked * are required</span>
                   </div>
 
                   {/* Row 1: Name and Email */}
@@ -427,56 +427,33 @@ export const ContactAuthorityView: React.FC<ContactAuthorityViewProps> = ({
                   </div>
 
                   {/* Urgency Selector */}
-                  <div>
-                    <span id="urgency-level-label" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+                  <fieldset disabled={isSubmitting} className="min-w-0">
+                    <legend className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
                       Urgency Level
-                    </span>
-                    <div
-                      role="radiogroup"
-                      aria-labelledby="urgency-level-label"
-                      className="grid grid-cols-3 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 divide-x divide-slate-200 dark:divide-slate-700"
-                    >
-                      {URGENCY_LEVELS.map((level) => {
-                        const isSelected = urgency === level;
-                        const activeStyle =
-                          level === 'Critical'
-                            ? 'bg-white dark:bg-rose-950/80 text-rose-700 dark:text-rose-300 shadow-xs ring-1 ring-rose-500/70'
-                            : level === 'Urgent'
-                            ? 'bg-white dark:bg-amber-950/80 text-amber-700 dark:text-amber-300 shadow-xs ring-1 ring-amber-500/70'
-                            : 'bg-white dark:bg-slate-900 text-blue-700 dark:text-blue-300 shadow-xs ring-1 ring-blue-500/70';
-
-                        return (
-                          <div key={level} className="px-1 first:pl-0 last:pr-0">
-                            <label
-                              className={`relative flex items-center justify-center py-2 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer select-none focus-within:ring-2 focus-within:ring-blue-500/40 ${
-                                isSubmitting ? 'opacity-60 cursor-not-allowed' : ''
-                              } ${
-                                isSelected
-                                  ? activeStyle
-                                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-white/60 dark:hover:bg-slate-700/50'
-                              }`}
-                            >
-                              <input
-                                type="radio"
-                                name="urgencyLevel"
-                                value={level}
-                                checked={isSelected}
-                                disabled={isSubmitting}
-                                onChange={() => setUrgency(level)}
-                                className="sr-only"
-                              />
-                              {level}
-                            </label>
-                          </div>
-                        );
-                      })}
+                    </legend>
+                    <div className="grid grid-cols-3 divide-x divide-slate-300 dark:divide-slate-600 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                      {URGENCY_LEVELS.map((level) => (
+                        <label key={level} className="px-1">
+                          <input
+                            type="radio"
+                            name="inquiry-urgency"
+                            value={level}
+                            checked={urgency === level}
+                            onChange={() => setUrgency(level)}
+                            className="sr-only peer"
+                          />
+                          <span className="block py-2 px-1 rounded-lg text-center text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 peer-checked:bg-blue-600 peer-checked:text-white peer-checked:shadow-xs peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-blue-500 peer-disabled:opacity-50 cursor-pointer peer-disabled:cursor-not-allowed transition-colors">
+                            {level}
+                          </span>
+                        </label>
+                      ))}
                     </div>
-                  </div>
+                  </fieldset>
 
                   {/* Subject */}
                   <div>
                     <label htmlFor="inquiry-subject" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                      Subject / Course Code *
+                      Course Code and Subject *
                     </label>
                     <input
                       type="text"
@@ -517,23 +494,24 @@ export const ContactAuthorityView: React.FC<ContactAuthorityViewProps> = ({
                   )}
 
                   {/* Form Submission Buttons */}
-                  <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-2">
-                    <p className="text-[11px] text-slate-400">
-                      Send to <strong className="text-slate-600 dark:text-slate-300">{RECIPIENT}</strong>
+                  <div className="flex flex-col sm:items-end gap-2 pt-2">
+                    <p id="inquiry-recipient" className="text-[11px] text-slate-600 dark:text-slate-300">
+                      Your message will be sent to the Office of the Registrar.
                     </p>
 
-                    <div className="flex items-center gap-2 w-full sm:w-auto">
+                    <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
                       <a
                         href={mailtoLink}
-                        className="flex-1 sm:flex-none px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                        className="flex-1 sm:flex-none py-2 text-slate-600 dark:text-slate-300 hover:text-blue-700 dark:hover:text-blue-300 underline underline-offset-4 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors"
                         title="Use your default desktop or mobile mail app"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
-                        Direct Mailto
+                        Open in Email Client
                       </a>
 
                       <button
                         type="submit"
+                        aria-describedby="inquiry-recipient"
                         disabled={isSubmitting}
                         className="flex-1 sm:flex-none px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
                       >
@@ -545,7 +523,7 @@ export const ContactAuthorityView: React.FC<ContactAuthorityViewProps> = ({
                         ) : (
                           <>
                             <Send className="w-3.5 h-3.5" />
-                            Send to Authority
+                            Submit Inquiry
                           </>
                         )}
                       </button>

@@ -79,12 +79,15 @@ import edu.scholaris.portal.ui.theme.ScholarisSurface
 import edu.scholaris.portal.ui.theme.ScholarisSurfaceVariant
 import edu.scholaris.portal.ui.theme.ScholarisTextPrimary
 import edu.scholaris.portal.ui.theme.ScholarisTextSecondary
+import edu.scholaris.portal.ui.update.AppUpdateViewModel
+import edu.scholaris.portal.ui.update.UpdateSettings
 import edu.scholaris.portal.util.NativePortalHelpers
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
+    updates: AppUpdateViewModel,
     authRepository: AuthRepository,
     portalRepository: PortalRepository,
     onBackClick: () -> Unit,
@@ -177,6 +180,7 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
+            UpdateSettings(updates)
             if (!statusBanner.isNullOrBlank()) {
                 Surface(shape = RoundedCornerShape(12.dp), color = ScholarisSuccess.copy(alpha = 0.7f), modifier = Modifier.fillMaxWidth()) {
                     Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {

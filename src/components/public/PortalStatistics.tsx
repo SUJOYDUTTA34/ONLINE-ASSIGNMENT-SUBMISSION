@@ -6,11 +6,11 @@ import type { PortalStatistics as Statistics } from '../../types';
 const REFRESH_MS = 10_000;
 
 const cards = [
-  { key: 'totalStudents', title: 'Students', description: 'Registered accounts', color: 'text-blue-600 dark:text-blue-400' },
-  { key: 'totalFaculty', title: 'Faculty', description: 'Registered accounts', color: 'text-indigo-600 dark:text-indigo-400' },
-  { key: 'totalAssignments', title: 'Assignments', description: 'Published coursework', color: 'text-emerald-600 dark:text-emerald-400' },
-  { key: 'totalSubmissions', title: 'Submissions', description: 'Coursework received', color: 'text-violet-600 dark:text-violet-400' },
-  { key: 'totalCourses', title: 'Courses', description: 'In the catalog', color: 'text-purple-600 dark:text-purple-400' },
+  { key: 'totalStudents', title: 'Students', description: 'Registered accounts' },
+  { key: 'totalFaculty', title: 'Faculty', description: 'Registered accounts' },
+  { key: 'totalAssignments', title: 'Assignments', description: 'Published coursework' },
+  { key: 'totalSubmissions', title: 'Submissions', description: 'Coursework received' },
+  { key: 'totalCourses', title: 'Courses', description: 'Active in catalog' },
 ] as const;
 
 export function PortalStatistics() {
@@ -61,10 +61,10 @@ export function PortalStatistics() {
           </p>
         </div>
         <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-5 text-center">
-          {cards.map(({ key, title, description, color }) => (
+          {cards.map(({ key, title, description }) => (
             <div key={key} className="p-4 sm:p-6 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 shadow-xs last:col-span-2 sm:last:col-span-1">
               <dt className="text-sm font-semibold text-slate-800 dark:text-slate-200">{title}</dt>
-              <dd className={`mt-1 text-3xl sm:text-4xl font-black tabular-nums ${color}`}>{counts?.[key].toLocaleString() ?? '—'}</dd>
+              <dd className="mt-1 text-3xl sm:text-4xl font-black tabular-nums text-slate-900 dark:text-slate-100">{counts?.[key].toLocaleString() ?? '—'}</dd>
               <dd className="text-xs text-slate-500 dark:text-slate-400 mt-1">{description}</dd>
             </div>
           ))}

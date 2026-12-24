@@ -1,0 +1,141 @@
+name: Release Scholaris APK
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
+    inputs:
+      force_update:
+        description: Require users to update
+        type: boolean
+        required: false
+        default: false
+      release_notes:
+        description: Release notes (defaults to the latest commit message)
+        type: string
+        required: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: scholaris-apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      BASE_VERSION_CODE: 5
+      VERSION_NAME: "1.0.${{ github.run_number }}"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Set build code
+        run: |
+          echo "VERSION_CODE=$((BASE_VERSION_CODE + GITHUB_RUN_NUMBER))" >> "$GITHUB_ENV"
+
+      - name: Set up Android SDK 37
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-37.0 build-tools;37.0.0'
+          log-accepted-android-sdk-licenses: false
+
+      - name: Build bundled Capacitor portal
+        run: |
+          npm ci
+          npm run mobile:build
+          chmod +x android/gradlew
+
+      - name: Decode signing key
+        working-directory: android
+        env:
+          SIGNING_KEY_BASE64: ${{ secrets.SIGNING_KEY_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          missing=0
+          for key in SIGNING_KEY_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [[ -z "${!key}" ]]; then
+              echo "::error::Missing required Actions secret $key"
+              missing=1
+            fi
+          done
+          if (( missing )); then exit 1; fi
+          umask 077
+          printf '%s' "$SIGNING_KEY_BASE64" | base64 --decode > app/release.keystore
+
+      - name: Build signed APK
+        working-directory: android
+        env:
+          RELEASE_STORE_FILE: app/release.keystore
+          RELEASE_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          ./gradlew assembleRelease -PappVersionCode="$VERSION_CODE" -PappVersionName="$VERSION_NAME" -PupdatesRepo="$GITHUB_REPOSITORY"
+
+      - name: Remove decoded signing key
+        if: always()
+        run: rm -f android/app/release.keystore
+
+      - name: Verify signature and generate release assets
+        env:
+          RELEASE_NOTES: ${{ inputs.release_notes }}
+          FORCE_UPDATE: ${{ inputs.force_update || false }}
+        run: |
+          apk="Scholaris-v${VERSION_NAME}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "$apk"
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify "$apk"
+          # The website uses a stable filename. In-app updates pin the versioned asset.
+          cp "$apk" Scholaris.apk
+          SHA256="$(sha256sum "$apk" | cut -d ' ' -f1)"
+          export SHA256
+          node --input-type=module <<'JS'
+          import { execFileSync } from 'node:child_process';
+          import { writeFileSync } from 'node:fs';
+
+          const { GITHUB_REPOSITORY, VERSION_CODE, VERSION_NAME, SHA256, RELEASE_NOTES, FORCE_UPDATE } = process.env;
+          const tag = `v${VERSION_NAME}`;
+          const notes = RELEASE_NOTES?.trim() ||
+            execFileSync('git', ['log', '-1', '--format=%B'], { encoding: 'utf8' }).trim();
+          const metadata = {
+            versionCode: Number(VERSION_CODE),
+            versionName: VERSION_NAME,
+            apkUrl: `https://github.com/${GITHUB_REPOSITORY}/releases/download/${tag}/Scholaris-${tag}.apk`,
+            sha256: SHA256,
+            changelog: notes,
+            forceUpdate: FORCE_UPDATE === 'true',
+          }
+          writeFileSync('version.json', JSON.stringify(metadata, null, 2) + '\n');
+          writeFileSync('release-notes.txt', notes);
+          JS
+
+      - name: Publish latest release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ env.VERSION_NAME }}
+          target_commitish: ${{ github.sha }}
+          name: Scholaris v${{ env.VERSION_NAME }}
+          body_path: release-notes.txt
+          make_latest: true
+          fail_on_unmatched_files: true
+          files: |
+            Scholaris.apk
+            Scholaris-v${{ env.VERSION_NAME }}.apk
+            version.json

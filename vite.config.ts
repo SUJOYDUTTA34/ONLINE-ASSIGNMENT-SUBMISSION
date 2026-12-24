@@ -15,13 +15,11 @@ export default defineConfig(({ mode }) => {
       react(),
       tailwindcss(),
       {
-        name: 'exclude-apk-from-mobile-bundle',
+        name: 'exclude-legacy-apk',
+        apply: 'build',
         closeBundle() {
-          if (!isMobileBuild) return;
-          const mobileDownloadsDir = path.resolve(__dirname, 'dist-mobile', 'downloads');
-          if (fs.existsSync(mobileDownloadsDir)) {
-            fs.rmSync(mobileDownloadsDir, { recursive: true, force: true });
-          }
+          const output = isMobileBuild ? 'dist-mobile' : 'dist';
+          fs.rmSync(path.resolve(__dirname, output, 'downloads/Scholaris.apk'), { force: true });
         },
       },
     ],

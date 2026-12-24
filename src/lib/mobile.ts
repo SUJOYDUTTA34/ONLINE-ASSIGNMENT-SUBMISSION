@@ -5,10 +5,10 @@ import { Browser } from '@capacitor/browser';
 import { Network } from '@capacitor/network';
 import { SplashScreen } from '@capacitor/splash-screen';
 import { StatusBar, Style } from '@capacitor/status-bar';
+import { LATEST_ANDROID_APK } from './androidRelease';
 
 export const ANDROID_APK_DOWNLOAD_URL =
-  ((import.meta as any).env?.VITE_ANDROID_APK_URL || '').trim() ||
-  'https://raw.githubusercontent.com/SUJOYDUTTA34/ONLINE-ASSIGNMENT-SUBMISSION/main/public/downloads/Scholaris.apk';
+  import.meta.env?.VITE_ANDROID_APK_URL?.trim() || LATEST_ANDROID_APK;
 
 export const ONBOARDING_SEEN_KEY = 'scholaris_onboarding_seen_v1';
 

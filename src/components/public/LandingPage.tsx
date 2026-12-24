@@ -12,7 +12,6 @@ import { ThemeToggle } from '../common/ThemeToggle';
 import { ContactAuthorityView } from '../common/ContactAuthorityView';
 import { AndroidDownloadLink } from '../common/AndroidDownloadLink';
 import { HumanVerificationBox, HumanProofValue } from '../common/HumanVerificationBox';
-import { PortalStatistics } from './PortalStatistics';
 import { registerAndroidBackHandler } from '../../lib/mobile';
 import {
   Course,
@@ -161,7 +160,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <a
                 key={id}
                 href={`/#${id}`}
-                className={`hover:text-blue-600 dark:hover:text-blue-400 transition-colors whitespace-nowrap ${id === 'contact-authority' ? 'font-semibold text-blue-600 dark:text-blue-400' : ''}`}
+                className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors whitespace-nowrap"
               >
                 {title}
               </a>
@@ -247,9 +246,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                   key={id}
                   href={`/#${id}`}
                   onClick={() => setMobileMenuOpen(false)}
-                  className={id === 'contact-authority'
-                    ? 'block text-sm font-semibold text-blue-600 dark:text-blue-400 py-1.5'
-                    : 'block text-sm font-medium text-slate-700 dark:text-slate-200 py-1.5 hover:text-blue-600'}
+                  className="block text-sm font-medium text-slate-700 dark:text-slate-200 py-1.5 hover:text-blue-600"
                 >
                   {title}
                 </a>
@@ -288,10 +285,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                         setMobileMenuOpen(false);
                         onOpenRegister();
                       }}
-                      className="w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-xs font-semibold text-white flex items-center justify-center gap-2 shadow-sm"
+                      className="w-full py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-200 flex items-center justify-center gap-2"
                     >
                       <UserPlus className="w-4 h-4" />
-                      Create Account
+                      Create Student Account
                     </button>
                   </>
                 )}
@@ -351,7 +348,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               <ul className="space-y-1.5 text-[11px]">
                 {group.pages.map(page => (
                   <li key={page.path}>
-                    <a href={page.path} className="hover:text-white transition-colors">{page.title}</a>
+                    <a href={page.path} className="inline-flex min-h-6 items-center py-1 hover:text-white transition-colors">{page.title}</a>
                   </li>
                 ))}
               </ul>
@@ -603,9 +600,9 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
   const studentSteps = [
     { num: '01', title: 'Sign In to Portal', desc: 'Secure single-sign-on using institutional student ID and academic credentials.' },
     { num: '02', title: 'View Assignment Rubrics', desc: 'Review deadlines, instructions, allowed formats (PDF, DOCX, ZIP), and downloadable materials.' },
-    { num: '03', title: 'Upload Your Work', desc: 'Drag and drop files with automatic client & server-side validation against file type and size limits.' },
-    { num: '04', title: 'Submit with Confirmation', desc: 'Confirm your submission with instant server timestamping and verifiable receipt generation.' },
-    { num: '05', title: 'Track Status in Real Time', desc: 'Monitor whether your work is on-time, late penalty deductions, or pending instructor review.' },
+    { num: '03', title: 'Upload Your Work', desc: 'Drag and drop your files with instant checks for supported file types and size limits.' },
+    { num: '04', title: 'Submit with Confirmation', desc: 'Confirm your submission to get an immediate timestamp and downloadable receipt.' },
+    { num: '05', title: 'Track Status in Real Time', desc: 'Track whether your work is on time, subject to late penalties, or pending instructor review.' },
     { num: '06', title: 'Receive Grades & Feedback', desc: 'View your grades, detailed faculty comments, and overall academic performance.' },
   ];
 
@@ -628,13 +625,13 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
     {
       icon: Clock,
       title: 'Deadline Tracking',
-      desc: 'Real-time countdowns, automatic late submission penalties, and automated 24-hour alerts.',
+      desc: 'Real-time countdowns, automatic late submission penalties, and 12-hour reminder settings.',
       color: 'text-amber-500 bg-amber-50 dark:bg-amber-950/40',
     },
     {
       icon: ShieldCheck,
       title: 'Secure Cloud Storage',
-      desc: 'Safe storage outside public directories, MIME-type sanitation, and authorized downloads only.',
+      desc: 'Private file storage, upload verification checks, and permission-based access.',
       color: 'text-emerald-500 bg-emerald-50 dark:bg-emerald-950/40',
     },
     {
@@ -652,13 +649,13 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
     {
       icon: History,
       title: 'Submission History',
-      desc: 'Complete version history, archival records, and downloadable submission proof receipts.',
+      desc: 'Complete version history, archival records, and downloadable submission receipts.',
       color: 'text-indigo-500 bg-indigo-50 dark:bg-indigo-950/40',
     },
     {
       icon: Bell,
       title: 'Instant Notifications',
-      desc: 'Automated in-app alerts and email dispatches for assignments, deadlines, and grade releases.',
+      desc: 'Automated in-app alerts and email notifications for assignments, deadlines, and grade releases.',
       color: 'text-cyan-500 bg-cyan-50 dark:bg-cyan-950/40',
     },
     {
@@ -700,7 +697,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
               className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 text-xs font-semibold mb-6"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              Next-Gen Academic Submission Architecture
+              Modern Assignment Platform
             </motion.div>
 
             <div className="flex flex-col items-center justify-center">
@@ -745,22 +742,23 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                 <>
                   <ShinyButton
                     id="hero-student-portal-btn"
-                    variant="emerald"
+                    variant="primary"
                     size="responsive"
                     onClick={onOpenRegister}
                     icon={<GraduationCap className="w-4 h-4" />}
+                    disableShimmer
                     className="w-full sm:w-auto"
                   >
-                    Student Registration
+                    Create Student Account
                   </ShinyButton>
 
                   <ShinyButton
                     id="hero-faculty-portal-btn"
-                    variant="primary"
+                    variant="outline"
                     size="responsive"
                     onClick={onOpenLogin}
                     icon={<BookOpen className="w-4 h-4" />}
-                    className="w-full sm:w-auto"
+                    className="w-full sm:w-auto bg-white hover:bg-blue-50 dark:bg-slate-900 dark:hover:bg-blue-950 text-blue-700 dark:text-blue-300 border-blue-600 hover:border-blue-700 dark:border-blue-500 dark:hover:border-blue-400"
                   >
                     Sign In
                   </ShinyButton>
@@ -778,6 +776,9 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
             transition={{ delay: 0.45, duration: 0.6 }}
             className="mt-14 max-w-5xl mx-auto"
           >
+            <p className="mb-3 text-center text-[15px] font-medium text-slate-700 dark:text-slate-300">
+              Preview the student portal. Switch tabs to explore courses, submissions, and feedback.
+            </p>
             <div className="relative rounded-3xl p-[1.5px] bg-gradient-to-br from-blue-200 via-indigo-200 to-emerald-200 dark:from-slate-700 dark:via-indigo-900/60 dark:to-slate-700 shadow-2xl shadow-slate-900/10 dark:shadow-slate-950/60">
               <div className="rounded-[22px] overflow-hidden bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-200/80 dark:border-slate-700">
                 {/* Command Header with Real-Time Sync Indicator */}
@@ -878,7 +879,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                 {/* Tab Content Area */}
                 <div className="p-4 sm:p-6 bg-slate-50/70 dark:bg-slate-950 min-h-[260px]">
                   {liveTab === 'courses' && (
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       {coursesList.map((course) => (
                         <div
                           key={course.id}
@@ -893,14 +894,16 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                                 {course.credits} Credits
                               </span>
                             </div>
-                            <h4 className="text-sm font-bold text-slate-900 dark:text-white line-clamp-1">
-                              {course.courseName || course.title}
+                            <h4 className="text-sm font-bold text-slate-900 dark:text-white line-clamp-2">
+                              {(course.courseName || course.title)
+                                ?.replace(/^DBMS$/, 'Database Management Systems')
+                                .replace(/^Microprocessor Microcontroller$/, 'Microprocessors & Microcontrollers')}
                             </h4>
                             <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 font-medium">
                               {course.departmentName || 'Academic Department'}
                             </p>
                             <p className="text-xs text-slate-700 dark:text-slate-200 mt-2 line-clamp-2 leading-relaxed">
-                              {course.description}
+                              {course.description?.replace('Matrix Inversion, Root finding, and Numerical Integration.', 'Matrix Inversion, Root Finding, and Numerical Integration.')}
                             </p>
                           </div>
                           <div className="mt-4 pt-3 border-t border-slate-200/80 dark:border-slate-700 flex items-center justify-between text-xs">
@@ -914,7 +917,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                         </div>
                       ))}
                       {coursesList.length === 0 && (
-                        <div className="col-span-3 text-center py-10 text-slate-600 dark:text-slate-300 text-sm">
+                        <div className="col-span-full text-center py-10 text-slate-600 dark:text-slate-300 text-sm">
                           No courses added yet. Courses assigned by faculty appear here in real time!
                         </div>
                       )}
@@ -1213,8 +1216,6 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
         </div>
       </section>
 
-      <PortalStatistics />
-
       {/* Features Cards Grid */}
       <section id="features" className="py-20 max-w-7xl mx-auto px-4 sm:px-6">
         <motion.div
@@ -1250,7 +1251,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true }}
                 transition={{ duration: 0.4, delay: i * 0.08 }}
-                className="p-6 rounded-2xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800/80"
+                className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800/60"
               >
                 <div className={`w-11 h-11 rounded-xl flex items-center justify-center mb-4 ${f.color}`}>
                   <Icon className="w-5 h-5" />
@@ -1283,58 +1284,33 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
             <p className="text-3xl font-bold text-slate-900 dark:text-white mt-1">
               How It Works
             </p>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-2">
-              Intuitive step-by-step guidance tailored for both students and instructional faculty.
+            <p className="text-xs text-slate-600 dark:text-slate-400 mt-2">
+              Step-by-step walkthroughs for both students and faculty.
             </p>
 
             {/* Role Switcher Pill */}
-            <div
-              role="tablist"
-              aria-label="Workflow steps role"
-              className="inline-flex p-1 rounded-full bg-slate-200/80 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 mt-6"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={howItWorksRole === 'student'}
-                onClick={() => setHowItWorksRole('student')}
-                className={`relative px-5 py-2 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
-                  howItWorksRole === 'student'
-                    ? 'text-slate-900 dark:text-white'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                {howItWorksRole === 'student' && (
-                  <motion.span
-                    layoutId="how-it-works-tab-chip"
-                    transition={{ type: 'spring', stiffness: 400, damping: 32 }}
-                    className="absolute inset-0 rounded-full bg-white dark:bg-slate-700 shadow-xs border border-slate-200/70 dark:border-slate-600"
-                    aria-hidden="true"
-                  />
-                )}
-                <span className="relative z-10">View Student Steps (6)</span>
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={howItWorksRole === 'faculty'}
-                onClick={() => setHowItWorksRole('faculty')}
-                className={`relative px-5 py-2 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
-                  howItWorksRole === 'faculty'
-                    ? 'text-slate-900 dark:text-white'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                {howItWorksRole === 'faculty' && (
-                  <motion.span
-                    layoutId="how-it-works-tab-chip"
-                    transition={{ type: 'spring', stiffness: 400, damping: 32 }}
-                    className="absolute inset-0 rounded-full bg-white dark:bg-slate-700 shadow-xs border border-slate-200/70 dark:border-slate-600"
-                    aria-hidden="true"
-                  />
-                )}
-                <span className="relative z-10">For Faculty (6 Steps)</span>
-              </button>
+            <div role="group" aria-label="Workflow view" className="mt-6 inline-grid grid-cols-2 rounded-full bg-slate-200 dark:bg-slate-800 p-1">
+              {(['student', 'faculty'] as const).map(role => (
+                <button
+                  key={role}
+                  type="button"
+                  aria-pressed={howItWorksRole === role}
+                  onClick={() => setHowItWorksRole(role)}
+                  className="relative rounded-full px-3 sm:px-5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 aria-pressed:text-blue-700 dark:aria-pressed:text-blue-700 cursor-pointer focus-visible:outline-2 focus-visible:outline-blue-500"
+                >
+                  {howItWorksRole === role && (
+                    <motion.span
+                      layoutId="workflow-selection"
+                      aria-hidden="true"
+                      transition={{ duration: 0.2 }}
+                      className="absolute inset-0 rounded-full bg-white shadow-sm"
+                    />
+                  )}
+                  <span className="relative">
+                    {role === 'student' ? `View Student Steps (${studentSteps.length})` : `For Faculty (${facultySteps.length} Steps)`}
+                  </span>
+                </button>
+              ))}
             </div>
           </motion.div>
 
@@ -1356,7 +1332,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                   whileHover={{ y: -3 }}
                   className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 relative shadow-[0_4px_12px_rgba(0,0,0,0.05)] dark:shadow-[0_4px_12px_rgba(0,0,0,0.28)]"
                 >
-                  <span className="text-2xl font-black text-blue-600/30 dark:text-blue-400/20 mb-3 block">
+                  <span className="text-2xl font-black text-blue-600 dark:text-blue-400 mb-3 block">
                     {step.num}
                   </span>
                   <h3 className="text-base font-bold text-slate-900 dark:text-white mb-2">
@@ -1396,7 +1372,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
               {[
                 'Submission timestamps for deadline tracking',
                 'Downloadable submission receipts',
-                'Role-Based Access Control (RBAC) separating Students, Faculty, and Admins',
+                'Dedicated, role-based access for students, faculty, and administrators',
                 'Grade history and administrative audit logs',
               ].map((item, i) => (
                 <li key={i} className="flex items-start gap-3 text-xs text-slate-700 dark:text-slate-300 font-medium">
@@ -1408,24 +1384,24 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
 
             <div className="mt-8 flex flex-col sm:flex-row items-stretch sm:items-center gap-3 sm:gap-4 w-full sm:w-auto">
               <ShinyButton
-                id="about-join-portal-btn"
-                variant="primary"
-                size="responsive"
-                onClick={onOpenRegister}
-                icon={<UserPlus className="w-4 h-4" />}
-                className="w-full sm:w-auto"
-              >
-                Join University Portal
-              </ShinyButton>
-              <ShinyButton
                 id="about-institutional-login-btn"
-                variant="outline"
+                variant="primary"
                 size="responsive"
                 onClick={onOpenLogin}
                 icon={<LogIn className="w-4 h-4" />}
                 className="w-full sm:w-auto"
               >
-                Institutional Login
+                Sign In with Institution
+              </ShinyButton>
+              <ShinyButton
+                id="about-join-portal-btn"
+                variant="outline"
+                size="responsive"
+                onClick={onOpenRegister}
+                icon={<UserPlus className="w-4 h-4" />}
+                className="w-full sm:w-auto"
+              >
+                Create Account
               </ShinyButton>
             </div>
           </motion.div>
@@ -1435,50 +1411,38 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
             whileInView={{ opacity: 1, x: 0 }}
             viewport={{ once: true }}
             transition={{ duration: 0.5 }}
-            className="p-8 rounded-2xl bg-white dark:bg-slate-900 text-slate-900 dark:text-white border border-slate-200/80 dark:border-slate-800 shadow-sm"
+            className="p-8 rounded-2xl bg-white dark:bg-slate-900 text-slate-900 dark:text-white border border-slate-200 dark:border-slate-800 shadow-xs"
           >
-            <h3 className="text-xl font-bold mb-4 text-slate-900 dark:text-white">Secure Authentication Guidelines</h3>
+            <h3 className="text-xl font-bold mb-4">Secure Authentication Guidelines</h3>
             <p className="text-xs text-slate-600 dark:text-slate-300 mb-6 leading-relaxed">
               All portal access requires valid institutional credentials.
             </p>
 
-            <div className="space-y-3">
-              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700 flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-lg bg-emerald-50 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center font-bold">
-                    <GraduationCap className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <p className="text-xs font-bold text-slate-900 dark:text-white">Student Portal Access</p>
-                    <p className="text-[11px] text-slate-600 dark:text-slate-300">Requires Student ID & Email (e.g. name@gmail.com or student ID)</p>
-                  </div>
+            <ul className="space-y-3">
+              <li className="flex items-start gap-3">
+                <GraduationCap aria-hidden="true" className="w-5 h-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <div>
+                  <p className="text-xs font-bold">Student Portal Access</p>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300">Sign in with your student ID, registered email (e.g., student@scholaris.edu), or phone number.</p>
                 </div>
-              </div>
+              </li>
 
-              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700 flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-lg bg-blue-50 dark:bg-blue-500/20 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold">
-                    <BookOpen className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <p className="text-xs font-bold text-slate-900 dark:text-white">Faculty Portal Access</p>
-                    <p className="text-[11px] text-slate-600 dark:text-slate-300">Requires Faculty ID & Secure Password Authentication</p>
-                  </div>
+              <li className="flex items-start gap-3">
+                <BookOpen aria-hidden="true" className="w-5 h-5 shrink-0 text-blue-600 dark:text-blue-400" />
+                <div>
+                  <p className="text-xs font-bold">Faculty Portal Access</p>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300">Sign in with your faculty ID and institutional password.</p>
                 </div>
-              </div>
+              </li>
 
-              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700 flex items-center justify-between">
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-lg bg-purple-50 dark:bg-purple-500/20 text-purple-600 dark:text-purple-400 flex items-center justify-center font-bold">
-                    <ShieldCheck className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <p className="text-xs font-bold text-slate-900 dark:text-white">Administrator Portal Access</p>
-                    <p className="text-[11px] text-slate-600 dark:text-slate-300">Restricted to IT staff and department heads via encrypted gateway.</p>
-                  </div>
+              <li className="flex items-start gap-3">
+                <ShieldCheck aria-hidden="true" className="w-5 h-5 shrink-0 text-purple-600 dark:text-purple-400" />
+                <div>
+                  <p className="text-xs font-bold">Administrator Portal Access</p>
+                  <p className="text-[11px] text-slate-600 dark:text-slate-300">Restricted to IT staff and department heads via encrypted gateway.</p>
                 </div>
-              </div>
-            </div>
+              </li>
+            </ul>
           </motion.div>
         </div>
       </section>
@@ -1494,13 +1458,13 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
             className="text-center max-w-2xl mx-auto mb-12"
           >
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 text-xs font-bold mb-3 border border-blue-200 dark:border-blue-800/80">
-              Institutional Grievance & Administrative Redressal
+              Academic Disputes & Inquiries
             </div>
             <h2 className="text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-              Contact Authority Directly
+              Contact the Office of the Registrar
             </h2>
             <p className="text-sm text-slate-500 dark:text-slate-400 mt-2">
-              Have academic disputes, late submission waiver petitions, or technical inquiries? Communicate directly with the Office of the Registrar and Grievance Cell.
+              Have an academic dispute, late submission waiver, or technical issue? Contact the Registrar and Grievance team directly.
             </p>
           </motion.div>
 

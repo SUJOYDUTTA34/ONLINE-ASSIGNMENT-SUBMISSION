@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -60,6 +61,9 @@ import edu.scholaris.portal.ui.screens.tasks.TasksScreen
 import edu.scholaris.portal.ui.theme.ScholarisBackground
 import edu.scholaris.portal.ui.theme.ScholarisError
 import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
+import edu.scholaris.portal.ui.update.AppUpdateViewModel
+import edu.scholaris.portal.ui.update.UpdateBanner
+import edu.scholaris.portal.ui.update.UpdateDialog
 import kotlinx.coroutines.launch
 
 sealed class Screen(val route: String) {
@@ -80,6 +84,8 @@ fun NavGraph(
     portalRepository: PortalRepository
 ) {
     val scope = rememberCoroutineScope()
+    val updates: AppUpdateViewModel = viewModel()
+    UpdateDialog(updates)
 
     NavHost(
         navController = navController,
@@ -137,6 +143,7 @@ fun NavGraph(
 
         composable(Screen.MainHost.route) {
             MainPortalHost(
+                updates = updates,
                 authRepository = authRepository,
                 portalRepository = portalRepository,
                 onOpenSettings = { navController.navigate(Screen.Settings.route) },
@@ -156,6 +163,7 @@ fun NavGraph(
 
         composable(Screen.Settings.route) {
             SettingsScreen(
+                updates = updates,
                 authRepository = authRepository,
                 portalRepository = portalRepository,
                 onBackClick = { navController.popBackStack() },
@@ -200,6 +208,7 @@ fun NavGraph(
 
 @Composable
 private fun MainPortalHost(
+    updates: AppUpdateViewModel,
     authRepository: AuthRepository,
     portalRepository: PortalRepository,
     onOpenSettings: () -> Unit,
@@ -286,6 +295,7 @@ private fun MainPortalHost(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
+            if (selectedTab == BottomTab.HOME) UpdateBanner(updates)
             AnimatedContent(
                 targetState = selectedTab,
                 transitionSpec = {

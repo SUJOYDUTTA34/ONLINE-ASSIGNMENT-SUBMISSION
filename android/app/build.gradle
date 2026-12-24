@@ -9,6 +9,17 @@ if (keystorePropertiesFile.exists()) {
     }
 }
 
+// Keep existing local keystore.properties installations compatible.
+def signingValue = { String name, String legacyName ->
+    providers.environmentVariable(name).orNull ?: providers.gradleProperty(name).orNull ?:
+        keystoreProperties.getProperty(legacyName)
+}
+def releaseStore = signingValue("RELEASE_STORE_FILE", "storeFile") ?: "scholaris-release.jks"
+def releaseStorePassword = signingValue("RELEASE_STORE_PASSWORD", "storePassword")
+def releaseAlias = signingValue("RELEASE_KEY_ALIAS", "keyAlias")
+def releaseKeyPassword = signingValue("RELEASE_KEY_PASSWORD", "keyPassword")
+def updatesRepo = providers.gradleProperty("updatesRepo").getOrElse("SUJOYDUTTA34/ONLINE-ASSIGNMENT-SUBMISSION")
+
 android {
     namespace "edu.scholaris.portal"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -17,31 +28,30 @@ android {
         applicationId "edu.scholaris.portal"
         minSdk 26
         targetSdk 35
-        versionCode 5
-        versionName "1.4.0"
+        versionCode providers.gradleProperty("appVersionCode").getOrElse("5").toInteger()
+        versionName providers.gradleProperty("appVersionName").getOrElse("1.4.0")
+        buildConfigField "String", "UPDATE_METADATA_URL", "\"https://github.com/${updatesRepo}/releases/latest/download/version.json\""
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
         release {
-            def ksFile = keystoreProperties.getProperty("storeFile") ?: "scholaris-release.jks"
-            storeFile rootProject.file(ksFile)
-            storePassword keystoreProperties.getProperty("storePassword")
-            keyAlias keystoreProperties.getProperty("keyAlias")
-            keyPassword keystoreProperties.getProperty("keyPassword")
+            storeFile rootProject.file(releaseStore)
+            storePassword releaseStorePassword
+            keyAlias releaseAlias
+            keyPassword releaseKeyPassword
         }
     }
 
     buildTypes {
         release {
             minifyEnabled false
-            if (signingConfigs.release.storeFile != null && signingConfigs.release.storeFile.exists()) {
-                signingConfig signingConfigs.release
-            }
+            signingConfig signingConfigs.release
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
         debug {
-            if (signingConfigs.release.storeFile != null && signingConfigs.release.storeFile.exists()) {
+            if (releaseStorePassword || releaseAlias || releaseKeyPassword ||
+                    signingValue("RELEASE_STORE_FILE", "storeFile")) {
                 signingConfig signingConfigs.release
             }
         }
@@ -58,6 +68,7 @@ android {
     }
 
     buildFeatures {
+        buildConfig true
         compose true
     }
 }
@@ -67,6 +78,7 @@ dependencies {
     implementation "androidx.appcompat:appcompat:${rootProject.ext.androidxAppCompatVersion}"
     implementation 'androidx.core:core-ktx:1.15.0'
     implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.8.7'
+    implementation 'androidx.lifecycle:lifecycle-runtime-compose:2.8.7'
     implementation 'androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7'
     implementation 'androidx.activity:activity-compose:1.10.0'
 
