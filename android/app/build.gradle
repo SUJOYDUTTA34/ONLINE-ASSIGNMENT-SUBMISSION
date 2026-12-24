@@ -28,10 +28,9 @@ android {
         applicationId "edu.scholaris.portal"
         minSdk 26
         targetSdk 35
-        versionCode providers.gradleProperty("appVersionCode").getOrElse("2").toInteger()
-        versionName providers.gradleProperty("appVersionName").getOrElse("1.1.0")
+        versionCode providers.gradleProperty("appVersionCode").getOrElse("5").toInteger()
+        versionName providers.gradleProperty("appVersionName").getOrElse("1.4.0")
         buildConfigField "String", "UPDATE_METADATA_URL", "\"https://github.com/${updatesRepo}/releases/latest/download/version.json\""
-
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
 

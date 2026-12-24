@@ -10,6 +10,7 @@ const temp = mkdtempSync(join(tmpdir(), 'scholaris-vault-'));
 const password = 'ExamplePassword2040';
 let server, base, store;
 let validateUploadedFile, storeSecureFile, resolveSecureFilePath, authorizeFileAccess, deleteSecureFile;
+let issueSessionToken, issueHumanChallenge;
 
 before(async () => {
   const cwd = mock.method(process, 'cwd', () => temp);
@@ -30,7 +31,10 @@ before(async () => {
   } = await import('../server/fileSecurity.ts'));
 
   const { createDbRouter } = await import('../server/dbRoutes.ts');
-  const { attachAuthSession } = await import('../server/authSession.ts');
+  const authMod = await import('../server/authSession.ts');
+  const attachAuthSession = authMod.attachAuthSession;
+  issueSessionToken = authMod.issueSessionToken;
+  ({ issueHumanChallenge } = await import('../server/securityFirewall.ts'));
   cwd.mock.restore();
 
   store = (await import('../server/localStore.ts')).getLocalStore();
@@ -236,7 +240,6 @@ test('DB API enforces RBAC while supporting student self-enrollment and coursewo
   });
   assert.equal(submit.status, 200);
   assert.ok(store.submissions.some((s) => s.id === 'sub-rbac-1'));
-
   const draft = { id: 'asg-draft-statistics-test', status: 'draft' };
   store.assignments.push(draft);
   try {
@@ -386,4 +389,121 @@ test('Android manifest deep links and offline asset path are configured consiste
 
   const offlineHtml = readFileSync(new URL('../public/offline.html', import.meta.url), 'utf8');
   assert.match(offlineHtml, /src="\.\/favicon\.png"/);
+});
+test('live-activity exposes non-PII courses, submissions with receiptId/courseCode, and supports visitor/student/faculty feedback in real time', async () => {
+  // 1. Live activity should already include the submission recorded earlier without exposing student PII
+  const liveInitial = await api('/live-activity');
+  assert.equal(liveInitial.status, 200);
+  assert.ok(liveInitial.json.data.stats.totalSubmissions >= 1);
+  const subRow = liveInitial.json.data.submissions.find((s) => s.receiptId === 'REC-RBAC-1');
+  assert.ok(subRow, 'Expected REC-RBAC-1 in live-activity submissions');
+  assert.ok(subRow.courseCode);
+  assert.ok(subRow.submittedAt);
+  assert.equal(subRow.studentName, undefined);
+  assert.equal(subRow.studentId, undefined);
+  assert.equal(subRow.studentIdNumber, undefined);
+
+  // 2. Public visitor feedback requires human verification
+  const blockedPublic = await api('/feedback', {
+    method: 'POST',
+    body: {
+      authorName: 'Guest Reviewer',
+      category: 'portal_experience',
+      rating: 5,
+      message: 'Great academic portal!',
+    },
+  });
+  assert.equal(blockedPublic.status, 400);
+
+  const challenge = issueHumanChallenge('127.0.0.1');
+  const [a, , b] = challenge.prompt.split(' ');
+  const answer = String(Number(a) + Number(b));
+  await new Promise((r) => setTimeout(r, 400));
+
+  const visitorFb = await api('/feedback', {
+    method: 'POST',
+    body: {
+      authorName: 'Guest Reviewer',
+      category: 'portal_experience',
+      rating: 4,
+      message: 'Very responsive submission preview!',
+      challengeToken: challenge.challengeToken,
+      challengeAnswer: answer,
+      honeypot: '',
+    },
+  });
+  assert.equal(visitorFb.status, 201);
+  assert.equal(visitorFb.json.feedback.authorRole, 'visitor');
+
+  // 3. Authenticated student can post feedback directly without human check
+  const stuUser = store.users.find((u) => u.id === 'stu-rbac-1') || {
+    id: 'stu-rbac-1',
+    name: 'RBAC Student',
+    email: 'rbac.student@example.org',
+    role: 'student',
+  };
+  const stuToken = issueSessionToken({
+    id: stuUser.id,
+    name: stuUser.name,
+    email: stuUser.email,
+    role: 'student',
+  });
+
+  const stuFb = await api('/feedback', {
+    method: 'POST',
+    token: stuToken,
+    body: {
+      courseId: store.courses[0].id,
+      category: 'faculty_review',
+      rating: 5,
+      message: 'Clear lectures and prompt grading feedback.',
+      isAnonymous: false,
+    },
+  });
+  assert.equal(stuFb.status, 201);
+  const stuFbId = stuFb.json.feedback.id;
+
+  // Student cannot reply as faculty
+  const forbiddenReply = await api(`/feedback/${stuFbId}/reply`, {
+    method: 'POST',
+    token: stuToken,
+    body: { reply: 'Trying to spoof faculty reply' },
+  });
+  assert.equal(forbiddenReply.status, 403);
+
+  // 4. Faculty can reply in real time and reply shows up in live-activity
+  const facUser = store.users.find((u) => u.role === 'faculty');
+  const facToken = issueSessionToken({
+    id: facUser.id,
+    name: facUser.name,
+    email: facUser.email,
+    role: 'faculty',
+  });
+  const facReply = await api(`/feedback/${stuFbId}/reply`, {
+    method: 'POST',
+    token: facToken,
+    body: { reply: 'Thank you! Keep up the great effort in coursework.' },
+  });
+  assert.equal(facReply.status, 200);
+  assert.match(facReply.json.feedback.facultyReply, /Thank you/);
+
+  const liveAfter = await api('/live-activity');
+  assert.equal(liveAfter.status, 200);
+  const liveMatch = liveAfter.json.data.feedbacks.find((f) => f.id === stuFbId);
+  assert.ok(liveMatch);
+  assert.equal(liveMatch.authorName, 'Verified Student'); // student name anonymized publicly
+  assert.match(liveMatch.facultyReply, /Thank you/);
+
+  // 5. Another student cannot delete stu-rbac-1 feedback, owner can delete
+  const otherStuToken = issueSessionToken({
+    id: 'stu-other-2',
+    name: 'Other Student',
+    email: 'other2@example.org',
+    role: 'student',
+  });
+  const delForbidden = await api(`/feedback/${stuFbId}`, { method: 'DELETE', token: otherStuToken });
+  assert.equal(delForbidden.status, 403);
+
+  const delOwn = await api(`/feedback/${stuFbId}`, { method: 'DELETE', token: stuToken });
+  assert.equal(delOwn.status, 200);
 });

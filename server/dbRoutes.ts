@@ -35,6 +35,7 @@ import {
   buildLogoutAlertEmail,
   buildForgotPasswordEmail,
   buildLoginTwoFactorEmail,
+  buildNewLoginLocationEmail,
   buildAccountCreatedEmail,
   buildAccountDeletedEmail,
   buildDeletionRequestAdminEmail,
@@ -733,35 +734,226 @@ export function createDbRouter(): express.Router {
     }
   });
 
-  function scopeBootstrapPayload(payload: any, authUser?: AuthSessionUser) {
+  function sanitizePublicCourses(courses: any[]) {
+    return (courses || []).map((c: any) => ({
+      id: c.id,
+      courseCode: c.courseCode || c.code,
+      code: c.code || c.courseCode,
+      courseName: c.courseName || c.title,
+      title: c.title || c.courseName,
+      departmentId: c.departmentId,
+      departmentCode: c.departmentCode,
+      departmentName: c.departmentName,
+      semester: c.semester,
+      academicYear: c.academicYear,
+      facultyId: c.facultyId,
+      facultyIds: Array.isArray(c.facultyIds) ? c.facultyIds : [],
+      facultyName: c.facultyName,
+      facultyNames: Array.isArray(c.facultyNames) ? c.facultyNames : [],
+      enrolledStudentIds: [],
+      description: c.description || "",
+      credits: c.credits,
+      status: c.status,
+      documents: [],
+    }));
+  }
+
+  function formatPortalFeedbackRow(row: any) {
+    return {
+      id: row.id,
+      authorId: row.author_id || row.authorId || null,
+      authorName: row.author_name || row.authorName || "Verified Member",
+      authorRole: row.author_role || row.authorRole || "visitor",
+      authorLabel: row.author_label || row.authorLabel || undefined,
+      courseId: row.course_id || row.courseId || undefined,
+      courseCode: row.course_code || row.courseCode || undefined,
+      courseName: row.course_name || row.courseName || undefined,
+      facultyId: row.faculty_id || row.facultyId || undefined,
+      facultyName: row.faculty_name || row.facultyName || undefined,
+      category: row.category || "faculty_review",
+      rating: Number(row.rating) || 5,
+      message: row.message || "",
+      isAnonymous: Boolean(row.is_anonymous ?? row.isAnonymous),
+      facultyReply: row.faculty_reply || row.facultyReply || undefined,
+      repliedById: row.replied_by_id || row.repliedById || undefined,
+      repliedByName: row.replied_by_name || row.repliedByName || undefined,
+      repliedAt: row.replied_at || row.repliedAt ? toIsoString(row.replied_at || row.repliedAt) : undefined,
+      source: row.source || "portal_feedback",
+      createdAt: toIsoString(row.created_at || row.createdAt),
+    };
+  }
+
+  function maskFeedbackForRole(item: any, authUser?: AuthSessionUser) {
+    const clean = formatPortalFeedbackRow(item);
     if (!authUser) {
-      const publicCourses = (payload.courses || []).map((c: any) => ({
-        id: c.id,
-        courseCode: c.courseCode || c.code,
-        code: c.code || c.courseCode,
-        courseName: c.courseName || c.title,
-        title: c.title || c.courseName,
-        departmentId: c.departmentId,
-        departmentCode: c.departmentCode,
-        departmentName: c.departmentName,
-        semester: c.semester,
-        academicYear: c.academicYear,
-        facultyId: c.facultyId,
-        facultyIds: Array.isArray(c.facultyIds) ? c.facultyIds : [],
-        facultyName: c.facultyName,
-        facultyNames: Array.isArray(c.facultyNames) ? c.facultyNames : [],
-        enrolledStudentIds: [],
-        description: c.description || "",
-        credits: c.credits,
-        status: c.status,
-        documents: [],
+      const publicAuthor =
+        clean.authorRole === "faculty" || clean.authorRole === "admin"
+          ? clean.authorName
+          : clean.isAnonymous
+          ? "Anonymous Reviewer"
+          : clean.authorRole === "student"
+          ? "Verified Student"
+          : clean.authorName || "Campus Visitor";
+      return {
+        ...clean,
+        authorId: null,
+        authorName: publicAuthor,
+        repliedById: undefined,
+      };
+    }
+    if (clean.isAnonymous && authUser.role !== "admin" && clean.authorId !== authUser.id) {
+      return {
+        ...clean,
+        authorId: null,
+        authorName: clean.authorRole === "student" ? "Anonymous Student" : "Anonymous Reviewer",
+      };
+    }
+    return clean;
+  }
+
+  function buildPublicLiveActivity(payload: {
+    departments?: any[];
+    users?: any[];
+    courses?: any[];
+    assignments?: any[];
+    submissions?: any[];
+    portalFeedback?: any[];
+  }) {
+    const courses = sanitizePublicCourses(payload.courses || []);
+    const courseById = new Map<string, any>(courses.map((c: any) => [c.id, c]));
+    const asgById = new Map<string, any>((payload.assignments || []).map((a: any) => [a.id, a]));
+    const users = payload.users || [];
+
+    // Non-PII public submission stream: Subject code/ID, Receipt ID, Subject/Assignment title, status & timestamp ONLY
+    const liveSubmissions = [...(payload.submissions || [])]
+      .sort((a: any, b: any) => new Date(b.submittedAt || 0).getTime() - new Date(a.submittedAt || 0).getTime())
+      .map((s: any) => {
+        const course = courseById.get(s.courseId);
+        const asg = asgById.get(s.assignmentId);
+        const hasFeedback = Boolean(s.grade?.feedback && String(s.grade.feedback).trim());
+        return {
+          id: s.id,
+          courseId: s.courseId || course?.id || "",
+          courseCode: s.courseCode || course?.courseCode || course?.code || "SUBJ",
+          courseName: s.courseName || course?.courseName || course?.title || "Coursework",
+          assignmentTitle: s.assignmentTitle || asg?.title || "Assignment Submission",
+          receiptId: s.receiptId || s.id,
+          status: s.status || "submitted",
+          submittedAt: toIsoString(s.submittedAt),
+          ...(s.grade
+            ? {
+                marksObtained: Number(s.grade.marksObtained),
+                maxMarks: Number(s.grade.maxMarks),
+                percentage: Number(s.grade.percentage),
+                hasFeedback,
+                feedbackSummary: hasFeedback ? String(s.grade.feedback).slice(0, 280) : undefined,
+                facultyName: s.grade.facultyName || course?.facultyName || s.facultyName || "Faculty",
+                gradedAt: s.grade.gradedAt ? toIsoString(s.grade.gradedAt) : undefined,
+              }
+            : {}),
+        };
+      });
+
+    const interactiveFeedback = [...(payload.portalFeedback || [])]
+      .sort((a: any, b: any) => new Date(b.createdAt || b.created_at || 0).getTime() - new Date(a.createdAt || a.created_at || 0).getTime())
+      .map((item: any) => maskFeedbackForRole(item));
+
+    const gradedFeedbackReviews = liveSubmissions
+      .filter((s: any) => s.hasFeedback && s.feedbackSummary)
+      .slice(0, 10)
+      .map((s: any) => ({
+        id: `grade-fb-${s.id}`,
+        authorId: null,
+        authorName: s.facultyName || "Faculty Evaluator",
+        authorRole: "faculty",
+        authorLabel: "Evaluation Feedback",
+        courseId: s.courseId,
+        courseCode: s.courseCode,
+        courseName: s.courseName,
+        facultyName: s.facultyName || "Faculty Evaluator",
+        category: "faculty_note",
+        rating: s.percentage >= 80 ? 5 : s.percentage >= 60 ? 4 : 3,
+        message: s.feedbackSummary,
+        source: "grade_review",
+        createdAt: s.gradedAt || s.submittedAt,
       }));
+
+    const liveFeedbacks = [...interactiveFeedback, ...gradedFeedbackReviews].sort(
+      (a: any, b: any) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+    );
+
+    return {
+      updatedAt: new Date().toISOString(),
+      stats: {
+        totalStudents: users.filter((u: any) => u.role === "student").length,
+        totalFaculty: users.filter((u: any) => u.role === "faculty").length,
+        totalCourses: courses.length,
+        totalAssignments: (payload.assignments || []).length,
+        totalSubmissions: liveSubmissions.length,
+        totalFeedback: liveFeedbacks.length,
+      },
+      courses,
+      submissions: liveSubmissions,
+      feedbacks: liveFeedbacks,
+    };
+  }
+
+  let portalFeedbackTableEnsured = false;
+  async function ensurePortalFeedbackTable(): Promise<void> {
+    if (portalFeedbackTableEnsured) return;
+    if (!(await isMysqlAvailable())) return;
+    const db = getDbPool();
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS portal_feedback (
+        id VARCHAR(64) PRIMARY KEY,
+        author_id VARCHAR(64) NULL,
+        author_name VARCHAR(150) NOT NULL,
+        author_role VARCHAR(32) NOT NULL DEFAULT 'visitor',
+        course_id VARCHAR(64) NULL,
+        course_code VARCHAR(32) NULL,
+        course_name VARCHAR(200) NULL,
+        faculty_id VARCHAR(64) NULL,
+        faculty_name VARCHAR(150) NULL,
+        category VARCHAR(64) NOT NULL DEFAULT 'faculty_review',
+        rating INT NOT NULL DEFAULT 5,
+        message TEXT NOT NULL,
+        is_anonymous TINYINT(1) NOT NULL DEFAULT 0,
+        faculty_reply TEXT NULL,
+        replied_by_id VARCHAR(64) NULL,
+        replied_by_name VARCHAR(150) NULL,
+        replied_at DATETIME NULL,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+    portalFeedbackTableEnsured = true;
+  }
+
+  function scopePortalFeedback(list: any[], authUser?: AuthSessionUser) {
+    const sorted = [...(list || [])].sort(
+      (a: any, b: any) =>
+        new Date(b.createdAt || b.created_at || 0).getTime() -
+        new Date(a.createdAt || a.created_at || 0).getTime()
+    );
+    if (!authUser) {
+      return sorted.map((f: any) => maskFeedbackForRole(f));
+    }
+    if (authUser.role === "admin") {
+      return sorted.map((f: any) => maskFeedbackForRole(f, authUser));
+    }
+    return sorted.map((f: any) => maskFeedbackForRole(f, authUser));
+  }
+
+  function scopeBootstrapPayload(payload: any, authUser?: AuthSessionUser) {
+    const liveActivity = buildPublicLiveActivity(payload);
+    if (!authUser) {
       return {
         departments: payload.departments || [],
         users: [],
-        courses: publicCourses,
+        courses: liveActivity.courses,
         assignments: [],
         submissions: [],
+        portalFeedback: liveActivity.feedbacks,
+        liveActivity,
         notifications: [],
         auditLogs: [],
         emailTemplates: [],
@@ -825,6 +1017,8 @@ export function createDbRouter(): express.Router {
       return {
         ...payload,
         submissions: (payload.submissions || []).map(enrichSubmissionMeta),
+        portalFeedback: scopePortalFeedback(payload.portalFeedback, authUser),
+        liveActivity,
         notifications: filterScopedNotifications(payload.notifications),
       };
     }
@@ -880,6 +1074,8 @@ export function createDbRouter(): express.Router {
         courses: facultyCourses,
         assignments: scopedAssignments,
         submissions: scopedSubmissions,
+        portalFeedback: scopePortalFeedback(payload.portalFeedback, authUser),
+        liveActivity,
         notifications: scopedNotifications,
         auditLogs: [],
         emailTemplates: [],
@@ -949,6 +1145,8 @@ export function createDbRouter(): express.Router {
       courses: safeCourses,
       assignments: safeAssignments,
       submissions: ownSubmissions,
+      portalFeedback: scopePortalFeedback(payload.portalFeedback, authUser),
+      liveActivity,
       notifications: ownNotifications,
       auditLogs: [],
       emailTemplates: [],
@@ -1023,6 +1221,7 @@ export function createDbRouter(): express.Router {
     try {
       await ensureTwoFactorColumns();
       await ensureFacultyInviteSchema();
+      await ensurePortalFeedbackTable().catch(() => {});
       const db = getDbPool();
 
       const [
@@ -1041,6 +1240,7 @@ export function createDbRouter(): express.Router {
         [notifRows],
         [auditRows],
         [tplRows],
+        [feedbackRows],
       ]: any = await Promise.all([
         db.query("SELECT * FROM departments ORDER BY created_at ASC"),
         db.query("SELECT * FROM users ORDER BY joined_date DESC"),
@@ -1057,6 +1257,7 @@ export function createDbRouter(): express.Router {
         db.query("SELECT * FROM notifications ORDER BY created_at DESC"),
         db.query("SELECT * FROM audit_logs ORDER BY timestamp DESC LIMIT 500"),
         db.query("SELECT * FROM email_templates"),
+        db.query("SELECT * FROM portal_feedback ORDER BY created_at DESC LIMIT 200").catch(() => [[]]),
       ]);
 
       const deptMap = new Map<string, any>();
@@ -1375,6 +1576,8 @@ export function createDbRouter(): express.Router {
         lastUpdated: toIsoString(t.last_updated),
       }));
 
+      const portalFeedback = (feedbackRows || []).map((f: any) => formatPortalFeedbackRow(f));
+
       return res.json({
         success: true,
         authenticated: Boolean(req.authUser),
@@ -1386,6 +1589,7 @@ export function createDbRouter(): express.Router {
             courses,
             assignments,
             submissions,
+            portalFeedback,
             notifications,
             auditLogs,
             emailTemplates,
@@ -1891,6 +2095,9 @@ export function createDbRouter(): express.Router {
             localRes.departmentName || u.departmentName || "Computer Science Department"
           )
         : { sent: false };
+      if (localRes.isNew && typeof u.deviceToken === "string" && u.deviceToken.trim()) {
+        void recordTrustedDevice(userId, u.deviceToken.trim(), loginIp(req));
+      }
       return res.json({
         success: true,
         mode: "local-store",
@@ -2073,6 +2280,9 @@ export function createDbRouter(): express.Router {
           eventType: "registration",
         });
         void syncTwoFactorStatusRow(userId);
+        if (typeof u.deviceToken === "string" && u.deviceToken.trim()) {
+          void recordTrustedDevice(userId, u.deviceToken.trim(), loginIp(req));
+        }
         const token = createdSessionToken();
         const welcomeMail = await dispatchWelcomeForNewUser(finalInstitutionalId, resolvedDeptName);
         return res.json({
@@ -3593,13 +3803,140 @@ export function createDbRouter(): express.Router {
   });
 
   // Read completed sign-ins before the client can record the new session.
+  const TRUSTED_DEVICE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+  async function ensureTrustedDevicesTable() {
+    const db = getDbPool();
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS user_trusted_devices (
+        id VARCHAR(64) PRIMARY KEY,
+        user_id VARCHAR(64) NOT NULL,
+        device_token VARCHAR(128) NOT NULL,
+        ip_address VARCHAR(45) NOT NULL,
+        verified_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        expires_at DATETIME NOT NULL,
+        UNIQUE KEY uq_utd_user_device (user_id, device_token),
+        INDEX idx_utd_user_id (user_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+  }
+
+  async function recordTrustedDevice(userId: string, deviceToken: string, ipAddress: string): Promise<void> {
+    const cleanToken = String(deviceToken || "").trim();
+    const cleanIp = String(ipAddress || "").trim().replace(/^::ffff:/, "").toLowerCase();
+    if (!userId || (!cleanToken && !cleanIp)) return;
+    const nowIso = new Date().toISOString();
+    const expiresIso = new Date(Date.now() + TRUSTED_DEVICE_TTL_MS).toISOString();
+
+    const store = getLocalStore();
+    if (!Array.isArray(store.trustedDevices)) store.trustedDevices = [];
+    const existingIdx = store.trustedDevices.findIndex(
+      (d) => d.userId === userId && (cleanToken ? d.deviceToken === cleanToken : d.ipAddress === cleanIp)
+    );
+    const entry = {
+      id: existingIdx >= 0 ? store.trustedDevices[existingIdx].id : `dev-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
+      userId,
+      deviceToken: cleanToken,
+      ipAddress: cleanIp,
+      verifiedAt: nowIso,
+      expiresAt: expiresIso,
+    };
+    if (existingIdx >= 0) store.trustedDevices[existingIdx] = entry;
+    else store.trustedDevices.unshift(entry);
+    saveLocalStore();
+
+    if (cleanToken && (await isMysqlAvailable())) {
+      try {
+        await ensureTrustedDevicesTable();
+        await getDbPool().query(
+          `INSERT INTO user_trusted_devices (id, user_id, device_token, ip_address, verified_at, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON DUPLICATE KEY UPDATE ip_address = VALUES(ip_address), verified_at = VALUES(verified_at), expires_at = VALUES(expires_at)`,
+          [entry.id, userId, cleanToken, cleanIp, toMysqlDatetime(nowIso), toMysqlDatetime(expiresIso)]
+        );
+      } catch {}
+    }
+  }
+
+  async function isDeviceOrIpTrusted(
+    userId: string,
+    history: { ip_address: string; user_agent: string | null; login_at?: string | Date | null }[],
+    deviceToken: string,
+    currentIp: string
+  ): Promise<boolean> {
+    const cleanToken = String(deviceToken || "").trim();
+    const nowMs = Date.now();
+    const cutoffMs = nowMs - TRUSTED_DEVICE_TTL_MS;
+
+    let trustedRows: { deviceToken: string; ipAddress: string; expiresAt: number }[] = [];
+    const store = getLocalStore();
+    if (Array.isArray(store.trustedDevices)) {
+      trustedRows = store.trustedDevices
+        .filter((d) => d.userId === userId)
+        .map((d) => ({
+          deviceToken: String(d.deviceToken || ""),
+          ipAddress: String(d.ipAddress || "").toLowerCase(),
+          expiresAt: new Date(d.expiresAt).getTime() || 0,
+        }));
+    }
+
+    if (await isMysqlAvailable()) {
+      try {
+        await ensureTrustedDevicesTable();
+        const [rows]: any = await getDbPool().query(
+          "SELECT device_token, ip_address, expires_at FROM user_trusted_devices WHERE user_id = ? LIMIT 50",
+          [userId]
+        );
+        if (Array.isArray(rows) && rows.length > 0) {
+          trustedRows = rows.map((r: any) => ({
+            deviceToken: String(r.device_token || ""),
+            ipAddress: String(r.ip_address || "").toLowerCase(),
+            expiresAt: new Date(r.expires_at).getTime() || 0,
+          }));
+        }
+      } catch {}
+    }
+
+    const recentHistory = history.filter((record) => {
+      if (!record.login_at) return true;
+      const ts = new Date(record.login_at).getTime();
+      return !Number.isFinite(ts) || ts >= cutoffMs;
+    });
+
+    // Brand-new account with zero prior logins and zero prior trusted devices
+    if (history.length === 0 && trustedRows.length === 0) {
+      return true;
+    }
+
+    // Check explicit device verification within 30 days
+    if (cleanToken) {
+      const matchedDevice = trustedRows.find(
+        (d) => d.deviceToken && d.deviceToken === cleanToken && d.expiresAt > nowMs
+      );
+      if (matchedDevice) {
+        return true;
+      }
+      // If user explicitly supplies a fresh/unverified device token while having prior login history,
+      // wait: if they have an active recent login session from exact same IP + zero prior device tokens
+      // (e.g., transitioning existing users once after upgrade? Wait - switching accounts/reinstalling creates a new deviceToken, so require email verify!)
+      return false;
+    }
+
+    // Legacy / API / automated clients without deviceToken check 30-day IP familiarity
+    const trustedIps = trustedRows.filter((d) => d.expiresAt > nowMs).map((d) => d.ipAddress).filter(Boolean);
+    const knownIps = recentHistory
+      .map((record) => record.ip_address?.trim().replace(/^::ffff:/, "").toLowerCase())
+      .filter(Boolean);
+    return trustedIps.includes(currentIp) || knownIps.includes(currentIp);
+  }
+
   async function previousLogins(userId: string, email: string): Promise<
-    { ip_address: string; user_agent: string | null }[]
+    { ip_address: string; user_agent: string | null; login_at?: string | Date | null }[]
   > {
     if (await isMysqlAvailable()) {
       try {
         const [rows]: any = await getDbPool().query(
-          `SELECT ip_address, user_agent FROM user_login_sessions
+          `SELECT ip_address, user_agent, login_at FROM user_login_sessions
            WHERE user_id = ? OR LOWER(user_email) = LOWER(?)
            ORDER BY login_at DESC LIMIT 50`,
           [userId, email]
@@ -5809,6 +6146,40 @@ export function createDbRouter(): express.Router {
     resendCount: number;
   }
 
+  interface NewLocationPendingRecord {
+    challengeId: string;
+    verifyToken: string;
+    userId: string;
+    userSnapshot: any;
+    ipAddress: string;
+    location: string;
+    userAgent: string;
+    deviceToken: string;
+    expiresAt: number;
+    approved: boolean;
+    consumed: boolean;
+  }
+
+  const newLocationPendingStore = new Map<string, NewLocationPendingRecord>();
+
+  function resolveOriginUrls(req: express.Request): { apiOrigin: string; frontendOrigin: string } {
+    const fwdProto = String(req.headers["x-forwarded-proto"] || req.protocol || "https")
+      .split(",")[0]
+      .trim();
+    const fwdHost = String(req.headers["x-forwarded-host"] || req.get("host") || "")
+      .split(",")[0]
+      .trim();
+    const reqOrigin = fwdHost
+      ? `${fwdProto}://${fwdHost}`
+      : (process.env.RENDER_EXTERNAL_URL || process.env.SITE_URL || "https://online-assignment-submission-n17w.onrender.com");
+    const frontendOrigin = (process.env.SITE_URL || reqOrigin).replace(/\/+$/, "");
+    const basePrefix = String(req.baseUrl || "").replace(/\/+$/, "");
+    return {
+      apiOrigin: `${reqOrigin.replace(/\/+$/, "")}${basePrefix}`,
+      frontendOrigin,
+    };
+  }
+
   const loginTwoFactorStore = new Map<string, LoginTwoFactorRecord>();
   const telegramLinkTokens = new Map<
     string,
@@ -6718,16 +7089,25 @@ export function createDbRouter(): express.Router {
 
       const history = await previousLogins(safeUser.id, safeUser.email).catch(() => null);
       if (!history) return directoryUnavailable(res);
-      const knownIps = history.map((record) => record.ip_address?.trim().replace(/^::ffff:/, "").toLowerCase()).filter(Boolean);
-      const newLocation = knownIps.length > 0 && !knownIps.includes(loginIp(req));
+      const currentIp = loginIp(req);
+      const cleanDeviceToken = String(req.body?.deviceToken || "").trim();
+      const trustedNow = await isDeviceOrIpTrusted(safeUser.id, history, cleanDeviceToken, currentIp);
+      const newLocation = !trustedNow;
+
       if (!twoFactorEnabled && !newLocation) {
+        await recordTrustedDevice(safeUser.id, cleanDeviceToken, currentIp);
         const sessionToken = await issueLoginSession(req, safeUser, { history });
         return res.json({
           valid: true,
           requiresTwoFactor: false,
+          requiresEmailVerification: false,
           user: safeUser,
           sessionToken,
         });
+      }
+
+      if (newLocation && !twoFactorEnabled) {
+        return await startNewLocationEmailVerification(req, res, safeUser, cleanDeviceToken);
       }
 
       return await startLoginVerification(
@@ -6737,6 +7117,225 @@ export function createDbRouter(): express.Router {
     } catch (err: any) {
       return res.status(500).json({ valid: false, error: err?.message });
     }
+  });
+
+  async function startNewLocationEmailVerification(
+    req: express.Request,
+    res: express.Response,
+    safeUser: any,
+    deviceToken: string
+  ) {
+    const now = Date.now();
+    for (const [k, v] of newLocationPendingStore.entries()) {
+      if (v.consumed || now > v.expiresAt) newLocationPendingStore.delete(k);
+    }
+
+    const challengeId = `loc-${crypto.randomBytes(16).toString("hex")}`;
+    const verifyToken = crypto.randomBytes(24).toString("hex");
+    const telemetry = await getRequestTelemetry(req, req.body?.timezone);
+    const { apiOrigin, frontendOrigin } = resolveOriginUrls(req);
+    const deliveryEmail = String(safeUser.alternateEmail || safeUser.email || "").trim();
+
+    const verifyUrl = `${apiOrigin}/auth/verify-login-location?token=${encodeURIComponent(verifyToken)}`;
+    const resetUrl = `${frontendOrigin}/?view=forgot-password&email=${encodeURIComponent(deliveryEmail)}`;
+    const supportUrl = `${frontendOrigin}/?view=contact`;
+    const feedbackUrl = `${frontendOrigin}/?view=feedback`;
+
+    const mail = buildNewLoginLocationEmail({
+      userName: safeUser.name || deliveryEmail.split("@")[0] || "Member",
+      userEmail: deliveryEmail,
+      userRole: safeUser.role || "student",
+      ipAddress: telemetry.ipAddress,
+      location: telemetry.location,
+      verifyUrl,
+      resetUrl,
+      supportUrl,
+      feedbackUrl,
+      portalOrigin: frontendOrigin,
+    });
+
+    const mailRes = await sendHtmlEmail({
+      to: deliveryEmail,
+      subject: mail.subject,
+      text: mail.text,
+      html: mail.html,
+    });
+
+    if (!mailRes.sent) {
+      return res.status(502).json({
+        valid: false,
+        twoFactorDeliveryError: true,
+        error: "Could not send the login verification email. Please try again.",
+      });
+    }
+
+    newLocationPendingStore.set(challengeId, {
+      challengeId,
+      verifyToken,
+      userId: safeUser.id,
+      userSnapshot: safeUser,
+      ipAddress: loginIp(req) || telemetry.ipAddress,
+      location: telemetry.location || "Unknown Location",
+      userAgent: String(req.headers["user-agent"] || "Scholaris Client"),
+      deviceToken,
+      expiresAt: now + 15 * 60 * 1000,
+      approved: false,
+      consumed: false,
+    });
+
+    return res.json({
+      valid: true,
+      requiresTwoFactor: false,
+      requiresEmailVerification: true,
+      newLoginLocation: true,
+      challengeId,
+      maskedTarget: maskEmailAddress(deliveryEmail),
+      error: "New login location detected, please check your e-mail.",
+    });
+  }
+
+  router.get("/auth/verify-login-location", async (req, res) => {
+    const token = String(req.query.token || "").trim();
+    const record = Array.from(newLocationPendingStore.values()).find(
+      (r) => r.verifyToken === token
+    );
+
+    const renderPage = (title: string, subtitle: string, ok: boolean, actionHref = "/", webFallbackHref?: string) => `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${title} - Scholaris</title>
+</head>
+<body style="margin:0;padding:24px;background:#f4f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;">
+  <div style="max-width:460px;width:100%;background:#ffffff;border-radius:16px;padding:32px;border:1px solid #e2e8f0;text-align:center;box-shadow:0 8px 24px rgba(15,23,42,0.06);">
+    <div style="width:52px;height:52px;margin:0 auto 14px auto;border-radius:50%;background:${ok ? "#ecfdf5" : "#fef2f2"};color:${ok ? "#059669" : "#dc2626"};font-size:26px;line-height:52px;font-weight:bold;">
+      ${ok ? "&#10003;" : "!"}
+    </div>
+    <h1 style="margin:0 0 10px 0;font-size:22px;color:#0f172a;">${title}</h1>
+    <p style="margin:0 0 22px 0;font-size:14.5px;line-height:1.6;color:#475569;">${subtitle}</p>
+    <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+      <a href="${actionHref}" style="display:inline-block;background:#5865f2;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:12px 22px;border-radius:8px;">
+        ${webFallbackHref ? "Open Scholaris App" : "Return to Scholaris"}
+      </a>
+      ${webFallbackHref ? `<a href="${webFallbackHref}" style="display:inline-block;background:#f1f5f9;color:#0f172a;text-decoration:none;font-weight:600;font-size:14px;padding:12px 20px;border-radius:8px;">Open Web Portal</a>` : ""}
+    </div>
+  </div>
+</body>
+</html>`;
+
+    if (!record || record.consumed || Date.now() > record.expiresAt) {
+      res.status(400).setHeader("Content-Type", "text/html; charset=utf-8");
+      return res.send(
+        renderPage(
+          "Verification Link Expired",
+          "This Scholaris login verification link is invalid or has expired. Please return to the Sign In screen and try again.",
+          false
+        )
+      );
+    }
+
+    // Re-check account is still active before authorizing
+    try {
+      let current: any;
+      if (await isMysqlAvailable()) {
+        const [rows]: any = await getDbPool().query(
+          "SELECT email, role, status FROM users WHERE id = ? LIMIT 1",
+          [record.userId]
+        );
+        current = rows[0];
+      } else {
+        current = getLocalStore().users.find((u) => u.id === record.userId);
+      }
+      if (!current || current.status === "inactive" || current.email !== record.userSnapshot.email) {
+        newLocationPendingStore.delete(record.challengeId);
+        res.status(403).setHeader("Content-Type", "text/html; charset=utf-8");
+        return res.send(
+          renderPage("Account Unavailable", "This account is no longer permitted to sign in.", false)
+        );
+      }
+    } catch {
+      res.status(503).setHeader("Content-Type", "text/html; charset=utf-8");
+      return res.send(renderPage("Service Unavailable", "Please try again in a moment.", false));
+    }
+
+    record.approved = true;
+    await recordTrustedDevice(record.userId, record.deviceToken, record.ipAddress);
+
+    // Record this authorized location in login sessions so future IP checks recognize it
+    const store = getLocalStore();
+    store.loginSessions.unshift({
+      id: `locsess-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
+      user_id: record.userId,
+      user_name: record.userSnapshot.name,
+      user_email: record.userSnapshot.email,
+      user_role: record.userSnapshot.role,
+      ip_address: record.ipAddress,
+      location: record.location,
+      timezone: "UTC",
+      user_agent: record.userAgent,
+      login_at: new Date().toISOString(),
+      logout_at: null,
+      session_status: "active",
+    });
+    saveLocalStore();
+
+    if (await isMysqlAvailable()) {
+      try {
+        await ensureLoginSessionsTable();
+        await getDbPool().query(
+          `INSERT INTO user_login_sessions (
+            id, user_id, user_name, user_email, user_role,
+            ip_address, location, timezone, user_agent, login_at, session_status
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, 'UTC', ?, ?, 'active')`,
+          [
+            `locsess-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
+            record.userId,
+            record.userSnapshot.name,
+            record.userSnapshot.email,
+            record.userSnapshot.role,
+            record.ipAddress,
+            record.location,
+            record.userAgent,
+            toMysqlDatetime(new Date()),
+          ]
+        );
+      } catch {}
+    }
+
+    res.status(200).setHeader("Content-Type", "text/html; charset=utf-8");
+    const appDeepLink = `scholaris://verify-login?status=verified&challengeId=${encodeURIComponent(record.challengeId)}`;
+    const { frontendOrigin } = resolveOriginUrls(req);
+    return res.send(
+      renderPage(
+        "Login Location Verified!",
+        "You have authorized this sign-in for Scholaris. Switch back to the Scholaris app or browser tab — your account will open automatically.",
+        true,
+        appDeepLink,
+        frontendOrigin
+      )
+    );
+  });
+
+  router.get("/auth/verify-login-location/status", async (req, res) => {
+    const challengeId = String(req.query.challengeId || "").trim();
+    const record = newLocationPendingStore.get(challengeId);
+    if (!record || record.consumed || Date.now() > record.expiresAt) {
+      return res.status(404).json({ approved: false, valid: false, error: "Challenge expired or not found." });
+    }
+    if (!record.approved) {
+      return res.json({ approved: false, valid: false });
+    }
+
+    record.consumed = true;
+    newLocationPendingStore.delete(challengeId);
+    const sessionToken = await issueLoginSession(req, record.userSnapshot, { locationVerified: true });
+    return res.json({
+      approved: true,
+      valid: true,
+      user: record.userSnapshot,
+      sessionToken,
+    });
   });
 
   async function startLoginVerification(
@@ -6940,6 +7539,10 @@ export function createDbRouter(): express.Router {
       } catch {
         return res.status(502).json({ valid: false, error: "Could not send your Two-Step Verification code. Please sign in again." });
       }
+    }
+    const cleanDevToken = String(req.body?.deviceToken || "").trim();
+    if (cleanDevToken) {
+      await recordTrustedDevice(user.id, cleanDevToken, loginIp(req));
     }
     const sessionToken = await issueLoginSession(req, user, { locationVerified: record.reason !== "two-factor" });
     return res.json({
@@ -7912,6 +8515,487 @@ export function createDbRouter(): express.Router {
       return res.status(500).json({
         success: false,
         error: err?.message || "Failed to delete faculty invite code.",
+      });
+    }
+  });
+
+  // =========================================================================
+  // REAL-TIME PUBLIC LIVE ACTIVITY & INTERACTIVE FEEDBACK ENDPOINTS
+  // =========================================================================
+  async function loadLiveSnapshotFromStoreOrMysql(): Promise<{
+    mode: string;
+    payload: {
+      departments: any[];
+      users: any[];
+      courses: any[];
+      assignments: any[];
+      submissions: any[];
+      portalFeedback: any[];
+    };
+  }> {
+    let mysqlReady = await isMysqlAvailable();
+    if (!mysqlReady) {
+      const probe = await testDbConnection();
+      mysqlReady = probe.connected;
+    }
+    if (!mysqlReady) {
+      return {
+        mode: "local-store",
+        payload: getSanitizedBootstrapFromLocalStore(),
+      };
+    }
+
+    try {
+      await ensurePortalFeedbackTable().catch(() => {});
+      const db = getDbPool();
+      const [
+        [deptRows],
+        [userRows],
+        [courseRows],
+        [ciRows],
+        [asgRows],
+        [subRows],
+        [gradeRows],
+        [feedbackRows],
+      ]: any = await Promise.all([
+        db.query("SELECT id, name, code FROM departments"),
+        db.query("SELECT id, name, role FROM users"),
+        db.query("SELECT * FROM courses ORDER BY created_at DESC"),
+        db.query("SELECT * FROM course_instructors"),
+        db.query("SELECT id, course_id, faculty_id, title FROM assignments ORDER BY created_at DESC"),
+        db.query("SELECT id, assignment_id, course_id, receipt_id, status, submitted_at FROM submissions ORDER BY submitted_at DESC"),
+        db.query("SELECT submission_id, faculty_id, marks_obtained, max_marks, percentage, feedback, graded_at FROM grades"),
+        db.query("SELECT * FROM portal_feedback ORDER BY created_at DESC LIMIT 200").catch(() => [[]]),
+      ]);
+
+      const deptMap = new Map<string, any>(deptRows.map((d: any) => [d.id, d]));
+      const userMap = new Map<string, any>(userRows.map((u: any) => [u.id, u]));
+      const courseInst = new Map<string, string[]>();
+      ciRows.forEach((r: any) => {
+        const list = courseInst.get(r.course_id) || [];
+        list.push(r.faculty_id);
+        courseInst.set(r.course_id, list);
+      });
+
+      const courses = courseRows.map((c: any) => {
+        const dept = deptMap.get(c.department_id);
+        const fIds = courseInst.get(c.id) || [];
+        const fNames = fIds.map((fid) => userMap.get(fid)?.name).filter(Boolean);
+        return {
+          id: c.id,
+          courseCode: c.course_code,
+          code: c.course_code,
+          courseName: c.course_name,
+          title: c.course_name,
+          departmentId: c.department_id,
+          departmentCode: dept?.code,
+          departmentName: dept?.name,
+          semester: c.semester,
+          academicYear: c.academic_year,
+          facultyId: fIds[0] || "",
+          facultyIds: fIds,
+          facultyName: fNames[0] || "",
+          facultyNames: fNames,
+          enrolledStudentIds: [],
+          description: c.description || "",
+          credits: c.credits,
+          status: c.status,
+          documents: [],
+        };
+      });
+
+      const courseMap = new Map<string, any>(courses.map((c: any) => [c.id, c]));
+      const asgMap = new Map<string, any>(asgRows.map((a: any) => [a.id, a]));
+      const gradeBySub = new Map<string, any>();
+      gradeRows.forEach((g: any) => {
+        const fac = userMap.get(g.faculty_id);
+        gradeBySub.set(g.submission_id, {
+          marksObtained: Number(g.marks_obtained),
+          maxMarks: Number(g.max_marks),
+          percentage: Number(g.percentage),
+          feedback: g.feedback || "",
+          facultyName: fac?.name || "Faculty",
+          gradedAt: toIsoString(g.graded_at),
+        });
+      });
+
+      const submissions = subRows.map((s: any) => {
+        const c = courseMap.get(s.course_id);
+        const a = asgMap.get(s.assignment_id);
+        return {
+          id: s.id,
+          assignmentId: s.assignment_id,
+          assignmentTitle: a?.title || "Assignment",
+          courseId: s.course_id,
+          courseCode: c?.courseCode || "",
+          courseName: c?.courseName || "",
+          receiptId: s.receipt_id,
+          status: s.status,
+          submittedAt: toIsoString(s.submitted_at),
+          facultyName: c?.facultyName || "",
+          grade: gradeBySub.get(s.id),
+        };
+      });
+
+      return {
+        mode: "mysql",
+        payload: {
+          departments: deptRows,
+          users: userRows,
+          courses,
+          assignments: asgRows,
+          submissions,
+          portalFeedback: (feedbackRows || []).map((f: any) => formatPortalFeedbackRow(f)),
+        },
+      };
+    } catch {
+      markMysqlUnavailable();
+      return {
+        mode: "local-store",
+        payload: getSanitizedBootstrapFromLocalStore(),
+      };
+    }
+  }
+
+  router.get("/live-activity", async (_req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    res.setHeader("Pragma", "no-cache");
+    const { mode, payload } = await loadLiveSnapshotFromStoreOrMysql();
+    const liveActivity = buildPublicLiveActivity(payload);
+    return res.json({ success: true, mode, data: liveActivity });
+  });
+
+  router.get("/feedback", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+    const { payload } = await loadLiveSnapshotFromStoreOrMysql();
+    const scoped = scopePortalFeedback(payload.portalFeedback, req.authUser);
+    return res.json({ success: true, feedbacks: scoped });
+  });
+
+  router.post("/feedback", async (req, res) => {
+    try {
+      const body = req.body || {};
+      const rawMessage = String(body.message || "")
+        .replace(/<[^>]*>/g, "")
+        .trim();
+      if (rawMessage.length < 3 || rawMessage.length > 1000) {
+        return res.status(400).json({
+          success: false,
+          error: "Feedback message must be between 3 and 1000 characters.",
+        });
+      }
+
+      const ALLOWED_CATEGORIES = new Set([
+        "faculty_review",
+        "course_quality",
+        "assignment_clarity",
+        "portal_experience",
+        "faculty_note",
+      ]);
+      const category = ALLOWED_CATEGORIES.has(String(body.category || ""))
+        ? String(body.category)
+        : req.authUser?.role === "faculty"
+        ? "faculty_note"
+        : "faculty_review";
+
+      const ratingNum = Math.min(5, Math.max(1, Math.round(Number(body.rating) || 5)));
+      const isAnonymous = Boolean(body.isAnonymous);
+
+      if (!req.authUser) {
+        const challengeCheck = verifyHumanChallenge({
+          challengeToken: body.challengeToken,
+          challengeAnswer: body.challengeAnswer,
+          honeypot: body.honeypot,
+          clientIp: extractClientIp(req),
+        });
+        if (!challengeCheck.valid) {
+          return res.status(400).json({
+            success: false,
+            error: challengeCheck.error || "Please complete the human verification check first.",
+          });
+        }
+      }
+
+      const store = getLocalStore();
+      const courseId = String(body.courseId || "").trim() || undefined;
+      let courseCode = String(body.courseCode || "").trim() || undefined;
+      let courseName = String(body.courseName || "").trim() || undefined;
+      let facultyId = String(body.facultyId || "").trim() || undefined;
+      let facultyName = String(body.facultyName || "").trim() || undefined;
+
+      if (courseId) {
+        let matchedCourse = store.courses.find((c) => c.id === courseId);
+        if (!matchedCourse && (await isMysqlAvailable())) {
+          try {
+            const db = getDbPool();
+            const [cRows]: any = await db.query(
+              "SELECT id, course_code, course_name FROM courses WHERE id = ? LIMIT 1",
+              [courseId]
+            );
+            if (cRows.length > 0) {
+              matchedCourse = {
+                id: cRows[0].id,
+                courseCode: cRows[0].course_code,
+                courseName: cRows[0].course_name,
+              };
+            }
+          } catch {}
+        }
+        if (matchedCourse) {
+          courseCode = courseCode || matchedCourse.courseCode || matchedCourse.code;
+          courseName = courseName || matchedCourse.courseName || matchedCourse.title;
+          facultyId = facultyId || matchedCourse.facultyId || matchedCourse.facultyIds?.[0];
+          facultyName = facultyName || matchedCourse.facultyName || matchedCourse.facultyNames?.[0];
+        }
+      }
+
+      if (facultyId && !facultyName) {
+        const matchedFac = store.users.find((u) => u.id === facultyId);
+        if (matchedFac) {
+          facultyName = matchedFac.name;
+        } else if (await isMysqlAvailable()) {
+          try {
+            const db = getDbPool();
+            const [uRows]: any = await db.query("SELECT name FROM users WHERE id = ? LIMIT 1", [facultyId]);
+            if (uRows.length > 0) facultyName = uRows[0].name;
+          } catch {}
+        }
+      }
+
+      const rawAuthorName = req.authUser
+        ? req.authUser.name
+        : String(body.authorName || "Campus Visitor")
+            .replace(/<[^>]*>/g, "")
+            .trim()
+            .slice(0, 80) || "Campus Visitor";
+      const authorRole = req.authUser ? req.authUser.role : "visitor";
+      const nowIso = new Date().toISOString();
+      const id =
+        typeof body.id === "string" && /^fb-[a-zA-Z0-9_-]{4,48}$/.test(body.id)
+          ? body.id
+          : `fb-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`;
+
+      const record = {
+        id,
+        authorId: req.authUser ? req.authUser.id : null,
+        authorName: rawAuthorName,
+        authorRole,
+        courseId,
+        courseCode,
+        courseName,
+        facultyId,
+        facultyName,
+        category,
+        rating: ratingNum,
+        message: rawMessage,
+        isAnonymous,
+        createdAt: nowIso,
+      };
+
+      if (await isMysqlAvailable()) {
+        try {
+          await ensurePortalFeedbackTable();
+          const db = getDbPool();
+          await db.query(
+            `INSERT INTO portal_feedback (
+              id, author_id, author_name, author_role, course_id, course_code, course_name,
+              faculty_id, faculty_name, category, rating, message, is_anonymous, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+            [
+              record.id,
+              record.authorId,
+              record.authorName,
+              record.authorRole,
+              record.courseId || null,
+              record.courseCode || null,
+              record.courseName || null,
+              record.facultyId || null,
+              record.facultyName || null,
+              record.category,
+              record.rating,
+              record.message,
+              record.isAnonymous ? 1 : 0,
+              toMysqlDatetime(nowIso),
+            ]
+          );
+          if (facultyId && (!req.authUser || req.authUser.id !== facultyId)) {
+            const notifId = `notif-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`;
+            await db.query(
+              `INSERT INTO notifications (id, user_id, role_scope, title, message, type, is_read, action_tab, created_at)
+               VALUES (?, ?, 'faculty', ?, ?, 'announcement', 0, 'feedback', ?)`,
+              [
+                notifId,
+                facultyId,
+                `New Feedback (${ratingNum}/5 ★)${courseCode ? ` • ${courseCode}` : ""}`,
+                rawMessage.slice(0, 180),
+                toMysqlDatetime(nowIso),
+              ]
+            ).catch(() => {});
+          }
+        } catch (err) {
+          console.warn("[PortalFeedback] MySQL insert fallback to localStore:", (err as any)?.message || err);
+        }
+      }
+
+      store.portalFeedback = Array.isArray(store.portalFeedback) ? store.portalFeedback : [];
+      store.portalFeedback.unshift(record);
+      if (facultyId && (!req.authUser || req.authUser.id !== facultyId)) {
+        store.notifications.unshift({
+          id: `notif-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
+          userId: facultyId,
+          roleScope: "faculty",
+          title: `New Feedback (${ratingNum}/5 ★)${courseCode ? ` • ${courseCode}` : ""}`,
+          message: rawMessage.slice(0, 180),
+          type: "announcement",
+          isRead: false,
+          actionTab: "feedback",
+          createdAt: nowIso,
+        });
+      }
+      saveLocalStore();
+
+      return res.status(201).json({
+        success: true,
+        feedback: maskFeedbackForRole(record, req.authUser),
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || "Failed to save feedback.",
+      });
+    }
+  });
+
+  router.post("/feedback/:id/reply", requireRole("admin", "faculty"), async (req, res) => {
+    try {
+      const authUser = req.authUser!;
+      const feedbackId = String(req.params.id || "").trim();
+      const replyText = String(req.body?.reply || "")
+        .replace(/<[^>]*>/g, "")
+        .trim();
+      if (replyText.length < 2 || replyText.length > 1000) {
+        return res.status(400).json({
+          success: false,
+          error: "Reply must be between 2 and 1000 characters.",
+        });
+      }
+
+      const nowIso = new Date().toISOString();
+      let updatedItem: any = null;
+
+      if (await isMysqlAvailable()) {
+        try {
+          await ensurePortalFeedbackTable();
+          const db = getDbPool();
+          const [rows]: any = await db.query("SELECT * FROM portal_feedback WHERE id = ? LIMIT 1", [feedbackId]);
+          if (rows.length > 0) {
+            await db.query(
+              `UPDATE portal_feedback
+               SET faculty_reply = ?, replied_by_id = ?, replied_by_name = ?, replied_at = ?
+               WHERE id = ?`,
+              [replyText, authUser.id, authUser.name, toMysqlDatetime(nowIso), feedbackId]
+            );
+            updatedItem = formatPortalFeedbackRow({
+              ...rows[0],
+              faculty_reply: replyText,
+              replied_by_id: authUser.id,
+              replied_by_name: authUser.name,
+              replied_at: nowIso,
+            });
+            if (rows[0].author_id && rows[0].author_id !== authUser.id) {
+              await db.query(
+                `INSERT INTO notifications (id, user_id, role_scope, title, message, type, is_read, action_tab, created_at)
+                 VALUES (?, ?, 'student', ?, ?, 'announcement', 0, 'feedback', ?)`,
+                [
+                  `notif-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
+                  rows[0].author_id,
+                  `Faculty Reply from ${authUser.name}`,
+                  replyText.slice(0, 180),
+                  toMysqlDatetime(nowIso),
+                ]
+              ).catch(() => {});
+            }
+          }
+        } catch {}
+      }
+
+      const store = getLocalStore();
+      const idx = (store.portalFeedback || []).findIndex((f) => f.id === feedbackId);
+      if (idx >= 0) {
+        store.portalFeedback[idx] = {
+          ...store.portalFeedback[idx],
+          facultyReply: replyText,
+          repliedById: authUser.id,
+          repliedByName: authUser.name,
+          repliedAt: nowIso,
+        };
+        updatedItem = formatPortalFeedbackRow(store.portalFeedback[idx]);
+        if (store.portalFeedback[idx].authorId && store.portalFeedback[idx].authorId !== authUser.id) {
+          store.notifications.unshift({
+            id: `notif-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
+            userId: store.portalFeedback[idx].authorId,
+            roleScope: "student",
+            title: `Faculty Reply from ${authUser.name}`,
+            message: replyText.slice(0, 180),
+            type: "announcement",
+            isRead: false,
+            actionTab: "feedback",
+            createdAt: nowIso,
+          });
+        }
+        saveLocalStore();
+      }
+
+      if (!updatedItem) {
+        return res.status(404).json({ success: false, error: "Feedback entry not found." });
+      }
+
+      return res.json({
+        success: true,
+        feedback: maskFeedbackForRole(updatedItem, authUser),
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || "Failed to publish reply.",
+      });
+    }
+  });
+
+  router.delete("/feedback/:id", requireAuth, async (req, res) => {
+    try {
+      const authUser = req.authUser!;
+      const feedbackId = String(req.params.id || "").trim();
+      const store = getLocalStore();
+      const existingLocal = (store.portalFeedback || []).find((f) => f.id === feedbackId);
+
+      if (await isMysqlAvailable()) {
+        try {
+          await ensurePortalFeedbackTable();
+          const db = getDbPool();
+          const [rows]: any = await db.query(
+            "SELECT id, author_id FROM portal_feedback WHERE id = ? LIMIT 1",
+            [feedbackId]
+          );
+          if (rows.length > 0) {
+            if (authUser.role !== "admin" && rows[0].author_id !== authUser.id) {
+              return res.status(403).json({ success: false, error: "Forbidden." });
+            }
+            await db.query("DELETE FROM portal_feedback WHERE id = ?", [feedbackId]);
+          }
+        } catch {}
+      }
+
+      if (existingLocal && authUser.role !== "admin" && existingLocal.authorId !== authUser.id) {
+        return res.status(403).json({ success: false, error: "Forbidden." });
+      }
+      store.portalFeedback = (store.portalFeedback || []).filter((f) => f.id !== feedbackId);
+      saveLocalStore();
+      return res.json({ success: true });
+    } catch (err: any) {
+      return res.status(500).json({
+        success: false,
+        error: err?.message || "Failed to delete feedback.",
       });
     }
   });

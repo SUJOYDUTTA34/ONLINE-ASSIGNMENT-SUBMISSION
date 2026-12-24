@@ -277,6 +277,62 @@ export interface EmailTemplate {
   lastUpdated: string;
 }
 
+export interface PortalFeedback {
+  id: string;
+  authorId?: string | null;
+  authorName: string;
+  authorRole: UserRole | 'visitor';
+  authorLabel?: string;
+  courseId?: string;
+  courseCode?: string;
+  courseName?: string;
+  facultyId?: string;
+  facultyName?: string;
+  category: 'faculty_review' | 'course_quality' | 'assignment_clarity' | 'portal_experience' | 'faculty_note';
+  rating: number;
+  message: string;
+  isAnonymous?: boolean;
+  facultyReply?: string;
+  repliedById?: string;
+  repliedByName?: string;
+  repliedAt?: string;
+  source?: 'portal_feedback' | 'grade_review';
+  createdAt: string;
+}
+
+export interface PublicSubmissionActivity {
+  id: string;
+  courseId: string;
+  courseCode: string;
+  courseName: string;
+  assignmentTitle: string;
+  receiptId: string;
+  status: 'submitted' | 'late' | 'graded' | 'resubmission_requested';
+  submittedAt: string;
+  marksObtained?: number;
+  maxMarks?: number;
+  percentage?: number;
+  hasFeedback?: boolean;
+  feedbackSummary?: string;
+  facultyName?: string;
+  gradedAt?: string;
+}
+
+export interface PublicLiveActivityPayload {
+  updatedAt: string;
+  stats: {
+    totalStudents: number;
+    totalFaculty: number;
+    totalCourses: number;
+    totalAssignments: number;
+    totalSubmissions: number;
+    totalFeedback: number;
+  };
+  courses: Course[];
+  submissions: PublicSubmissionActivity[];
+  feedbacks: PortalFeedback[];
+}
+
 export interface PortalStatistics {
   totalStudents: number;
   totalFaculty: number;

@@ -1,15 +1,22 @@
 package edu.scholaris.portal.ui.navigation
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -17,9 +24,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -27,31 +35,35 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import edu.scholaris.portal.data.api.AssignmentDto
 import edu.scholaris.portal.data.repository.AuthRepository
 import edu.scholaris.portal.data.repository.PortalRepository
 import edu.scholaris.portal.ui.components.BottomTab
-import edu.scholaris.portal.ui.components.ExpandableFabMenu
-import edu.scholaris.portal.ui.components.OcrScannerDialog
+import edu.scholaris.portal.ui.components.ContactAuthoritySheet
+import edu.scholaris.portal.ui.components.NotificationsSheet
 import edu.scholaris.portal.ui.components.ScholarisBottomBar
+import edu.scholaris.portal.ui.components.ScholarisTopHeader
 import edu.scholaris.portal.ui.screens.assignments.AssignmentDetailScreen
 import edu.scholaris.portal.ui.screens.assignments.AssignmentDetailViewModel
 import edu.scholaris.portal.ui.screens.auth.CreateAccountScreen
 import edu.scholaris.portal.ui.screens.auth.CreateAccountViewModel
 import edu.scholaris.portal.ui.screens.auth.SignInScreen
 import edu.scholaris.portal.ui.screens.auth.SignInViewModel
+import edu.scholaris.portal.ui.screens.courses.CoursesScreen
 import edu.scholaris.portal.ui.screens.dashboard.AdminDashboard
 import edu.scholaris.portal.ui.screens.dashboard.DashboardScreen
 import edu.scholaris.portal.ui.screens.dashboard.DashboardViewModel
 import edu.scholaris.portal.ui.screens.dashboard.FacultyDashboard
+import edu.scholaris.portal.ui.screens.feedback.FeedbackHubScreen
 import edu.scholaris.portal.ui.screens.profile.ProfileScreen
 import edu.scholaris.portal.ui.screens.settings.SettingsScreen
 import edu.scholaris.portal.ui.screens.splash.SplashScreen
 import edu.scholaris.portal.ui.screens.tasks.TasksScreen
+import edu.scholaris.portal.ui.theme.ScholarisBackground
+import edu.scholaris.portal.ui.theme.ScholarisError
+import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
 import edu.scholaris.portal.ui.update.AppUpdateViewModel
 import edu.scholaris.portal.ui.update.UpdateBanner
 import edu.scholaris.portal.ui.update.UpdateDialog
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 sealed class Screen(val route: String) {
@@ -71,23 +83,27 @@ fun NavGraph(
     authRepository: AuthRepository,
     portalRepository: PortalRepository
 ) {
+    val scope = rememberCoroutineScope()
     val updates: AppUpdateViewModel = viewModel()
     UpdateDialog(updates)
+
     NavHost(
         navController = navController,
         startDestination = Screen.Splash.route,
         enterTransition = { fadeIn(animationSpec = tween(250)) },
-        exitTransition = { fadeOut(animationSpec = tween(250)) }
+        exitTransition = { fadeOut(animationSpec = tween(200)) }
     ) {
         composable(Screen.Splash.route) {
             SplashScreen(
                 onSplashFinished = {
-                    if (authRepository.isLoggedIn()) {
-                        navController.navigate(Screen.MainHost.route) {
-                            popUpTo(Screen.Splash.route) { inclusive = true }
+                    scope.launch {
+                        val validSession = if (authRepository.isLoggedIn()) {
+                            authRepository.checkSessionWithServer()
+                        } else {
+                            false
                         }
-                    } else {
-                        navController.navigate(Screen.SignIn.route) {
+                        val dest = if (validSession) Screen.MainHost.route else Screen.SignIn.route
+                        navController.navigate(dest) {
                             popUpTo(Screen.Splash.route) { inclusive = true }
                         }
                     }
@@ -126,20 +142,20 @@ fun NavGraph(
         }
 
         composable(Screen.MainHost.route) {
-            MainHostContainer(
+            MainPortalHost(
                 updates = updates,
                 authRepository = authRepository,
                 portalRepository = portalRepository,
-                onNavigateToAssignment = { assignment ->
-                    navController.navigate(Screen.AssignmentDetail.createRoute(assignment.id))
-                },
-                onNavigateToSettings = {
-                    navController.navigate(Screen.Settings.route)
+                onOpenSettings = { navController.navigate(Screen.Settings.route) },
+                onOpenAssignment = { asgId ->
+                    navController.navigate(Screen.AssignmentDetail.createRoute(asgId))
                 },
                 onSignOut = {
-                    authRepository.logout()
-                    navController.navigate(Screen.SignIn.route) {
-                        popUpTo(Screen.MainHost.route) { inclusive = true }
+                    scope.launch {
+                        authRepository.logoutRemote()
+                        navController.navigate(Screen.SignIn.route) {
+                            popUpTo(0) { inclusive = true }
+                        }
                     }
                 }
             )
@@ -152,9 +168,11 @@ fun NavGraph(
                 portalRepository = portalRepository,
                 onBackClick = { navController.popBackStack() },
                 onSignOut = {
-                    authRepository.logout()
-                    navController.navigate(Screen.SignIn.route) {
-                        popUpTo(Screen.Settings.route) { inclusive = true }
+                    scope.launch {
+                        authRepository.logoutRemote()
+                        navController.navigate(Screen.SignIn.route) {
+                            popUpTo(0) { inclusive = true }
+                        }
                     }
                 }
             )
@@ -165,153 +183,186 @@ fun NavGraph(
             arguments = listOf(navArgument("assignmentId") { type = NavType.StringType })
         ) { backStackEntry ->
             val assignmentId = backStackEntry.arguments?.getString("assignmentId") ?: ""
-            val cachedData = portalRepository.getCachedData()
-            val assignment = cachedData?.assignments?.firstOrNull { it.id == assignmentId }
-                ?: AssignmentDto(id = assignmentId, title = "Coursework Assignment")
-
+            val cachedAssignment = portalRepository.getCachedData()?.assignments?.find { it.id == assignmentId }
             val detailVm = remember { AssignmentDetailViewModel(authRepository, portalRepository) }
 
-            AssignmentDetailScreen(
-                assignment = assignment,
-                viewModel = detailVm,
-                onBackClick = { navController.popBackStack() }
-            )
+            if (cachedAssignment != null) {
+                AssignmentDetailScreen(
+                    assignment = cachedAssignment,
+                    viewModel = detailVm,
+                    onBackClick = { navController.popBackStack() }
+                )
+            } else {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = androidx.compose.ui.Alignment.Center
+                ) {
+                    TextButton(onClick = { navController.popBackStack() }) {
+                        Text("Assignment not found • Tap to go back")
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-fun MainHostContainer(
+private fun MainPortalHost(
     updates: AppUpdateViewModel,
     authRepository: AuthRepository,
     portalRepository: PortalRepository,
-    onNavigateToAssignment: (AssignmentDto) -> Unit,
-    onNavigateToSettings: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenAssignment: (String) -> Unit,
     onSignOut: () -> Unit
 ) {
     var selectedTab by remember { mutableStateOf(BottomTab.HOME) }
-    var showOcrScannerDialog by remember { mutableStateOf(false) }
     val dashboardVm = remember { DashboardViewModel(authRepository, portalRepository) }
-    val currentUser = authRepository.getCurrentUser()
+    val user = dashboardVm.currentUser
     val snackbarHostState = remember { SnackbarHostState() }
-    val coroutineScope = rememberCoroutineScope()
 
-    // Real-Time Session Monitoring
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(12000)
-            val isValid = authRepository.checkSessionWithServer()
-            if (!isValid) {
-                onSignOut()
-                break
-            }
+    var showNotificationsSheet by remember { mutableStateOf(false) }
+    var showContactSheet by remember { mutableStateOf(false) }
+
+    LaunchedEffect(dashboardVm.noticeMessage, dashboardVm.errorMessage) {
+        val msg = dashboardVm.noticeMessage ?: dashboardVm.errorMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            dashboardVm.clearBanners()
         }
     }
 
-    val showNotice: (String) -> Unit = { message ->
-        coroutineScope.launch {
-            snackbarHostState.showSnackbar(
-                message = message,
-                duration = SnackbarDuration.Short
-            )
-        }
+    if (showNotificationsSheet) {
+        NotificationsSheet(
+            notifications = dashboardVm.notifications,
+            onMarkRead = { dashboardVm.markNotificationRead(it) },
+            onMarkAllRead = { dashboardVm.markAllNotificationsRead() },
+            onDelete = { dashboardVm.deleteNotification(it) },
+            onDismiss = { showNotificationsSheet = false }
+        )
+    }
+
+    if (showContactSheet) {
+        ContactAuthoritySheet(
+            user = user,
+            viewModel = dashboardVm,
+            onDismiss = { showContactSheet = false }
+        )
     }
 
     Scaffold(
-        topBar = {
-            if (selectedTab == BottomTab.HOME && currentUser?.role in listOf("admin", "faculty")) {
-                UpdateBanner(updates)
+        containerColor = ScholarisBackground,
+        snackbarHost = {
+            SnackbarHost(hostState = snackbarHostState) { data ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (data.visuals.message.contains("fail", true) || data.visuals.message.contains("error", true)) {
+                        ScholarisError
+                    } else {
+                        ScholarisSuccessDark
+                    },
+                    modifier = Modifier.padding(12.dp)
+                ) {
+                    Text(
+                        text = data.visuals.message,
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                    )
+                }
             }
+        },
+        topBar = {
+            ScholarisTopHeader(
+                user = user,
+                unreadCount = dashboardVm.unreadNotificationCount,
+                isSyncing = dashboardVm.isLoading || dashboardVm.isActionRunning,
+                onRefreshClick = { dashboardVm.loadPortalData(forceRefresh = true) },
+                onNotificationsClick = { showNotificationsSheet = true },
+                onContactSupportClick = { showContactSheet = true },
+                onSettingsClick = onOpenSettings
+            )
         },
         bottomBar = {
             ScholarisBottomBar(
                 currentTab = selectedTab,
+                role = user?.role,
                 onTabSelected = { selectedTab = it }
             )
-        },
-        snackbarHost = { SnackbarHost(snackbarHostState) }
+        }
     ) { paddingValues ->
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            when (selectedTab) {
-                BottomTab.HOME -> {
-                    when (currentUser?.role) {
-                        "faculty" -> {
-                            FacultyDashboard(
-                                viewModel = dashboardVm,
-                                onNavigateToAssignment = onNavigateToAssignment,
-                                onShowNotice = showNotice
-                            )
-                        }
-                        "admin" -> {
-                            AdminDashboard(
-                                viewModel = dashboardVm,
-                                onShowNotice = showNotice
-                            )
-                        }
-                        else -> {
-                            DashboardScreen(
-                                updates = updates,
-                                viewModel = dashboardVm,
-                                onAssignmentClick = onNavigateToAssignment,
-                                onSwipeReminderNotice = {
-                                    showNotice("Reminders feature is not available on current backend.")
-                                }
-                            )
-                        }
+            if (selectedTab == BottomTab.HOME) UpdateBanner(updates)
+            AnimatedContent(
+                targetState = selectedTab,
+                transitionSpec = {
+                    fadeIn(tween(220)).togetherWith(fadeOut(tween(150)))
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                label = "BottomTabContent"
+            ) { tab ->
+                when (tab) {
+                    BottomTab.HOME -> when (user?.role) {
+                        "admin" -> AdminDashboard(
+                            viewModel = dashboardVm,
+                            initialSection = "overview",
+                            onShowNotice = { dashboardVm.showNotice(it) }
+                        )
+                        "faculty" -> FacultyDashboard(
+                            viewModel = dashboardVm,
+                            onNavigateToAssignment = { asg -> onOpenAssignment(asg.id) },
+                            onShowNotice = { dashboardVm.showNotice(it) },
+                            initialSection = "analytics"
+                        )
+                        else -> DashboardScreen(
+                            viewModel = dashboardVm,
+                            onAssignmentClick = { asg -> onOpenAssignment(asg.id) },
+                            onSwipeReminderNotice = { dashboardVm.showNotice("Open task to upload & receive instant receipt.") },
+                            onNavigateTab = { selectedTab = it }
+                        )
                     }
-                }
-                BottomTab.TASKS -> {
-                    TasksScreen(
+
+                    BottomTab.COURSES -> CoursesScreen(
                         viewModel = dashboardVm,
-                        onAssignmentClick = onNavigateToAssignment,
-                        onSwipeReminderNotice = {
-                            showNotice("Reminders feature is not available on current backend.")
+                        onOpenCourseTasks = { course ->
+                            dashboardVm.selectedCourseIdFilter = course.id
+                            selectedTab = BottomTab.TASKS
                         }
                     )
-                }
-                BottomTab.PROFILE -> {
-                    ProfileScreen(
-                        user = currentUser,
-                        onOpenSettings = onNavigateToSettings,
+
+                    BottomTab.TASKS -> when (user?.role) {
+                        "admin" -> AdminDashboard(
+                            viewModel = dashboardVm,
+                            initialSection = "users",
+                            onShowNotice = { dashboardVm.showNotice(it) }
+                        )
+                        "faculty" -> FacultyDashboard(
+                            viewModel = dashboardVm,
+                            onNavigateToAssignment = { asg -> onOpenAssignment(asg.id) },
+                            onShowNotice = { dashboardVm.showNotice(it) },
+                            initialSection = "queue"
+                        )
+                        else -> TasksScreen(
+                            viewModel = dashboardVm,
+                            onAssignmentClick = { asg -> onOpenAssignment(asg.id) },
+                            onSwipeReminderNotice = { dashboardVm.showNotice("Tap card to upload coursework or inspect receipt.") }
+                        )
+                    }
+
+                    BottomTab.FEEDBACK -> FeedbackHubScreen(viewModel = dashboardVm)
+
+                    BottomTab.PROFILE -> ProfileScreen(
+                        user = user,
+                        viewModel = dashboardVm,
+                        onOpenSettings = onOpenSettings,
                         onSignOut = onSignOut
                     )
                 }
-            }
-
-            // Expandable Floating Action Menu
-            ExpandableFabMenu(
-                onUploadClick = {
-                    val firstAssignment = dashboardVm.assignments.firstOrNull()
-                    if (firstAssignment != null) {
-                        onNavigateToAssignment(firstAssignment)
-                    } else {
-                        showNotice("No active assignments available for upload.")
-                    }
-                },
-                onRefreshClick = {
-                    dashboardVm.refresh()
-                    showNotice("Refreshing portal data...")
-                },
-                onScanClick = {
-                    showOcrScannerDialog = true
-                },
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 16.dp, bottom = 16.dp)
-            )
-
-            // Global OCR Document Text Scanner Dialog
-            if (showOcrScannerDialog) {
-                OcrScannerDialog(
-                    onDismiss = { showOcrScannerDialog = false },
-                    onTextExtracted = { text ->
-                        showNotice("Scanned ${text.length} chars of coursework text with ML Kit OCR.")
-                    }
-                )
             }
         }
     }

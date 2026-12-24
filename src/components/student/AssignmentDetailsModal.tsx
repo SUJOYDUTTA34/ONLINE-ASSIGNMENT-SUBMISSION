@@ -210,10 +210,17 @@ export const AssignmentDetailsModal: React.FC<AssignmentDetailsModalProps> = ({
                       </div>
                     </div>
                     {res.url ? (
-                      <button type="button" onClick={() => downloadPortalFile(res.url!, res.name)} className="px-3 py-1 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs text-blue-600 dark:text-blue-400 flex items-center gap-1">
-                        <Download className="w-3.5 h-3.5" /> Download
+                      <button
+                        type="button"
+                        onClick={() => downloadPortalFile(res.url!, res.name)}
+                        className="px-3 py-1 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs text-blue-600 dark:text-blue-400 flex items-center gap-1"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        Download
                       </button>
-                    ) : <span className="text-xs text-slate-500 dark:text-slate-400">File unavailable</span>}
+                    ) : (
+                      <span className="text-xs text-slate-500 dark:text-slate-400">File unavailable</span>
+                    )}
                   </div>
                 ))}
               </div>

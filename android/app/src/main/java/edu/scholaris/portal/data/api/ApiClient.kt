@@ -1,5 +1,6 @@
 package edu.scholaris.portal.data.api
 
+import com.google.gson.GsonBuilder
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.logging.HttpLoggingInterceptor
@@ -8,7 +9,7 @@ import retrofit2.converter.gson.GsonConverterFactory
 import java.util.concurrent.TimeUnit
 
 object ApiClient {
-    private const val DEFAULT_BASE_URL = "https://online-assignment-submission-n17w.onrender.com/"
+    const val BASE_URL = "https://online-assignment-submission-n17w.onrender.com/"
 
     @Volatile
     private var authToken: String? = null
@@ -23,35 +24,47 @@ object ApiClient {
         val original = chain.request()
         val builder = original.newBuilder()
             .header("Accept", "application/json")
-            .header("X-Scholaris-Client", "Scholaris-Android-Native/1.0.0")
+            .header("X-Scholaris-Platform", "android-native")
 
-        authToken?.let { token ->
-            if (token.isNotBlank()) {
-                builder.header("Authorization", "Bearer $token")
-            }
+        val token = authToken
+        if (!token.isNullOrBlank()) {
+            builder.header("Authorization", "Bearer $token")
         }
 
         chain.proceed(builder.build())
     }
 
     private val loggingInterceptor = HttpLoggingInterceptor().apply {
-        level = HttpLoggingInterceptor.Level.BODY
+        level = HttpLoggingInterceptor.Level.BASIC
     }
 
-    private val okHttpClient = OkHttpClient.Builder()
+    val okHttpClient: OkHttpClient = OkHttpClient.Builder()
         .addInterceptor(authInterceptor)
         .addInterceptor(loggingInterceptor)
         .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
         .writeTimeout(60, TimeUnit.SECONDS)
         .build()
 
+    private val gson = GsonBuilder()
+        .setLenient()
+        .create()
+
     val apiService: ScholarisApiService by lazy {
         Retrofit.Builder()
-            .baseUrl(DEFAULT_BASE_URL)
+            .baseUrl(BASE_URL)
             .client(okHttpClient)
-            .addConverterFactory(GsonConverterFactory.create())
+            .addConverterFactory(GsonConverterFactory.create(gson))
             .build()
             .create(ScholarisApiService::class.java)
+    }
+
+    fun resolveAbsoluteUrl(pathOrUrl: String): String {
+        val trimmed = pathOrUrl.trim()
+        return if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+            trimmed
+        } else {
+            BASE_URL.trimEnd('/') + "/" + trimmed.trimStart('/')
+        }
     }
 }

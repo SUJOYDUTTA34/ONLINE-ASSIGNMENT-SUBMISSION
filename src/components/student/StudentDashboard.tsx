@@ -24,6 +24,7 @@ import {
   Receipt,
   X,
   FileCheck,
+  MessageSquare,
 } from 'lucide-react';
 import { ReceiptModal } from '../common/ReceiptModal';
 
@@ -34,6 +35,7 @@ interface StudentDashboardProps {
   onViewSubmissionsTab: () => void;
   onViewGradesTab: () => void;
   onViewCoursesTab?: () => void;
+  onViewFeedbackTab?: () => void;
 }
 
 export const StudentDashboard: React.FC<StudentDashboardProps> = ({
@@ -43,6 +45,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   onViewSubmissionsTab,
   onViewGradesTab,
   onViewCoursesTab,
+  onViewFeedbackTab,
 }) => {
   const { user } = useAuth();
   const { notifications, unreadCount } = useNotifications();
@@ -196,6 +199,18 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                 </span>
               )}
             </motion.button>
+            {onViewFeedbackTab && (
+              <motion.button
+                whileHover={{ scale: 1.03 }}
+                whileTap={{ scale: 0.97 }}
+                id="student-view-feedback-cta"
+                onClick={onViewFeedbackTab}
+                className="px-3.5 py-2.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-300/30 text-xs font-semibold text-white transition-all backdrop-blur-xs flex items-center gap-2 cursor-pointer"
+              >
+                <MessageSquare className="w-4 h-4 text-cyan-300" />
+                Feedback
+              </motion.button>
+            )}
           </div>
         </div>
       </motion.div>

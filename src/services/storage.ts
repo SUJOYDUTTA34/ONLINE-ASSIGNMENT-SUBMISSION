@@ -5,6 +5,8 @@ import {
   Assignment,
   Submission,
   Grade,
+  PortalFeedback,
+  PublicLiveActivityPayload,
   AppNotification,
   AuditLog,
   EmailTemplate,
@@ -37,6 +39,11 @@ import {
 } from '../lib/security';
 import {
   fetchBootstrapResponseDetailedFromApi,
+  fetchPublicLiveActivityFromApi,
+  fetchFeedbacksFromApi,
+  submitFeedbackToApi,
+  replyFeedbackToApi,
+  deleteFeedbackFromApi,
   fetchNotificationsFromServer,
   createNotificationOnServer,
   markNotificationReadOnServer,
@@ -65,6 +72,8 @@ const KEYS = {
   NOTIF_SYNC_GUARDS: 'oass_notif_sync_guards_v1',
   AUDIT_LOGS: 'oass_audit_logs_v1',
   EMAIL_TEMPLATES: 'oass_email_templates_v1',
+  FEEDBACK: 'oass_feedback_v1',
+  LIVE_ACTIVITY: 'oass_public_live_activity_v1',
   CURRENT_USER_ID: 'oass_current_user_id_v1',
   CURRENT_USER_SNAPSHOT: 'oass_current_user_snapshot_v1',
   PENDING_SUBMISSIONS: 'oass_pending_sync_submissions_v1',
@@ -420,6 +429,12 @@ export const storage = {
         if (!activeUid && !token) {
           if (data.departments.length > 0) setItem(KEYS.DEPARTMENTS, data.departments);
           if (data.courses.length > 0) setItem(KEYS.COURSES, data.courses);
+          if (Array.isArray(data.portalFeedback)) {
+            setItem(KEYS.FEEDBACK, data.portalFeedback);
+          }
+          if (data.liveActivity) {
+            setItem(KEYS.LIVE_ACTIVITY, data.liveActivity);
+          }
         } else if (activeUid && typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('oass:server-auth-invalid'));
         }
@@ -494,9 +509,16 @@ export const storage = {
       );
       setItem(KEYS.AUDIT_LOGS, data.auditLogs);
       if (data.emailTemplates.length > 0) setItem(KEYS.EMAIL_TEMPLATES, data.emailTemplates);
+      if (Array.isArray(data.portalFeedback)) {
+        setItem(KEYS.FEEDBACK, data.portalFeedback);
+      }
+      if (data.liveActivity) {
+        setItem(KEYS.LIVE_ACTIVITY, data.liveActivity);
+      }
 
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('oass:db-synced'));
+        window.dispatchEvent(new CustomEvent('oass:feedback-updated'));
       }
       return {
         ok: true,
@@ -2248,6 +2270,10 @@ export const storage = {
     submissions[index] = sub;
     setItem(KEYS.SUBMISSIONS, submissions);
     syncToApi(`/submissions/${submissionId}/grade`, 'POST', grade);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('oass:submissions-updated'));
+      window.dispatchEvent(new CustomEvent('oass:feedback-updated'));
+    }
 
     this.addAuditLog({
       userId: activeGrader.id,
@@ -2484,6 +2510,117 @@ export const storage = {
     setItem(KEYS.EMAIL_TEMPLATES, list);
     syncToApi('/email-templates', 'POST', savedTemplate);
     return savedTemplate;
+  },
+
+  // Real-time Public Live Activity & Interactive Feedback
+  getCachedPublicLiveActivity(): PublicLiveActivityPayload | null {
+    return getItem<PublicLiveActivityPayload | null>(KEYS.LIVE_ACTIVITY, null);
+  },
+
+  async fetchPublicLiveActivity(): Promise<PublicLiveActivityPayload | null> {
+    const live = await fetchPublicLiveActivityFromApi();
+    if (!live) return null;
+    setItem(KEYS.LIVE_ACTIVITY, live);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('oass:live-activity-updated', { detail: live }));
+    }
+    return live;
+  },
+
+  getFeedbacks(): PortalFeedback[] {
+    return getItem<PortalFeedback[]>(KEYS.FEEDBACK, []);
+  },
+
+  setFeedbacks(list: PortalFeedback[]): void {
+    setItem(KEYS.FEEDBACK, list);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('oass:feedback-updated'));
+    }
+  },
+
+  async refreshFeedbacksFromServer(): Promise<PortalFeedback[]> {
+    const fresh = await fetchFeedbacksFromApi();
+    if (fresh) {
+      this.setFeedbacks(fresh);
+      return fresh;
+    }
+    return this.getFeedbacks();
+  },
+
+  async submitFeedback(payload: {
+    authorName?: string;
+    courseId?: string;
+    courseCode?: string;
+    courseName?: string;
+    facultyId?: string;
+    facultyName?: string;
+    category: PortalFeedback['category'];
+    rating: number;
+    message: string;
+    isAnonymous?: boolean;
+    challengeToken?: string;
+    challengeAnswer?: string;
+    honeypot?: string;
+  }): Promise<{ success: boolean; feedback?: PortalFeedback; error?: string }> {
+    const res = await submitFeedbackToApi(payload);
+    if (res.success && res.feedback) {
+      const current = this.getFeedbacks().filter((f) => f.id !== res.feedback!.id);
+      this.setFeedbacks([res.feedback, ...current]);
+      void this.fetchPublicLiveActivity();
+      return res;
+    }
+    // If unauthenticated and server failed validation/human check, do NOT fake local save
+    if (!getServerAuthToken()) {
+      return res;
+    }
+    // For authenticated network outage fallback only
+    if (res.error && /Server rejected feedback/i.test(res.error)) {
+      return res;
+    }
+    const active = this.getCurrentUser();
+    if (!active) return res;
+    const localFb: PortalFeedback = {
+      id: `fb-${Date.now()}-${secureRandomHex(3)}`,
+      authorId: active.id,
+      authorName: active.name,
+      authorRole: active.role,
+      courseId: payload.courseId,
+      courseCode: payload.courseCode,
+      courseName: payload.courseName,
+      facultyId: payload.facultyId,
+      facultyName: payload.facultyName,
+      category: payload.category,
+      rating: Math.min(5, Math.max(1, Math.round(payload.rating || 5))),
+      message: sanitizeTextInput(payload.message),
+      isAnonymous: Boolean(payload.isAnonymous),
+      source: 'portal_feedback',
+      createdAt: new Date().toISOString(),
+    };
+    this.setFeedbacks([localFb, ...this.getFeedbacks()]);
+    return { success: true, feedback: localFb };
+  },
+
+  async replyToFeedback(
+    feedbackId: string,
+    reply: string
+  ): Promise<{ success: boolean; feedback?: PortalFeedback; error?: string }> {
+    const res = await replyFeedbackToApi(feedbackId, reply);
+    if (res.success && res.feedback) {
+      const list = this.getFeedbacks().map((f) => (f.id === feedbackId ? res.feedback! : f));
+      this.setFeedbacks(list);
+      void this.fetchPublicLiveActivity();
+      return res;
+    }
+    return res;
+  },
+
+  async deleteFeedback(feedbackId: string): Promise<{ success: boolean; error?: string }> {
+    const res = await deleteFeedbackFromApi(feedbackId);
+    if (res.success) {
+      this.setFeedbacks(this.getFeedbacks().filter((f) => f.id !== feedbackId));
+      void this.fetchPublicLiveActivity();
+    }
+    return res;
   },
 
   // System Stats

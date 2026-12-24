@@ -221,6 +221,8 @@ export function parseMobileDeepLink(rawUrl: string): MobileDeepLinkTarget | null
       ['grade', 'grades'],
       ['grades', 'grades'],
       ['grading', 'grading'],
+      ['feedback', 'feedback'],
+      ['faculty-feedback', 'feedback'],
       ['notifications', 'notifications'],
       ['courses', 'my-courses'],
       ['my-courses', 'my-courses'],

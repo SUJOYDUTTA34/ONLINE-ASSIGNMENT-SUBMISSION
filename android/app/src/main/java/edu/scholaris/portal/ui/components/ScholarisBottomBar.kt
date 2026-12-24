@@ -4,7 +4,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,14 +12,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Assignment
+import androidx.compose.material.icons.automirrored.filled.Assignment
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.RateReview
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -32,92 +37,133 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import edu.scholaris.portal.ui.animation.bounceClick
 import edu.scholaris.portal.ui.theme.ScholarisBorder
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
 import edu.scholaris.portal.ui.theme.ScholarisSurface
 import edu.scholaris.portal.ui.theme.ScholarisSurfaceVariant
 import edu.scholaris.portal.ui.theme.ScholarisTextSecondary
 
-enum class BottomTab(
-    val route: String,
-    val title: String,
-    val icon: ImageVector
-) {
-    HOME("home", "Home", Icons.Default.Home),
-    TASKS("tasks", "Tasks", Icons.Default.Assignment),
-    PROFILE("profile", "Profile", Icons.Default.Person)
+enum class BottomTab(val routeName: String) {
+    HOME("Home"),
+    COURSES("Courses"),
+    TASKS("Tasks"),
+    FEEDBACK("Feedback"),
+    PROFILE("Profile");
+
+    fun labelForRole(role: String?): String = when (this) {
+        HOME -> "Home"
+        COURSES -> if (role == "admin") "Catalog" else "Courses"
+        TASKS -> when (role) {
+            "faculty" -> "Grading"
+            "admin" -> "Console"
+            else -> "Tasks"
+        }
+        FEEDBACK -> "Feedback"
+        PROFILE -> "Profile"
+    }
+
+    fun iconForRole(role: String?): ImageVector = when (this) {
+        HOME -> Icons.Default.Home
+        COURSES -> Icons.Default.LibraryBooks
+        TASKS -> when (role) {
+            "faculty" -> Icons.Default.RateReview
+            "admin" -> Icons.Default.AdminPanelSettings
+            else -> Icons.AutoMirrored.Filled.Assignment
+        }
+        FEEDBACK -> Icons.Default.Forum
+        PROFILE -> Icons.Default.Person
+    }
 }
 
 @Composable
 fun ScholarisBottomBar(
     currentTab: BottomTab,
+    role: String? = "student",
     onTabSelected: (BottomTab) -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .height(72.dp),
+            .navigationBarsPadding(),
         color = ScholarisSurface,
-        shadowElevation = 8.dp,
-        border = androidx.compose.foundation.BorderStroke(1.dp, ScholarisBorder)
+        shadowElevation = 12.dp,
+        tonalElevation = 2.dp
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.SpaceAround,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            BottomTab.values().forEach { tab ->
-                val isSelected = currentTab == tab
+        Column {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(ScholarisBorder.copy(alpha = 0.5f))
+            )
 
-                val animatedPillWidth by animateDpAsState(
-                    targetValue = if (isSelected) 90.dp else 48.dp,
-                    animationSpec = tween(durationMillis = 250),
-                    label = "BottomNavPillWidth"
-                )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                BottomTab.entries.forEach { tab ->
+                    val isSelected = currentTab == tab
+                    val bgColor by animateColorAsState(
+                        targetValue = if (isSelected) ScholarisSurfaceVariant else Color.Transparent,
+                        animationSpec = tween(durationMillis = 220),
+                        label = "TabBgColor"
+                    )
+                    val contentColor by animateColorAsState(
+                        targetValue = if (isSelected) ScholarisPrimary else ScholarisTextSecondary,
+                        animationSpec = tween(durationMillis = 220),
+                        label = "TabContentColor"
+                    )
+                    val pillWidth by animateDpAsState(
+                        targetValue = if (isSelected) 48.dp else 32.dp,
+                        animationSpec = tween(durationMillis = 220),
+                        label = "TabPillWidth"
+                    )
 
-                val animatedPillColor by animateColorAsState(
-                    targetValue = if (isSelected) ScholarisSurfaceVariant else Color.Transparent,
-                    animationSpec = tween(durationMillis = 250),
-                    label = "BottomNavPillColor"
-                )
-
-                val iconColor by animateColorAsState(
-                    targetValue = if (isSelected) ScholarisPrimary else ScholarisTextSecondary,
-                    animationSpec = tween(durationMillis = 250),
-                    label = "BottomNavIconColor"
-                )
-
-                Box(
-                    modifier = Modifier
-                        .height(44.dp)
-                        .width(animatedPillWidth)
-                        .background(animatedPillColor, shape = RoundedCornerShape(22.dp))
-                        .clickable { onTabSelected(tab) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .weight(1f)
+                            .bounceClick { onTabSelected(tab) }
+                            .padding(vertical = 2.dp)
                     ) {
-                        Icon(
-                            imageVector = tab.icon,
-                            contentDescription = tab.title,
-                            tint = iconColor,
-                            modifier = Modifier.size(24.dp)
-                        )
-                        if (isSelected) {
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = tab.title,
-                                color = ScholarisPrimary,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
+                        Box(
+                            modifier = Modifier
+                                .width(pillWidth)
+                                .height(32.dp)
+                                .background(bgColor, shape = RoundedCornerShape(16.dp))
+                                .then(
+                                    if (isSelected) {
+                                        Modifier.border(
+                                            1.dp,
+                                            ScholarisPrimary.copy(alpha = 0.16f),
+                                            RoundedCornerShape(16.dp)
+                                        )
+                                    } else {
+                                        Modifier
+                                    }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = tab.iconForRole(role),
+                                contentDescription = tab.labelForRole(role),
+                                tint = contentColor,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = tab.labelForRole(role),
+                            fontSize = 11.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = contentColor,
+                            maxLines = 1
+                        )
                     }
                 }
             }

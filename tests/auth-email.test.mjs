@@ -222,32 +222,78 @@ for (const client of ['web', 'mobile']) {
   });
 }
 
-test('a new IP requires the emailed code even when the browser is familiar', async () => {
+test('a new IP/device requires clicking Verify Login email link (Discord style) and trusts switching verified accounts without repeating', async () => {
   const id = 'new-location';
   const email = `${id}@example.org`;
   await register(id);
   store.loginSessions.unshift({ user_id: id, user_email: email,
     ip_address: '192.0.2.1', user_agent: 'undici' });
 
-  const login = await mobileLogin(email);
+  const login = await post('/auth/verify-credentials', {
+    identifier: email,
+    password,
+    clientPlatform: 'mobile',
+    deviceToken: 'phone-alpha-1',
+  });
   assert.equal(login.newLoginLocation, true);
-  assert.equal(login.requiresTwoFactor, true);
+  assert.equal(login.requiresTwoFactor, false);
+  assert.equal(login.requiresEmailVerification, true);
+  assert.equal(login.error, 'New login location detected, please check your e-mail.');
   assert.equal(login.sessionToken, undefined);
   assert.equal(messages.length, 2);
   assert.equal(messages[1].to, email);
-  assert.match(messages[1].subject, /Verify your new login location/);
-  const code = messages[1].body.match(/\b\d{6}\b/)[0];
-  const wrongCode = code === '123456' ? '654321' : '123456';
-  const rejected = await post('/auth/verify-login-2fa', { challengeId: login.challengeId, code: wrongCode }, null, 400);
-  assert.equal(rejected.sessionToken, undefined);
-  const verified = await post('/auth/verify-login-2fa', { challengeId: login.challengeId, code });
+  assert.equal(messages[1].subject, 'Verify Scholaris Login from New Location');
+  assert.match(messages[1].body, /Verify Login:/);
+  assert.match(messages[1].body, /IP Address:/);
+  assert.doesNotMatch(messages[1].body, /Discord/i);
+
+  // Before clicking Verify Login link, status check returns approved: false
+  const beforeApprove = await (await localFetch(`${base}/auth/verify-login-location/status?challengeId=${encodeURIComponent(login.challengeId)}`)).json();
+  assert.equal(beforeApprove.approved, false);
+
+  // Extract one-click verify URL from email and visit it
+  const verifyUrlMatch = messages[1].body.match(/Verify Login:\s*(\S+)/);
+  assert.ok(verifyUrlMatch, 'Expected Verify Login URL in email');
+  const approvePage = await localFetch(verifyUrlMatch[1]);
+  assert.equal(approvePage.status, 200);
+  assert.match(await approvePage.text(), /Login Location Verified/);
+
+  // Status poll now returns sessionToken once, then consumes challengeId
+  const verified = await (await localFetch(`${base}/auth/verify-login-location/status?challengeId=${encodeURIComponent(login.challengeId)}`)).json();
+  assert.equal(verified.approved, true);
+  assert.equal(verified.valid, true);
   assert.ok(verified.sessionToken);
-  await post('/auth/verify-login-2fa', { challengeId: login.challengeId, code }, null, 404);
-  await post('/auth/login-event', { userId: id }, verified.sessionToken);
-  assert.equal(messages.length, 2);
-  const familiar = await mobileLogin(email);
+
+  const replay = await localFetch(`${base}/auth/verify-login-location/status?challengeId=${encodeURIComponent(login.challengeId)}`);
+  assert.equal(replay.status, 404);
+
+  // Repeated logins with same trusted deviceToken succeed cleanly without prompting again
+  const familiar = await post('/auth/verify-credentials', {
+    identifier: email,
+    password,
+    clientPlatform: 'mobile',
+    deviceToken: 'phone-alpha-1',
+  });
   assert.equal(familiar.requiresTwoFactor, false);
+  assert.equal(familiar.requiresEmailVerification, false);
   assert.ok(familiar.sessionToken);
+
+  // Switching to an unverified deviceToken or returning after >30 days triggers verification again
+  const expiredTs = new Date(Date.now() - 35 * 24 * 60 * 60 * 1000).toISOString();
+  store.trustedDevices = store.trustedDevices.map((d) =>
+    d.userId === id ? { ...d, verifiedAt: expiredTs, expiresAt: expiredTs } : d
+  );
+  store.loginSessions = store.loginSessions.map((s) =>
+    s.user_id === id ? { ...s, login_at: expiredTs } : s
+  );
+  const afterLongBreak = await post('/auth/verify-credentials', {
+    identifier: email,
+    password,
+    clientPlatform: 'mobile',
+    deviceToken: 'phone-alpha-1',
+  });
+  assert.equal(afterLongBreak.newLoginLocation, true);
+  assert.equal(afterLongBreak.requiresEmailVerification, true);
 });
 
 test('a new-location sign-in waits if email delivery fails', async () => {

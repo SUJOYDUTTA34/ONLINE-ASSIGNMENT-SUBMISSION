@@ -4,6 +4,8 @@ import {
   Course,
   Assignment,
   Submission,
+  PortalFeedback,
+  PublicLiveActivityPayload,
   AppNotification,
   AuditLog,
   EmailTemplate,
@@ -20,6 +22,8 @@ export interface BootstrapPayload {
   courses: Course[];
   assignments: Assignment[];
   submissions: Submission[];
+  portalFeedback?: PortalFeedback[];
+  liveActivity?: PublicLiveActivityPayload;
   notifications: AppNotification[];
   auditLogs: AuditLog[];
   emailTemplates: EmailTemplate[];
@@ -138,6 +142,21 @@ export function getCourseDocumentUrl(doc: {
   return doc?.dataUrl || doc?.fileUrl || '';
 }
 
+export function getOrCreateClientDeviceToken(): string {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const key = 'scholaris_device_token';
+      let existing = window.localStorage.getItem(key);
+      if (!existing || existing.length < 8) {
+        existing = `web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+        window.localStorage.setItem(key, existing);
+      }
+      return existing;
+    }
+  } catch {}
+  return '';
+}
+
 export async function registerUserOnServer(
   payload: Record<string, unknown>
 ): Promise<{
@@ -150,13 +169,17 @@ export async function registerUserOnServer(
   networkError?: boolean;
   error?: string;
 }> {
+  const deviceToken = getOrCreateClientDeviceToken();
   try {
     const res = await fetchWithTimeout(
       getApiUrl('/api/db/users'),
       {
         method: 'POST',
         headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          ...payload,
+          ...(deviceToken ? { deviceToken } : {}),
+        }),
       },
       30000
     );
@@ -1297,6 +1320,7 @@ export async function completeAccountDeletionOnServer(
 
 interface LoginVerificationChallenge {
   requiresTwoFactor?: boolean;
+  requiresEmailVerification?: boolean;
   newLoginLocation?: boolean;
   lockVerificationMethod?: boolean;
   challengeId?: string;
@@ -1307,6 +1331,29 @@ interface LoginVerificationChallenge {
   smsFallbackUsed?: boolean;
   cooldownSeconds?: number;
   remainingResends?: number;
+}
+
+export async function checkNewLocationStatus(challengeId: string): Promise<{
+  approved: boolean;
+  valid?: boolean;
+  expired?: boolean;
+  user?: any;
+  sessionToken?: string;
+}> {
+  try {
+    const res = await fetchWithTimeout(
+      getApiUrl(`/api/db/auth/verify-login-location/status?challengeId=${encodeURIComponent(challengeId)}`),
+      { method: 'GET', headers: { Accept: 'application/json' } },
+      12000
+    );
+    if (res.status === 404) {
+      return { approved: false, expired: true };
+    }
+    const json = await safeJsonResponse(res);
+    return json || { approved: false };
+  } catch {
+    return { approved: false };
+  }
 }
 
 export async function verifyCredentialsWithServer(
@@ -1325,6 +1372,7 @@ export async function verifyCredentialsWithServer(
   user?: any;
   sessionToken?: string;
 } & LoginVerificationChallenge | null> {
+  const deviceToken = getOrCreateClientDeviceToken();
   const attemptVerify = async (): Promise<Response> =>
     fetchWithTimeout(
       getApiUrl('/api/db/auth/verify-credentials'),
@@ -1335,6 +1383,7 @@ export async function verifyCredentialsWithServer(
           identifier,
           password,
           timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          ...(deviceToken ? { deviceToken } : {}),
           ...(preferredRole ? { preferredRole } : {}),
           ...(isMobileClient ? { clientPlatform: 'mobile' } : {}),
           ...(humanProof || {}),
@@ -2063,4 +2112,155 @@ export function initVisitorTracking(
   } else if (!wasDenied) {
     requestGps();
   }
+}
+
+async function fetchDbEndpointWithRenderFallback(
+  path: string,
+  init: RequestInit = {},
+  timeoutMs = 15000
+): Promise<{ res?: Response; error?: string }> {
+  const primaryUrl = getApiUrl(path);
+  const doFetch = async (url: string) => {
+    try {
+      const res = await fetchWithTimeout(url, init, timeoutMs);
+      return { res };
+    } catch (err: any) {
+      return { error: err?.message || 'Network/CORS error reaching backend server.' };
+    }
+  };
+  let attempt = await doFetch(primaryUrl);
+  if (
+    attempt.res &&
+    (attempt.res.headers.get('content-type') || '').toLowerCase().includes('text/html') &&
+    !primaryUrl.startsWith(DEFAULT_RENDER_API)
+  ) {
+    attempt = await doFetch(`${DEFAULT_RENDER_API}${path.startsWith('/') ? path : `/${path}`}`);
+  }
+  return attempt;
+}
+
+export async function fetchPublicLiveActivityFromApi(): Promise<PublicLiveActivityPayload | null> {
+  const attempt = await fetchDbEndpointWithRenderFallback(
+    `/api/db/live-activity?_t=${Date.now()}`,
+    {
+      method: 'GET',
+      cache: 'no-store',
+      headers: getAuthHeaders({ Accept: 'application/json' }),
+    },
+    15000
+  );
+  if (!attempt.res || !attempt.res.ok) return null;
+  const ct = (attempt.res.headers.get('content-type') || '').toLowerCase();
+  if (!ct.includes('application/json')) return null;
+  const json = await attempt.res.json().catch(() => null);
+  return json?.success && json?.data ? (json.data as PublicLiveActivityPayload) : null;
+}
+
+export async function fetchFeedbacksFromApi(): Promise<PortalFeedback[] | null> {
+  const attempt = await fetchDbEndpointWithRenderFallback(
+    `/api/db/feedback?_t=${Date.now()}`,
+    {
+      method: 'GET',
+      cache: 'no-store',
+      headers: getAuthHeaders({ Accept: 'application/json' }),
+    },
+    15000
+  );
+  if (!attempt.res || !attempt.res.ok) return null;
+  const ct = (attempt.res.headers.get('content-type') || '').toLowerCase();
+  if (!ct.includes('application/json')) return null;
+  const json = await attempt.res.json().catch(() => null);
+  return json?.success && Array.isArray(json.feedbacks)
+    ? (json.feedbacks as PortalFeedback[])
+    : null;
+}
+
+export async function submitFeedbackToApi(payload: {
+  authorName?: string;
+  courseId?: string;
+  courseCode?: string;
+  courseName?: string;
+  facultyId?: string;
+  facultyName?: string;
+  category: PortalFeedback['category'];
+  rating: number;
+  message: string;
+  isAnonymous?: boolean;
+  challengeToken?: string;
+  challengeAnswer?: string;
+  honeypot?: string;
+}): Promise<{ success: boolean; feedback?: PortalFeedback; error?: string }> {
+  const attempt = await fetchDbEndpointWithRenderFallback(
+    '/api/db/feedback',
+    {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json', Accept: 'application/json' }),
+      body: JSON.stringify(payload),
+    },
+    15000
+  );
+  if (!attempt.res) {
+    return { success: false, error: attempt.error || 'Could not reach server.' };
+  }
+  const ct = (attempt.res.headers.get('content-type') || '').toLowerCase();
+  const json = ct.includes('application/json') ? await attempt.res.json().catch(() => null) : null;
+  if (!attempt.res.ok || !json?.success) {
+    return {
+      success: false,
+      error: json?.error || `Server rejected feedback (HTTP ${attempt.res.status}).`,
+    };
+  }
+  return { success: true, feedback: json.feedback as PortalFeedback };
+}
+
+export async function replyFeedbackToApi(
+  feedbackId: string,
+  reply: string
+): Promise<{ success: boolean; feedback?: PortalFeedback; error?: string }> {
+  const attempt = await fetchDbEndpointWithRenderFallback(
+    `/api/db/feedback/${encodeURIComponent(feedbackId)}/reply`,
+    {
+      method: 'POST',
+      headers: getAuthHeaders({ 'Content-Type': 'application/json', Accept: 'application/json' }),
+      body: JSON.stringify({ reply }),
+    },
+    15000
+  );
+  if (!attempt.res) {
+    return { success: false, error: attempt.error || 'Could not reach server.' };
+  }
+  const ct = (attempt.res.headers.get('content-type') || '').toLowerCase();
+  const json = ct.includes('application/json') ? await attempt.res.json().catch(() => null) : null;
+  if (!attempt.res.ok || !json?.success) {
+    return {
+      success: false,
+      error: json?.error || `Server failed to save reply (HTTP ${attempt.res.status}).`,
+    };
+  }
+  return { success: true, feedback: json.feedback as PortalFeedback };
+}
+
+export async function deleteFeedbackFromApi(
+  feedbackId: string
+): Promise<{ success: boolean; error?: string }> {
+  const attempt = await fetchDbEndpointWithRenderFallback(
+    `/api/db/feedback/${encodeURIComponent(feedbackId)}`,
+    {
+      method: 'DELETE',
+      headers: getAuthHeaders({ Accept: 'application/json' }),
+    },
+    15000
+  );
+  if (!attempt.res) {
+    return { success: false, error: attempt.error || 'Could not reach server.' };
+  }
+  const ct = (attempt.res.headers.get('content-type') || '').toLowerCase();
+  const json = ct.includes('application/json') ? await attempt.res.json().catch(() => null) : null;
+  if (!attempt.res.ok || !json?.success) {
+    return {
+      success: false,
+      error: json?.error || `Failed to delete feedback (HTTP ${attempt.res.status}).`,
+    };
+  }
+  return { success: true };
 }

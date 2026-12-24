@@ -72,7 +72,7 @@ export const SonarGrid: React.FC<SonarGridProps> = ({
       },
     ];
 
-    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let dpr = Math.min(window.devicePixelRatio || 1, window.innerWidth < 768 ? 1.5 : 2);
     let width = 0;
     let height = 0;
     let isVisible = true;
@@ -109,7 +109,7 @@ export const SonarGrid: React.FC<SonarGridProps> = ({
       const bRect = container.getBoundingClientRect();
       width = bRect.width;
       height = bRect.height;
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      dpr = Math.min(window.devicePixelRatio || 1, window.innerWidth < 768 ? 1.5 : 2);
 
       canvas.width = Math.max(1, Math.floor(width * dpr));
       canvas.height = Math.max(1, Math.floor(height * dpr));
@@ -178,6 +178,7 @@ export const SonarGrid: React.FC<SonarGridProps> = ({
       container.addEventListener('mousemove', handleMouseMove);
     }
 
+    let idleTimeoutId: number | null = null;
     const isDarkMode = () =>
       document.documentElement.classList.contains('dark');
 
@@ -279,12 +280,24 @@ export const SonarGrid: React.FC<SonarGridProps> = ({
         }
       }
 
+      // Pause extra frame math cleanly when idle with zero active rings
+      if (rings.length === 0) {
+        idleTimeoutId = window.setTimeout(() => {
+          idleTimeoutId = null;
+          animationFrameRef.current = requestAnimationFrame(render);
+        }, 120);
+        return;
+      }
+
       animationFrameRef.current = requestAnimationFrame(render);
     };
 
     animationFrameRef.current = requestAnimationFrame(render);
 
     return () => {
+      if (idleTimeoutId !== null) {
+        window.clearTimeout(idleTimeoutId);
+      }
       if (animationFrameRef.current) {
         cancelAnimationFrame(animationFrameRef.current);
       }

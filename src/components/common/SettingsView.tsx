@@ -13,7 +13,6 @@ import {
   AccountDeletionRequestRecord,
 } from '../../services/dbSync';
 import { ForgotPasswordModal } from '../public/ForgotPasswordModal';
-import { AppUpdates } from '../mobile/AppUpdates';
 import {
   Settings as SettingsIcon,
   Moon,
@@ -535,7 +534,6 @@ export const SettingsView: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left 2 Cols: Preferences & Security */}
         <div className="lg:col-span-2 space-y-6">
-          {isNativeMobileApp() && <AppUpdates settings />}
           {/* Appearance Settings */}
           <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-xs">
             <h2 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-2 mb-1">

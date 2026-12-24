@@ -92,16 +92,27 @@ export interface LocalFacultyInviteRateLimit {
   lockedUntil: string | null;
 }
 
+export interface LocalTrustedDevice {
+  id: string;
+  userId: string;
+  deviceToken: string;
+  ipAddress: string;
+  verifiedAt: string;
+  expiresAt: string;
+}
+
 export interface LocalDbData {
   departments: any[];
   users: any[];
   courses: any[];
   assignments: any[];
   submissions: any[];
+  portalFeedback: any[];
   notifications: any[];
   auditLogs: any[];
   emailTemplates: any[];
   loginSessions: LocalLoginSession[];
+  trustedDevices: LocalTrustedDevice[];
   accountDeletionRequests: LocalDeletionRequest[];
   deletedAccounts: LocalDeletedAccount[];
   visitorLogs: LocalVisitorLog[];
@@ -446,11 +457,13 @@ function getInitialSeedData(): LocalDbData {
       },
     ],
     loginSessions: [],
+    trustedDevices: [],
     accountDeletionRequests: [],
     deletedAccounts: [],
     visitorLogs: [],
     facultyInviteCodes: [],
     facultyInviteLimits: {},
+    portalFeedback: [],
   };
 }
 
@@ -481,7 +494,9 @@ export function getLocalStore(): LocalDbData {
         notifications: Array.isArray(parsed.notifications) ? parsed.notifications : seed.notifications,
         auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : seed.auditLogs,
         emailTemplates: Array.isArray(parsed.emailTemplates) ? parsed.emailTemplates : seed.emailTemplates,
+        portalFeedback: Array.isArray(parsed.portalFeedback) ? parsed.portalFeedback : [],
         loginSessions: Array.isArray(parsed.loginSessions) ? parsed.loginSessions : [],
+        trustedDevices: Array.isArray(parsed.trustedDevices) ? parsed.trustedDevices : [],
         accountDeletionRequests: Array.isArray(parsed.accountDeletionRequests) ? parsed.accountDeletionRequests : [],
         deletedAccounts: Array.isArray(parsed.deletedAccounts) ? parsed.deletedAccounts : [],
         visitorLogs: Array.isArray(parsed.visitorLogs) ? parsed.visitorLogs : [],
@@ -581,6 +596,7 @@ export function getSanitizedBootstrapFromLocalStore() {
     courses,
     assignments: store.assignments,
     submissions: store.submissions,
+    portalFeedback: Array.isArray(store.portalFeedback) ? store.portalFeedback : [],
     notifications: store.notifications,
     auditLogs: store.auditLogs.slice(0, 500),
     emailTemplates: store.emailTemplates,

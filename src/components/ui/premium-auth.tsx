@@ -70,7 +70,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
   showThemeToggle = true,
   showLogo = true,
 }) => {
-  const { login, register, completeTwoFactorLogin, resendTwoFactorCode } = useAuth();
+  const { login, register, completeTwoFactorLogin, completeNewLocationLogin, resendTwoFactorCode } = useAuth();
   const { showToast } = useNotifications();
   const isNative = isNativeMobileApp();
   const [mode, setMode] = useState<'login' | 'register'>(defaultMode);
@@ -86,6 +86,8 @@ export const AuthForm: React.FC<AuthFormProps> = ({
   const [failedLoginAttempts, setFailedLoginAttempts] = useState(0);
   const [forceHumanCheck, setForceHumanCheck] = useState(false);
   const [isServerWaking, setIsServerWaking] = useState(false);
+  const [newLocationNotice, setNewLocationNotice] = useState<string | null>(null);
+  const [pendingLocationChallengeId, setPendingLocationChallengeId] = useState<string | null>(null);
 
   // Two-Step Verification (2FA) challenge state
   const [twoFactorState, setTwoFactorState] = useState<{
@@ -154,6 +156,31 @@ export const AuthForm: React.FC<AuthFormProps> = ({
       setIdentifier(createUniqueRoleId(registerRoleTab === 'student' ? 'student' : 'faculty'));
     }
   }, [mode, registerRoleTab]);
+
+  useEffect(() => {
+    if (!pendingLocationChallengeId) return;
+    let cancelled = false;
+    const poll = setInterval(async () => {
+      if (cancelled) return;
+      const pollRes = await completeNewLocationLogin(pendingLocationChallengeId, rememberMe);
+      if (cancelled) return;
+      if (pollRes.expired) {
+        setPendingLocationChallengeId(null);
+        return;
+      }
+      if (pollRes.approved && pollRes.result?.success) {
+        setPendingLocationChallengeId(null);
+        setNewLocationNotice(null);
+        setError(null);
+        if (onSuccess) onSuccess();
+        if (onClose) onClose();
+      }
+    }, 2500);
+    return () => {
+      cancelled = true;
+      clearInterval(poll);
+    };
+  }, [pendingLocationChallengeId, rememberMe]);
 
   useEffect(() => {
     if (twoFactorCooldown <= 0) return;
@@ -286,13 +313,25 @@ export const AuthForm: React.FC<AuthFormProps> = ({
     );
     setLoading(false);
 
-    if (res.requiresTwoFactor && res.challengeId) {
+    if (res.requiresEmailVerification && !res.requiresTwoFactor && res.challengeId) {
+      setFailedLoginAttempts(0);
+      setForceHumanCheck(false);
+      setLoginHumanProof(null);
+      setLoginHumanResetKey((k) => k + 1);
+      setError(null);
+      setPendingLocationChallengeId(res.challengeId);
+      setNewLocationNotice('New login location detected, please check your e-mail.');
+    } else if (res.requiresTwoFactor && res.challengeId) {
+      setNewLocationNotice(null);
+      setPendingLocationChallengeId(null);
       setFailedLoginAttempts(0);
       setForceHumanCheck(false);
       setLoginHumanProof(null);
       setLoginHumanResetKey((k) => k + 1);
       showVerificationChallenge({ ...res, challengeId: res.challengeId });
     } else if (res.success) {
+      setNewLocationNotice(null);
+      setPendingLocationChallengeId(null);
       setFailedLoginAttempts(0);
       setForceHumanCheck(false);
       setLoginHumanProof(null);
@@ -300,6 +339,8 @@ export const AuthForm: React.FC<AuthFormProps> = ({
       if (onSuccess) onSuccess();
       if (onClose) onClose();
     } else {
+      setNewLocationNotice(null);
+      setPendingLocationChallengeId(null);
       setFailedLoginAttempts((n) => n + 1);
       if (res.botBlocked) {
         setForceHumanCheck(true);
@@ -377,6 +418,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
     const res = await register({
       name: name.trim(),
       email: email.trim(),
+      dob: dob.trim(),
       phone: cleanedPhone,
       role: effectiveRole,
       departmentId,
@@ -827,7 +869,13 @@ export const AuthForm: React.FC<AuthFormProps> = ({
               <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 dark:text-neutral-400 mb-1">
                 {loginRoleTab === 'student' ? 'Student ID / Email / Phone *' : 'Teacher ID / Email / Phone *'}
               </label>
-              <div className="relative flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700/80 rounded-xl px-3 py-2">
+              <div
+                className={`relative flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border rounded-xl px-3 py-2 transition-colors ${
+                  newLocationNotice
+                    ? 'border-rose-600 dark:border-rose-500 ring-2 ring-rose-500/20'
+                    : 'border-neutral-200 dark:border-neutral-700/80'
+                }`}
+              >
                 <User className="w-4 h-4 text-neutral-400 mr-2 shrink-0" />
                 <input
                   id="login-identifier"
@@ -836,12 +884,28 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                   autoComplete="username"
                   enterKeyHint="next"
                   value={loginIdentifier}
-                  onChange={(e) => setLoginIdentifier(e.target.value)}
+                  onChange={(e) => {
+                    setLoginIdentifier(e.target.value);
+                    if (newLocationNotice) {
+                      setNewLocationNotice(null);
+                      setPendingLocationChallengeId(null);
+                    }
+                  }}
                   placeholder={loginRoleTab === 'student' ? 'ID, Email, or Phone' : 'FAC-101, Email, or Phone'}
                   className="bg-transparent text-xs text-neutral-900 dark:text-white w-full outline-none font-mono"
                   required
                 />
               </div>
+              {newLocationNotice && (
+                <p
+                  id="new-login-location-notice"
+                  role="alert"
+                  className="mt-1.5 flex items-center gap-1.5 text-xs font-semibold text-rose-600 dark:text-rose-400"
+                >
+                  <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>{newLocationNotice}</span>
+                </p>
+              )}
             </div>
 
             {/* Date of Birth with live Age */}
@@ -922,25 +986,23 @@ export const AuthForm: React.FC<AuthFormProps> = ({
             {loading ? (isServerWaking ? 'Waking up server...' : 'Signing in...') : 'Sign In'}
           </ShinyButton>
 
-          {!isNative && (
-            <div className="pt-2 text-center">
-              <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                Don't have an account?{' '}
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  onClick={() => {
-                    setError(null);
-                    setRegisterStep(1);
-                    setMode('register');
-                  }}
-                  className="font-bold text-neutral-900 dark:text-white hover:underline cursor-pointer"
-                >
-                  Sign up
-                </button>
-              </p>
-            </div>
-          )}
+          <div className="pt-2 text-center">
+            <p className="text-xs text-neutral-500 dark:text-neutral-400">
+              Don't have an account?{' '}
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={() => {
+                  setError(null);
+                  setRegisterStep(1);
+                  setMode('register');
+                }}
+                className="font-bold text-neutral-900 dark:text-white hover:underline cursor-pointer"
+              >
+                Sign up
+              </button>
+            </p>
+          </div>
         </motion.form>
       ) : (
         /* Sign Up Form - 2-Step Mobile Friendly Flow */

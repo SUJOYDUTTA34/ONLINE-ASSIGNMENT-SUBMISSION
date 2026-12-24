@@ -1,48 +1,48 @@
 package edu.scholaris.portal.ui.screens.settings
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.ExitToApp
-import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,25 +51,40 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.gson.GsonBuilder
+import edu.scholaris.portal.data.api.AccountDeletionRequestDto
+import edu.scholaris.portal.data.api.CreateDeletionRequestBody
+import edu.scholaris.portal.data.api.LoginSessionDto
 import edu.scholaris.portal.data.repository.AuthRepository
 import edu.scholaris.portal.data.repository.PortalRepository
-import edu.scholaris.portal.ui.animation.bounceClick
+import edu.scholaris.portal.ui.animation.ScholarisAnimatedOutlinedButton
+import edu.scholaris.portal.ui.animation.ScholarisShinyButton
+import edu.scholaris.portal.ui.animation.StaggeredEntrance
+import edu.scholaris.portal.ui.components.PasswordStrengthMeter
+import edu.scholaris.portal.ui.screens.auth.authFieldColors
 import edu.scholaris.portal.ui.theme.ScholarisBackground
-import edu.scholaris.portal.ui.theme.ScholarisButtonHeight
+import edu.scholaris.portal.ui.theme.ScholarisBorder
 import edu.scholaris.portal.ui.theme.ScholarisCardBorder
 import edu.scholaris.portal.ui.theme.ScholarisError
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
+import edu.scholaris.portal.ui.theme.ScholarisSuccess
+import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
 import edu.scholaris.portal.ui.theme.ScholarisSurface
+import edu.scholaris.portal.ui.theme.ScholarisSurfaceVariant
 import edu.scholaris.portal.ui.theme.ScholarisTextPrimary
 import edu.scholaris.portal.ui.theme.ScholarisTextSecondary
 import edu.scholaris.portal.ui.update.AppUpdateViewModel
 import edu.scholaris.portal.ui.update.UpdateSettings
+import edu.scholaris.portal.util.NativePortalHelpers
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     updates: AppUpdateViewModel,
@@ -78,267 +93,433 @@ fun SettingsScreen(
     onBackClick: () -> Unit,
     onSignOut: () -> Unit
 ) {
-    val user = authRepository.getCurrentUser()
-    val snackbarHostState = remember { SnackbarHostState() }
-    val coroutineScope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var user by remember { mutableStateOf(authRepository.getCurrentUser()) }
 
-    var emailNotifs by remember { mutableStateOf(true) }
-    var pushNotifs by remember { mutableStateOf(true) }
-    var twoFactorEnabled by remember { mutableStateOf(user?.twoFactorEnabled ?: false) }
-    var showDeleteConfirmDialog by remember { mutableStateOf(false) }
-    var showExportSuccessDialog by remember { mutableStateOf(false) }
+    var twoFactorEnabled by remember { mutableStateOf(user?.twoFactorEnabled == true) }
+    var twoFactorMethod by remember { mutableStateOf(user?.twoFactorMethod?.ifBlank { "email" } ?: "email") }
+
+    // Telegram Pairing State
+    var telegramCode by remember { mutableStateOf<String?>(null) }
+    var telegramBotUrl by remember { mutableStateOf<String?>(null) }
+    var telegramUsernameInput by remember { mutableStateOf(user?.telegramUsername.orEmpty()) }
+    var telegramOtpInput by remember { mutableStateOf("") }
+
+    // Password Change State
+    var currentPassword by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+
+    // Deletion & Sessions
+    var deletionRequests by remember { mutableStateOf<List<AccountDeletionRequestDto>>(emptyList()) }
+    var deletionReason by remember { mutableStateOf("") }
+    var showConfirmDeleteDialog by remember { mutableStateOf(false) }
+    var loginSessions by remember { mutableStateOf<List<LoginSessionDto>>(emptyList()) }
+
+    var busy by remember { mutableStateOf(false) }
+    var statusBanner by remember { mutableStateOf<String?>(null) }
+    var errorBanner by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        portalRepository.getAccountDeletionRequests().onSuccess { deletionRequests = it }
+        portalRepository.getLoginSessions().onSuccess { loginSessions = it }
+    }
+
+    if (showConfirmDeleteDialog && user != null) {
+        AlertDialog(
+            onDismissRequest = { showConfirmDeleteDialog = false },
+            title = { Text("Confirm Permanent Account Deletion", color = ScholarisError, fontWeight = FontWeight.Bold) },
+            text = { Text("Your request has been approved by Admin. Completing this will permanently deactivate and remove your portal access.") },
+            confirmButton = {
+                ScholarisShinyButton(
+                    text = "Delete Permanently",
+                    containerColors = listOf(ScholarisError, Color(0xFF991B1B)),
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            portalRepository.completeAccountDeletion(user!!.id).onSuccess {
+                                showConfirmDeleteDialog = false
+                                onSignOut()
+                            }.onFailure { errorBanner = it.message }
+                            busy = false
+                        }
+                    }
+                )
+            },
+            dismissButton = { TextButton(onClick = { showConfirmDeleteDialog = false }) { Text("Cancel") } },
+            containerColor = ScholarisSurface
+        )
+    }
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = "System & App Settings",
-                        fontWeight = FontWeight.Bold,
-                        color = ScholarisTextPrimary
-                    )
-                },
-                navigationIcon = {
+            Surface(color = ScholarisSurface, shadowElevation = 3.dp) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 8.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     IconButton(onClick = onBackClick) {
-                        Icon(
-                            Icons.Default.ArrowBack,
-                            contentDescription = "Back",
-                            tint = ScholarisPrimary
-                        )
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = ScholarisPrimary)
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = ScholarisBackground)
-            )
+                    Text("Account Security & Settings", fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = ScholarisTextPrimary)
+                }
+            }
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) },
         containerColor = ScholarisBackground
     ) { paddingValues ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
-                .padding(20.dp)
-                .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             UpdateSettings(updates)
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Notification Preferences Card
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = ScholarisSurface,
-                shadowElevation = 2.dp,
-                border = androidx.compose.foundation.BorderStroke(1.dp, ScholarisCardBorder)
-            ) {
-                Column(modifier = Modifier.padding(20.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Notifications, contentDescription = null, tint = ScholarisPrimary)
+            if (!statusBanner.isNullOrBlank()) {
+                Surface(shape = RoundedCornerShape(12.dp), color = ScholarisSuccess.copy(alpha = 0.7f), modifier = Modifier.fillMaxWidth()) {
+                    Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = ScholarisSuccessDark, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Notification Preferences", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = ScholarisTextPrimary)
+                        Text(statusBanner.orEmpty(), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ScholarisSuccessDark)
                     }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    SettingToggleItem(
-                        title = "Email Notifications",
-                        subtitle = "Receive coursework alerts & submission receipts via email",
-                        checked = emailNotifs,
-                        onCheckedChange = { emailNotifs = it }
-                    )
-
-                    SettingToggleItem(
-                        title = "Portal Push Alerts",
-                        subtitle = "Receive instant app notifications for assignment grades & deadlines",
-                        checked = pushNotifs,
-                        onCheckedChange = { pushNotifs = it }
-                    )
+                }
+            }
+            if (!errorBanner.isNullOrBlank()) {
+                Surface(shape = RoundedCornerShape(12.dp), color = ScholarisError.copy(alpha = 0.1f), modifier = Modifier.fillMaxWidth()) {
+                    Text(errorBanner.orEmpty(), fontSize = 12.sp, color = ScholarisError, modifier = Modifier.padding(12.dp))
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            // 1. Two-Factor Authentication
+            StaggeredEntrance(index = 0) {
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
+                    border = BorderStroke(1.dp, ScholarisCardBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Security, contentDescription = null, tint = ScholarisPrimary)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Two-Factor Authentication", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = ScholarisTextPrimary)
+                            }
+                            Switch(
+                                checked = twoFactorEnabled,
+                                onCheckedChange = { nextEnabled ->
+                                    val uid = user?.id ?: return@Switch
+                                    scope.launch {
+                                        busy = true; errorBanner = null; statusBanner = null
+                                        portalRepository.toggleTwoFactor(uid, nextEnabled, twoFactorMethod).onSuccess { res ->
+                                            twoFactorEnabled = res.twoFactorEnabled
+                                            twoFactorMethod = res.twoFactorMethod
+                                            user = user?.copy(twoFactorEnabled = res.twoFactorEnabled, twoFactorMethod = res.twoFactorMethod)
+                                            user?.let { authRepository.updateStoredUser(it) }
+                                            statusBanner = if (res.twoFactorEnabled) "Two-Factor Protection Enabled" else "Two-Factor Disabled"
+                                        }.onFailure { errorBanner = it.message }
+                                        busy = false
+                                    }
+                                },
+                                colors = SwitchDefaults.colors(checkedTrackColor = ScholarisPrimary)
+                            )
+                        }
 
-            // Security & 2FA Settings Card
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = ScholarisSurface,
-                shadowElevation = 2.dp,
-                border = androidx.compose.foundation.BorderStroke(1.dp, ScholarisCardBorder)
-            ) {
-                Column(modifier = Modifier.padding(20.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Security, contentDescription = null, tint = ScholarisPrimary)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Security & Verification", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = ScholarisTextPrimary)
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    SettingToggleItem(
-                        title = "Two-Step Verification (2FA)",
-                        subtitle = "Require 6-digit OTP code on sign-in attempts",
-                        checked = twoFactorEnabled,
-                        onCheckedChange = {
-                            twoFactorEnabled = it
-                            coroutineScope.launch {
-                                snackbarHostState.showSnackbar("2FA setting updated successfully.")
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf("email" to "Email OTP", "telegram" to "Telegram Bot", "both" to "Email + Telegram").forEach { (m, label) ->
+                                FilterChip(
+                                    selected = twoFactorMethod == m,
+                                    onClick = {
+                                        twoFactorMethod = m
+                                        val uid = user?.id ?: return@FilterChip
+                                        if (twoFactorEnabled) {
+                                            scope.launch {
+                                                portalRepository.toggleTwoFactor(uid, true, m).onSuccess { res ->
+                                                    twoFactorMethod = res.twoFactorMethod
+                                                    user = user?.copy(twoFactorMethod = res.twoFactorMethod)
+                                                    user?.let { authRepository.updateStoredUser(it) }
+                                                    statusBanner = "2FA method updated to $m"
+                                                }.onFailure { errorBanner = it.message }
+                                            }
+                                        }
+                                    },
+                                    label = { Text(label, fontSize = 12.sp) },
+                                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = ScholarisPrimary, selectedLabelColor = Color.White)
+                                )
                             }
                         }
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            // Data Export & Governance Card
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(20.dp),
-                color = ScholarisSurface,
-                shadowElevation = 2.dp,
-                border = androidx.compose.foundation.BorderStroke(1.dp, ScholarisCardBorder)
-            ) {
-                Column(modifier = Modifier.padding(20.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Settings, contentDescription = null, tint = ScholarisPrimary)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Data Export & Governance", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = ScholarisTextPrimary)
-                    }
-
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Download Data Ledger Button
-                    OutlinedButton(
-                        onClick = { showExportSuccessDialog = true },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .bounceClick()
-                    ) {
-                        Icon(Icons.Default.Download, contentDescription = null, tint = ScholarisPrimary)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Export Academic Ledger (JSON)", color = ScholarisPrimary, fontWeight = FontWeight.Bold)
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Request Account Deletion Button
-                    OutlinedButton(
-                        onClick = { showDeleteConfirmDialog = true },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = ScholarisError),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, ScholarisError.copy(alpha = 0.5f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .bounceClick()
-                    ) {
-                        Icon(Icons.Default.DeleteForever, contentDescription = null, tint = ScholarisError)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Request Account Deletion", color = ScholarisError, fontWeight = FontWeight.Bold)
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // Sign Out Button
-            Button(
-                onClick = onSignOut,
-                shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = ScholarisError.copy(alpha = 0.1f),
-                    contentColor = ScholarisError
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(ScholarisButtonHeight)
-                    .bounceClick()
-            ) {
-                Icon(Icons.Default.ExitToApp, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Sign Out of Scholaris Portal", fontSize = 16.sp, fontWeight = FontWeight.Bold)
-            }
-
-            Spacer(modifier = Modifier.height(40.dp))
-        }
-
-        // Export Success Dialog
-        if (showExportSuccessDialog) {
-            AlertDialog(
-                onDismissRequest = { showExportSuccessDialog = false },
-                icon = { Icon(Icons.Default.Download, contentDescription = null, tint = ScholarisPrimary, modifier = Modifier.size(36.dp)) },
-                title = { Text("Academic Ledger Exported", fontWeight = FontWeight.Bold) },
-                text = {
-                    Text("Your complete academic history, enrolled courses, and submission records have been compiled into a secure JSON ledger export.", fontSize = 13.sp, color = ScholarisTextSecondary)
-                },
-                confirmButton = {
-                    Button(onClick = { showExportSuccessDialog = false }, colors = ButtonDefaults.buttonColors(containerColor = ScholarisPrimary), modifier = Modifier.bounceClick()) {
-                        Text("OK")
-                    }
-                }
-            )
-        }
-
-        // Delete Account Confirm Dialog
-        if (showDeleteConfirmDialog) {
-            AlertDialog(
-                onDismissRequest = { showDeleteConfirmDialog = false },
-                icon = { Icon(Icons.Default.DeleteForever, contentDescription = null, tint = ScholarisError, modifier = Modifier.size(36.dp)) },
-                title = { Text("Request Account Removal", fontWeight = FontWeight.Bold) },
-                text = {
-                    Text("Are you sure you want to request permanent deletion of your Scholaris account? A system administrator will review your deletion request.", fontSize = 13.sp, color = ScholarisTextSecondary)
-                },
-                confirmButton = {
-                    Button(
-                        onClick = {
-                            showDeleteConfirmDialog = false
-                            coroutineScope.launch {
-                                snackbarHostState.showSnackbar("Account deletion request submitted to administration.")
+            // 2. Telegram Pairing
+            StaggeredEntrance(index = 1) {
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
+                    border = BorderStroke(1.dp, ScholarisCardBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Send, contentDescription = null, tint = ScholarisPrimary)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Telegram Alert & OTP Link", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = ScholarisTextPrimary)
+                        }
+                        if (user?.telegramConnected == true || !user?.telegramChatId.isNullOrBlank()) {
+                            Text("Connected: @${user?.telegramUsername ?: "ScholarisTelegramUser"}", fontSize = 13.sp, color = ScholarisSuccessDark, fontWeight = FontWeight.SemiBold)
+                            ScholarisAnimatedOutlinedButton(
+                                text = "Disconnect Telegram",
+                                contentColor = ScholarisError,
+                                onClick = {
+                                    val uid = user?.id ?: return@ScholarisAnimatedOutlinedButton
+                                    scope.launch {
+                                        portalRepository.disconnectTelegram(uid).onSuccess {
+                                            user = user?.copy(telegramConnected = false, telegramChatId = null, telegramUsername = null)
+                                            user?.let { authRepository.updateStoredUser(it) }
+                                            statusBanner = "Telegram disconnected."
+                                        }.onFailure { errorBanner = it.message }
+                                    }
+                                }
+                            )
+                        } else {
+                            ScholarisAnimatedOutlinedButton(
+                                text = "Generate Pairing Code",
+                                onClick = {
+                                    val uid = user?.id ?: return@ScholarisAnimatedOutlinedButton
+                                    scope.launch {
+                                        portalRepository.startTelegramConnect(uid).onSuccess { res ->
+                                            telegramCode = res.verificationCode
+                                            telegramBotUrl = res.botUrl
+                                            statusBanner = "Send code ${res.verificationCode} to Telegram bot and verify."
+                                        }.onFailure { errorBanner = it.message }
+                                    }
+                                }
+                            )
+                            telegramCode?.let { code ->
+                                Surface(shape = RoundedCornerShape(10.dp), color = ScholarisSurfaceVariant, border = BorderStroke(1.dp, ScholarisBorder)) {
+                                    Column(modifier = Modifier.padding(12.dp)) {
+                                        Text("Verification Command: /verify $code", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = ScholarisPrimary)
+                                        telegramBotUrl?.let { url ->
+                                            TextButton(onClick = { NativePortalHelpers.openExternalUrl(context, url) }) {
+                                                Text("Open Telegram Bot ->")
+                                            }
+                                        }
+                                    }
+                                }
                             }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = ScholarisError),
-                        modifier = Modifier.bounceClick()
-                    ) {
-                        Text("Submit Request")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showDeleteConfirmDialog = false }) {
-                        Text("Cancel", color = ScholarisTextSecondary)
+                            OutlinedTextField(
+                                value = telegramUsernameInput,
+                                onValueChange = { telegramUsernameInput = it },
+                                label = { Text("Telegram @username (Optional)") },
+                                colors = authFieldColors(),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            OutlinedTextField(
+                                value = telegramOtpInput,
+                                onValueChange = { telegramOtpInput = it },
+                                label = { Text("Verification Code (if prompted)") },
+                                colors = authFieldColors(),
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            ScholarisAnimatedOutlinedButton(
+                                text = "Complete Telegram Pairing",
+                                onClick = {
+                                    val uid = user?.id ?: return@ScholarisAnimatedOutlinedButton
+                                    scope.launch {
+                                        portalRepository.verifyTelegramConnect(uid, telegramUsernameInput.ifBlank { null }, telegramOtpInput.ifBlank { telegramCode }).onSuccess { res ->
+                                            user = user?.copy(telegramConnected = res.telegramConnected, telegramUsername = res.telegramUsername, telegramChatId = res.telegramChatId)
+                                            user?.let { authRepository.updateStoredUser(it) }
+                                            statusBanner = "Telegram verified cleanly!"
+                                        }.onFailure { errorBanner = it.message }
+                                    }
+                                }
+                            )
+                        }
                     }
                 }
-            )
-        }
-    }
-}
+            }
 
-@Composable
-fun SettingToggleItem(
-    title: String,
-    subtitle: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = ScholarisTextPrimary)
-            Text(text = subtitle, fontSize = 12.sp, color = ScholarisTextSecondary)
-        }
+            // 3. Password Update
+            StaggeredEntrance(index = 2) {
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
+                    border = BorderStroke(1.dp, ScholarisCardBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Key, contentDescription = null, tint = ScholarisPrimary)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Change Account Password", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = ScholarisTextPrimary)
+                        }
+                        OutlinedTextField(
+                            value = currentPassword,
+                            onValueChange = { currentPassword = it },
+                            label = { Text("Current Password") },
+                            leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, tint = ScholarisPrimary) },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            colors = authFieldColors(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = newPassword,
+                            onValueChange = { newPassword = it },
+                            label = { Text("New Password (min 8 chars)") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            colors = authFieldColors(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        PasswordStrengthMeter(password = newPassword)
+                        OutlinedTextField(
+                            value = confirmPassword,
+                            onValueChange = { confirmPassword = it },
+                            label = { Text("Confirm New Password") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true,
+                            colors = authFieldColors(),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        ScholarisShinyButton(
+                            text = "Update Password",
+                            isLoading = busy,
+                            enabled = currentPassword.isNotBlank() && newPassword.length >= 8 && newPassword == confirmPassword,
+                            onClick = {
+                                val uid = user?.id ?: return@ScholarisShinyButton
+                                scope.launch {
+                                    busy = true; errorBanner = null; statusBanner = null
+                                    portalRepository.changePassword(uid, currentPassword, newPassword).onSuccess {
+                                        currentPassword = ""; newPassword = ""; confirmPassword = ""
+                                        statusBanner = "Password updated cleanly!"
+                                    }.onFailure { errorBanner = it.message }
+                                    busy = false
+                                }
+                            }
+                        )
+                    }
+                }
+            }
 
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = ScholarisPrimary)
-        )
+            // 4. Data Export & Active Sessions
+            StaggeredEntrance(index = 3) {
+                Card(
+                    shape = RoundedCornerShape(20.dp),
+                    colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
+                    border = BorderStroke(1.dp, ScholarisCardBorder),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Academic Data & Active Sessions", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = ScholarisTextPrimary)
+                        ScholarisAnimatedOutlinedButton(
+                            text = "Export My Portal Data (JSON)",
+                            onClick = {
+                                val bundle = mapOf(
+                                    "exportedAt" to PortalRepository.isoNowUtc(),
+                                    "user" to user,
+                                    "portal" to portalRepository.getCachedData()
+                                )
+                                val json = GsonBuilder().setPrettyPrinting().create().toJson(bundle)
+                                NativePortalHelpers.shareTextOrJsonFile(context, "scholaris_export_${user?.id ?: "user"}.json", json)
+                                statusBanner = "Export prepared for sharing/saving."
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            leadingIcon = { Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp), tint = ScholarisPrimary) }
+                        )
+                        loginSessions.take(4).forEach { s ->
+                            Surface(shape = RoundedCornerShape(10.dp), color = ScholarisSurfaceVariant, modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = "${s.deviceInfo ?: "Session"} • ${s.location ?: "Unknown"} (${s.loginAt?.take(10) ?: ""})",
+                                    fontSize = 11.sp,
+                                    color = ScholarisTextSecondary,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 5. Account Deletion Request (Non-Admin)
+            if (user != null && user?.role != "admin") {
+                StaggeredEntrance(index = 4) {
+                    val existingReq = deletionRequests.firstOrNull { it.status == "pending" || it.status == "approved" }
+                    Card(
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF5F5)),
+                        border = BorderStroke(1.dp, ScholarisError.copy(alpha = 0.3f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.DeleteForever, contentDescription = null, tint = ScholarisError)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Account Deletion Request", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = ScholarisError)
+                            }
+                            when {
+                                existingReq?.status == "approved" -> {
+                                    Text("Your account deletion request has been approved by Admin.", fontSize = 12.sp, color = ScholarisTextPrimary)
+                                    ScholarisShinyButton(
+                                        text = "Confirm Permanent Deletion",
+                                        containerColors = listOf(ScholarisError, Color(0xFF991B1B)),
+                                        onClick = { showConfirmDeleteDialog = true }
+                                    )
+                                }
+                                existingReq?.status == "pending" -> {
+                                    Text("Your deletion request is currently pending Administrator review (Submitted ${existingReq.requestedAt.take(10)}).", fontSize = 12.sp, color = ScholarisTextSecondary)
+                                }
+                                else -> {
+                                    OutlinedTextField(
+                                        value = deletionReason,
+                                        onValueChange = { deletionReason = it },
+                                        label = { Text("Reason for account deletion") },
+                                        colors = authFieldColors(),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    ScholarisAnimatedOutlinedButton(
+                                        text = "Submit Deletion Request",
+                                        contentColor = ScholarisError,
+                                        borderColor = ScholarisError.copy(alpha = 0.45f),
+                                        onClick = {
+                                            val u = user ?: return@ScholarisAnimatedOutlinedButton
+                                            scope.launch {
+                                                portalRepository.requestAccountDeletion(
+                                                    CreateDeletionRequestBody(
+                                                        userId = u.id,
+                                                        userName = u.name,
+                                                        userEmail = u.email,
+                                                        userRole = u.role,
+                                                        studentIdNumber = u.studentIdNumber ?: u.employeeIdNumber,
+                                                        reason = deletionReason.ifBlank { "Requested from mobile app" }
+                                                    )
+                                                ).onSuccess {
+                                                    statusBanner = "Deletion request submitted to Administrator."
+                                                    portalRepository.getAccountDeletionRequests().onSuccess { deletionRequests = it }
+                                                }.onFailure { errorBanner = it.message }
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(20.dp))
+        }
     }
 }

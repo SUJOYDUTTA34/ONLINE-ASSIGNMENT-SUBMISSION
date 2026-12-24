@@ -1,10 +1,16 @@
 package edu.scholaris.portal.ui.screens.dashboard
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,43 +20,60 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Book
-import androidx.compose.material.icons.filled.Domain
-import androidx.compose.material.icons.filled.Group
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import edu.scholaris.portal.ui.animation.ScholarisAnimatedOutlinedButton
+import edu.scholaris.portal.ui.animation.ScholarisShinyButton
+import edu.scholaris.portal.ui.animation.StaggeredEntrance
 import edu.scholaris.portal.ui.animation.bounceClick
+import edu.scholaris.portal.ui.components.ScholarisAvatar
+import edu.scholaris.portal.ui.screens.auth.authFieldColors
 import edu.scholaris.portal.ui.theme.ScholarisAccent
-import edu.scholaris.portal.ui.theme.ScholarisBackground
 import edu.scholaris.portal.ui.theme.ScholarisCardBorder
+import edu.scholaris.portal.ui.theme.ScholarisError
+import edu.scholaris.portal.ui.theme.ScholarisPendingBadge
+import edu.scholaris.portal.ui.theme.ScholarisPendingText
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
 import edu.scholaris.portal.ui.theme.ScholarisSuccess
 import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
@@ -58,256 +81,503 @@ import edu.scholaris.portal.ui.theme.ScholarisSurface
 import edu.scholaris.portal.ui.theme.ScholarisSurfaceVariant
 import edu.scholaris.portal.ui.theme.ScholarisTextPrimary
 import edu.scholaris.portal.ui.theme.ScholarisTextSecondary
-import kotlin.random.Random
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AdminDashboard(
     viewModel: DashboardViewModel,
-    onShowNotice: (String) -> Unit
+    onNavigateToUsers: () -> Unit = {},
+    onNavigateToDepts: () -> Unit = {},
+    onNavigateToLogs: () -> Unit = {},
+    onShowNotice: (String) -> Unit = {},
+    initialSection: String = "overview"
 ) {
+    val context = LocalContext.current
     val user = viewModel.currentUser
-    var generatedCodeDialog by remember { mutableStateOf<String?>(null) }
-    val inviteCodesList = remember { mutableStateListOf("FAC-INV-8821", "FAC-INV-4920") }
+    var activeSection by remember(initialSection) { mutableStateOf(initialSection) } // overview | users | depts | invites | deletions | logs
+    var userSearch by remember { mutableStateOf("") }
+    var userRoleFilter by remember { mutableStateOf("all") }
+    var logsSubTab by remember { mutableStateOf("audit") } // audit | visitors | sessions
 
-    PullToRefreshBox(
-        isRefreshing = viewModel.isRefreshing,
-        onRefresh = { viewModel.refresh() },
-        modifier = Modifier
-            .fillMaxSize()
-            .background(ScholarisBackground)
+    var showAddUserDialog by remember { mutableStateOf(false) }
+    var showAddDeptDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        viewModel.refreshAdminExtras()
+    }
+    LaunchedEffect(initialSection) {
+        activeSection = initialSection
+    }
+
+    val totalStudents = viewModel.users.count { it.role == "student" }
+    val totalFaculty = viewModel.users.count { it.role == "faculty" }
+    val pendingReviews = viewModel.submissions.count { it.grade == null && it.status != "graded" }
+    val pendingDeletions = viewModel.deletionRequests.count { it.status == "pending" }
+
+    if (showAddUserDialog) {
+        AdminCreateUserDialog(viewModel = viewModel) { showAddUserDialog = false }
+    }
+    if (showAddDeptDialog) {
+        AdminCreateDeptDialog(viewModel = viewModel) { showAddDeptDialog = false }
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        LazyColumn(
-            modifier = Modifier.fillMaxSize()
-        ) {
-            // Header: Admin Greeting
-            item {
-                Row(
+        item {
+            StaggeredEntrance(index = 0) {
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(Brush.linearGradient(listOf(ScholarisPrimary, Color(0xFF4338CA), ScholarisAccent)))
+                        .padding(18.dp)
                 ) {
-                    Column {
-                        Text(
-                            text = "Admin Console, ${user?.name ?: "System Admin"}",
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = ScholarisTextPrimary
-                        )
-                        Text(
-                            text = "Institutional System Administration",
-                            fontSize = 13.sp,
-                            color = ScholarisTextSecondary
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .size(48.dp)
-                            .background(ScholarisPrimary, shape = CircleShape),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Default.Shield, contentDescription = null, tint = Color.White)
-                    }
-                }
-            }
-
-            // System Metrics Overview Card
-            item {
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 8.dp),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = ScholarisPrimary),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
-                ) {
-                    Column(modifier = Modifier.padding(20.dp)) {
-                        Text(
-                            text = "Institutional Governance",
-                            color = Color.White.copy(alpha = 0.8f),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = "System Infrastructure Overview",
-                            color = Color.White,
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(bottom = 16.dp)
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            SummaryMetricItem(
-                                title = "Departments",
-                                value = "4",
-                                icon = Icons.Default.Domain
-                            )
-                            SummaryMetricItem(
-                                title = "Courses",
-                                value = viewModel.courses.size.toString(),
-                                icon = Icons.Default.Book
-                            )
-                            SummaryMetricItem(
-                                title = "Submissions",
-                                value = viewModel.submissions.size.toString(),
-                                icon = Icons.Default.Group
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Faculty Invite Code Generator Card
-            item {
-                Spacer(modifier = Modifier.height(16.dp))
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp),
-                    shape = RoundedCornerShape(20.dp),
-                    color = ScholarisSurface,
-                    shadowElevation = 2.dp,
-                    border = androidx.compose.foundation.BorderStroke(1.dp, ScholarisCardBorder)
-                ) {
-                    Column(modifier = Modifier.padding(20.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Key, contentDescription = null, tint = ScholarisPrimary)
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Faculty Invite Panel", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = ScholarisTextPrimary)
-                            }
-
-                            Button(
-                                onClick = {
-                                    val newCode = "FAC-INV-${Random.nextInt(1000, 9999)}"
-                                    inviteCodesList.add(0, newCode)
-                                    generatedCodeDialog = newCode
-                                },
-                                shape = RoundedCornerShape(10.dp),
-                                colors = ButtonDefaults.buttonColors(containerColor = ScholarisAccent),
-                                modifier = Modifier.bounceClick {
-                                    val newCode = "FAC-INV-${Random.nextInt(1000, 9999)}"
-                                    inviteCodesList.add(0, newCode)
-                                    generatedCodeDialog = newCode
-                                }
-                            ) {
-                                Icon(Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Generate Code", fontSize = 12.sp)
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            ScholarisAvatar(name = user?.name, avatarUrlOrBase64 = user?.avatarUrl, size = 48.dp)
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Administration Control", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+                                Text(user?.email ?: "System Admin", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Text(text = "Active Admin-Generated Invite Codes:", fontSize = 12.sp, color = ScholarisTextSecondary)
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        inviteCodesList.take(3).forEach { code ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 4.dp)
-                                    .background(ScholarisSurfaceVariant, shape = RoundedCornerShape(8.dp))
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(text = code, fontWeight = FontWeight.Bold, color = ScholarisPrimary, fontSize = 13.sp)
-                                Text(text = "ACTIVE", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ScholarisSuccessDark)
-                            }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            AdminHeroPill("Students", "$totalStudents", Modifier.weight(1f))
+                            AdminHeroPill("Faculty", "$totalFaculty", Modifier.weight(1f))
+                            AdminHeroPill("Courses", "${viewModel.courses.size}", Modifier.weight(1f))
+                            AdminHeroPill("Submissions", "${viewModel.submissions.size}", Modifier.weight(1f))
                         }
                     }
                 }
-            }
-
-            // User Directory Section
-            item {
-                Spacer(modifier = Modifier.height(24.dp))
-                Text(
-                    text = "System User Directory",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = ScholarisTextPrimary,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
-                )
-            }
-
-            items(viewModel.courses.flatMap { listOf("Student Alpha", "Prof. Beta", "Administrator") }.distinct()) { userName ->
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 4.dp)
-                        .border(1.dp, ScholarisCardBorder, shape = RoundedCornerShape(14.dp)),
-                    shape = RoundedCornerShape(14.dp),
-                    color = ScholarisSurface
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .background(ScholarisSurfaceVariant, shape = CircleShape),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Default.Person, contentDescription = null, tint = ScholarisPrimary, modifier = Modifier.size(20.dp))
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(text = userName, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = ScholarisTextPrimary)
-                            Text(text = "Computer Science Department", fontSize = 12.sp, color = ScholarisTextSecondary)
-                        }
-                        Box(
-                            modifier = Modifier
-                                .background(ScholarisSurfaceVariant, shape = RoundedCornerShape(8.dp))
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Text(text = "Active", color = ScholarisSuccessDark, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                        }
-                    }
-                }
-            }
-
-            item {
-                Spacer(modifier = Modifier.height(80.dp))
             }
         }
-    }
 
-    // Generated Code Dialog
-    generatedCodeDialog?.let { code ->
-        AlertDialog(
-            onDismissRequest = { generatedCodeDialog = null },
-            icon = { Icon(Icons.Default.Key, contentDescription = null, tint = ScholarisPrimary, modifier = Modifier.size(36.dp)) },
-            title = { Text("Faculty Invite Code Generated", fontWeight = FontWeight.Bold) },
-            text = {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
-                    Text("Give this code to a new Faculty member to complete registration:", fontSize = 13.sp, color = ScholarisTextSecondary)
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Box(
-                        modifier = Modifier
-                            .background(ScholarisSuccess, shape = RoundedCornerShape(12.dp))
-                            .padding(horizontal = 24.dp, vertical = 12.dp)
-                    ) {
-                        Text(text = code, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = ScholarisSuccessDark)
-                    }
-                }
-            },
-            confirmButton = {
-                Button(onClick = { generatedCodeDialog = null }, colors = ButtonDefaults.buttonColors(containerColor = ScholarisPrimary)) {
-                    Text("Copy & Done")
+        item {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(
+                    "overview" to "Overview",
+                    "users" to "Users (${viewModel.users.size})",
+                    "depts" to "Depts (${viewModel.departments.size})",
+                    "invites" to "Invites",
+                    "deletions" to "Deletions ($pendingDeletions)",
+                    "logs" to "Security Logs"
+                ).forEach { (key, title) ->
+                    FilterChip(
+                        selected = activeSection == key,
+                        onClick = { activeSection = key },
+                        label = { Text(title, fontSize = 12.sp) },
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = ScholarisPrimary, selectedLabelColor = Color.White)
+                    )
                 }
             }
-        )
+        }
+
+        when (activeSection) {
+            "overview" -> {
+                item {
+                    Card(
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
+                        border = BorderStroke(1.dp, ScholarisCardBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("System Health & Metrics", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = ScholarisTextPrimary)
+                            Text("Assignments Published: ${viewModel.assignments.size}", fontSize = 13.sp, color = ScholarisTextSecondary)
+                            Text("Pending Grading Reviews: $pendingReviews", fontSize = 13.sp, color = ScholarisTextSecondary)
+                            Text("Pending Account Deletion Requests: $pendingDeletions", fontSize = 13.sp, color = if (pendingDeletions > 0) ScholarisError else ScholarisTextSecondary)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ScholarisAnimatedOutlinedButton(text = "+ New User", onClick = { showAddUserDialog = true }, modifier = Modifier.weight(1f))
+                                ScholarisAnimatedOutlinedButton(text = "+ Department", onClick = { showAddDeptDialog = true }, modifier = Modifier.weight(1f))
+                            }
+                            ScholarisShinyButton(
+                                text = "Generate Faculty Invite Code",
+                                onClick = { activeSection = "invites" },
+                                leadingIcon = { Icon(Icons.Default.VpnKey, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            "users" -> {
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(
+                            value = userSearch,
+                            onValueChange = { userSearch = it },
+                            placeholder = { Text("Search name, email, ID...") },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = ScholarisPrimary) },
+                            singleLine = true,
+                            colors = authFieldColors(),
+                            modifier = Modifier.weight(1f)
+                        )
+                        ScholarisAnimatedOutlinedButton(text = "Add", onClick = { showAddUserDialog = true }, leadingIcon = { Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = ScholarisPrimary) })
+                    }
+                }
+                item {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("all" to "All", "student" to "Students", "faculty" to "Faculty", "admin" to "Admins").forEach { (r, label) ->
+                            FilterChip(
+                                selected = userRoleFilter == r,
+                                onClick = { userRoleFilter = r },
+                                label = { Text(label, fontSize = 12.sp) },
+                                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = ScholarisPrimary, selectedLabelColor = Color.White)
+                            )
+                        }
+                    }
+                }
+                val filteredUsers = viewModel.users.filter { u ->
+                    val roleOk = userRoleFilter == "all" || u.role == userRoleFilter
+                    val q = userSearch.trim()
+                    val qOk = q.isEmpty() || u.name.contains(q, true) || u.email.contains(q, true) || (u.studentIdNumber?.contains(q, true) == true)
+                    roleOk && qOk
+                }
+                itemsIndexed(filteredUsers, key = { _, u -> u.id }) { idx, u ->
+                    StaggeredEntrance(index = idx) {
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
+                            border = BorderStroke(1.dp, ScholarisCardBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ScholarisAvatar(name = u.name, avatarUrlOrBase64 = u.avatarUrl, size = 40.dp)
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(u.name, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = ScholarisTextPrimary)
+                                    Text(u.email, fontSize = 11.sp, color = ScholarisTextSecondary)
+                                    Text("${u.role.uppercase()} • ${u.departmentName ?: u.departmentId ?: "General"}", fontSize = 11.sp, color = ScholarisPrimary, fontWeight = FontWeight.SemiBold)
+                                }
+                                if (u.role != "admin") {
+                                    ScholarisAnimatedOutlinedButton(
+                                        text = if (u.status == "active") "Active" else "Inactive",
+                                        containerColor = if (u.status == "active") ScholarisSuccess.copy(alpha = 0.5f) else ScholarisError.copy(alpha = 0.1f),
+                                        contentColor = if (u.status == "active") ScholarisSuccessDark else ScholarisError,
+                                        onClick = { viewModel.adminToggleUserStatus(u) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            "depts" -> {
+                item {
+                    ScholarisShinyButton(
+                        text = "Add New Department",
+                        onClick = { showAddDeptDialog = true },
+                        leadingIcon = { Icon(Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) }
+                    )
+                }
+                itemsIndexed(viewModel.departments, key = { _, d -> d.id }) { idx, d ->
+                    StaggeredEntrance(index = idx) {
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
+                            border = BorderStroke(1.dp, ScholarisCardBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text("${d.code} • ${d.name}", fontWeight = FontWeight.Bold, color = ScholarisTextPrimary)
+                                    Text("Head: ${d.head ?: "Unassigned"}", fontSize = 12.sp, color = ScholarisTextSecondary)
+                                }
+                                IconButton(onClick = { viewModel.adminDeleteDepartment(d.id) }) {
+                                    Icon(Icons.Default.DeleteOutline, contentDescription = "Delete Department", tint = ScholarisError)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            "invites" -> {
+                item {
+                    val quota = viewModel.inviteQuota
+                    Card(
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
+                        border = BorderStroke(1.dp, ScholarisCardBorder),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("Faculty Invite Code Generator", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = ScholarisTextPrimary)
+                            if (quota != null) {
+                                Text(
+                                    text = "Daily Quota: ${quota.generatedToday} / ${quota.maxPerDay} generated today (${quota.remainingToday} remaining)",
+                                    fontSize = 12.sp,
+                                    color = ScholarisTextSecondary
+                                )
+                                if (quota.locked && quota.remainingLockSeconds > 0) {
+                                    Text(
+                                        text = "Temporarily locked (${quota.remainingLockSeconds / 60} mins remaining)",
+                                        fontSize = 12.sp,
+                                        color = ScholarisError,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            ScholarisShinyButton(
+                                text = if (viewModel.isActionRunning) "Generating..." else "Generate Invite Code",
+                                isLoading = viewModel.isActionRunning,
+                                enabled = quota?.locked != true,
+                                onClick = { viewModel.generateFacultyInvite() }
+                            )
+                        }
+                    }
+                }
+
+                itemsIndexed(viewModel.facultyInvites, key = { _, inv -> inv.id }) { idx, inv ->
+                    StaggeredEntrance(index = idx) {
+                        Card(
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
+                            border = BorderStroke(1.dp, ScholarisCardBorder),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(inv.code, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = ScholarisPrimary)
+                                    Text(
+                                        text = "Status: ${inv.status.uppercase()}" + (inv.usedByName?.let { " • Used by $it" } ?: ""),
+                                        fontSize = 11.sp,
+                                        color = ScholarisTextSecondary
+                                    )
+                                }
+                                IconButton(onClick = {
+                                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                    cm.setPrimaryClip(ClipData.newPlainText("Invite Code", inv.code))
+                                    onShowNotice("Copied ${inv.code}")
+                                }) {
+                                    Icon(Icons.Default.ContentCopy, contentDescription = "Copy", tint = ScholarisPrimary, modifier = Modifier.size(18.dp))
+                                }
+                                if (inv.status == "active") {
+                                    IconButton(onClick = { viewModel.revokeFacultyInvite(inv.id) }) {
+                                        Icon(Icons.Default.Block, contentDescription = "Revoke", tint = ScholarisError, modifier = Modifier.size(18.dp))
+                                    }
+                                } else {
+                                    IconButton(onClick = { viewModel.deleteFacultyInvite(inv.id) }) {
+                                        Icon(Icons.Default.DeleteOutline, contentDescription = "Delete", tint = ScholarisError, modifier = Modifier.size(18.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            "deletions" -> {
+                if (viewModel.deletionRequests.isEmpty() && viewModel.deletedAccounts.isEmpty()) {
+                    item {
+                        Surface(shape = RoundedCornerShape(16.dp), color = ScholarisSurfaceVariant, modifier = Modifier.fillMaxWidth()) {
+                            Text("No deletion requests or archived deletions.", color = ScholarisTextSecondary, fontSize = 13.sp, modifier = Modifier.padding(20.dp))
+                        }
+                    }
+                } else {
+                    itemsIndexed(viewModel.deletionRequests, key = { _, req -> req.id }) { idx, req ->
+                        StaggeredEntrance(index = idx) {
+                            Card(
+                                shape = RoundedCornerShape(16.dp),
+                                colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
+                                border = BorderStroke(1.dp, ScholarisCardBorder),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("${req.userName} (${req.userRole})", fontWeight = FontWeight.Bold, color = ScholarisTextPrimary)
+                                        Surface(shape = RoundedCornerShape(8.dp), color = ScholarisPendingBadge) {
+                                            Text(req.status.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = ScholarisPendingText, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                                        }
+                                    }
+                                    Text(req.userEmail, fontSize = 12.sp, color = ScholarisTextSecondary)
+                                    if (!req.reason.isNullOrBlank()) {
+                                        Text("Reason: ${req.reason}", fontSize = 12.sp, color = ScholarisTextPrimary)
+                                    }
+                                    if (req.status == "pending") {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            ScholarisAnimatedOutlinedButton(
+                                                text = "Approve",
+                                                contentColor = ScholarisSuccessDark,
+                                                onClick = { viewModel.adminReviewDeletionRequest(req.id, "approved") },
+                                                modifier = Modifier.weight(1f),
+                                                leadingIcon = { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp), tint = ScholarisSuccessDark) }
+                                            )
+                                            ScholarisAnimatedOutlinedButton(
+                                                text = "Decline",
+                                                contentColor = ScholarisError,
+                                                onClick = { viewModel.adminReviewDeletionRequest(req.id, "rejected") },
+                                                modifier = Modifier.weight(1f),
+                                                leadingIcon = { Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp), tint = ScholarisError) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            else -> {
+                item {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("audit" to "Audit (${viewModel.auditLogs.size})", "visitors" to "Visitors (${viewModel.visitorLogs.size})", "sessions" to "Sessions (${viewModel.loginSessions.size})").forEach { (k, label) ->
+                            FilterChip(
+                                selected = logsSubTab == k,
+                                onClick = { logsSubTab = k },
+                                label = { Text(label, fontSize = 12.sp) },
+                                colors = FilterChipDefaults.filterChipColors(selectedContainerColor = ScholarisPrimary, selectedLabelColor = Color.White)
+                            )
+                        }
+                    }
+                }
+
+                when (logsSubTab) {
+                    "audit" -> {
+                        itemsIndexed(viewModel.auditLogs.take(40)) { _, log ->
+                            Surface(shape = RoundedCornerShape(12.dp), color = ScholarisSurface, border = BorderStroke(1.dp, ScholarisCardBorder), modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Text("${log.action} • ${log.userName}", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = ScholarisTextPrimary)
+                                    Text(log.details, fontSize = 12.sp, color = ScholarisTextSecondary)
+                                    Text("${log.timestamp.take(19).replace("T", " ")} • IP ${log.ipAddress ?: "N/A"}", fontSize = 10.sp, color = ScholarisPrimary)
+                                }
+                            }
+                        }
+                    }
+                    "visitors" -> {
+                        itemsIndexed(viewModel.visitorLogs.take(40)) { _, vis ->
+                            Surface(shape = RoundedCornerShape(12.dp), color = ScholarisSurface, border = BorderStroke(1.dp, ScholarisCardBorder), modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Text("${vis.deviceType ?: "Device"} • ${vis.browser ?: "Client"} (${vis.os ?: ""})", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    Text("${vis.city ?: "Unknown"}, ${vis.country ?: ""} • IP ${vis.ipAddress ?: "hidden"}", fontSize = 12.sp, color = ScholarisTextSecondary)
+                                    Text(vis.visitedAt?.take(19)?.replace("T", " ").orEmpty(), fontSize = 10.sp, color = ScholarisPrimary)
+                                }
+                            }
+                        }
+                    }
+                    else -> {
+                        itemsIndexed(viewModel.loginSessions.take(40)) { _, sess ->
+                            Surface(shape = RoundedCornerShape(12.dp), color = ScholarisSurface, border = BorderStroke(1.dp, ScholarisCardBorder), modifier = Modifier.fillMaxWidth()) {
+                                Column(modifier = Modifier.padding(12.dp)) {
+                                    Text("${sess.userName ?: sess.userEmail} (${sess.sessionStatus ?: "active"})", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    Text("${sess.deviceInfo ?: "Client"} • ${sess.location ?: "Unknown"}", fontSize = 12.sp, color = ScholarisTextSecondary)
+                                    Text("${sess.loginAt?.take(19)?.replace("T", " ").orEmpty()} • IP ${sess.ipAddress ?: ""}", fontSize = 10.sp, color = ScholarisPrimary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item { Spacer(modifier = Modifier.height(24.dp)) }
     }
+}
+
+@Composable
+private fun AdminHeroPill(label: String, value: String, modifier: Modifier = Modifier) {
+    Surface(modifier = modifier, shape = RoundedCornerShape(12.dp), color = Color.White.copy(alpha = 0.16f)) {
+        Column(modifier = Modifier.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(value, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+            Text(label, color = Color.White.copy(alpha = 0.85f), fontSize = 10.sp)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AdminCreateUserDialog(viewModel: DashboardViewModel, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var role by remember { mutableStateOf("student") }
+    var selectedDept by remember { mutableStateOf(viewModel.departments.firstOrNull()) }
+    var deptExpanded by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Create Institutional Account", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Full Name") }, singleLine = true, colors = authFieldColors())
+                OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Email") }, singleLine = true, colors = authFieldColors())
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Initial Password (min 8)") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    colors = authFieldColors()
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("student", "faculty").forEach { r ->
+                        FilterChip(selected = role == r, onClick = { role = r }, label = { Text(r.replaceFirstChar { it.uppercase() }) })
+                    }
+                }
+                ExposedDropdownMenuBox(expanded = deptExpanded, onExpandedChange = { deptExpanded = !deptExpanded }) {
+                    OutlinedTextField(
+                        value = selectedDept?.name ?: "Computer Science Department",
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("Department") },
+                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = deptExpanded) },
+                        colors = authFieldColors(),
+                        modifier = Modifier
+                            .menuAnchor()
+                            .fillMaxWidth()
+                    )
+                    ExposedDropdownMenu(expanded = deptExpanded, onDismissRequest = { deptExpanded = false }) {
+                        viewModel.departments.forEach { d ->
+                            DropdownMenuItem(text = { Text(d.name) }, onClick = { selectedDept = d; deptExpanded = false })
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            ScholarisShinyButton(
+                text = "Create Account",
+                enabled = name.isNotBlank() && email.contains("@") && password.length >= 8,
+                onClick = { viewModel.adminCreateUser(name, email, role, selectedDept?.id ?: "dept-1", password) { onDismiss() } }
+            )
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        containerColor = ScholarisSurface
+    )
+}
+
+@Composable
+private fun AdminCreateDeptDialog(viewModel: DashboardViewModel, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    var head by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add Academic Department", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Department Name *") }, singleLine = true, colors = authFieldColors())
+                OutlinedTextField(value = code, onValueChange = { code = it.uppercase() }, label = { Text("Short Code * (e.g. AI)") }, singleLine = true, colors = authFieldColors())
+                OutlinedTextField(value = head, onValueChange = { head = it }, label = { Text("Head of Department") }, singleLine = true, colors = authFieldColors())
+            }
+        },
+        confirmButton = {
+            ScholarisShinyButton(
+                text = "Save Department",
+                enabled = name.isNotBlank() && code.isNotBlank(),
+                onClick = { viewModel.adminSaveDepartment(name, code, head) { onDismiss() } }
+            )
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        containerColor = ScholarisSurface
+    )
 }

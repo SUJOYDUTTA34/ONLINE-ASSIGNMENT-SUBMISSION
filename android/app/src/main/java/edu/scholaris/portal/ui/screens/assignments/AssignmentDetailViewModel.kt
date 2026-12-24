@@ -1,5 +1,6 @@
 package edu.scholaris.portal.ui.screens.assignments
 
+import android.content.Context
 import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -8,9 +9,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import edu.scholaris.portal.data.api.AssignmentDto
 import edu.scholaris.portal.data.api.SubmissionDto
-import edu.scholaris.portal.data.api.SubmitAssignmentResponse
 import edu.scholaris.portal.data.repository.AuthRepository
 import edu.scholaris.portal.data.repository.PortalRepository
+import edu.scholaris.portal.util.NativePortalHelpers
 import kotlinx.coroutines.launch
 
 class AssignmentDetailViewModel(
@@ -20,78 +21,95 @@ class AssignmentDetailViewModel(
 
     var selectedFileUri by mutableStateOf<Uri?>(null)
     var selectedFileName by mutableStateOf<String?>(null)
-    var selectedFileMimeType by mutableStateOf<String>("application/octet-stream")
+    var submissionUrl by mutableStateOf("")
+    var comments by mutableStateOf("")
+    var ocrNotes by mutableStateOf("")
 
-    var isUploading by mutableStateOf(false)
-    var uploadErrorMessage by mutableStateOf<String?>(null)
-    var submissionSuccessResult by mutableStateOf<SubmitAssignmentResponse?>(null)
-    var existingSubmission by mutableStateOf<SubmissionDto?>(null)
+    var isSubmitting by mutableStateOf(false)
+    var isActionBusy by mutableStateOf(false)
+    var errorMessage by mutableStateOf<String?>(null)
+    var noticeMessage by mutableStateOf<String?>(null)
+    var currentSubmission by mutableStateOf<SubmissionDto?>(null)
 
-    fun initAssignment(assignmentId: String) {
-        val data = portalRepository.getCachedData()
-        existingSubmission = data?.submissions?.firstOrNull { it.assignmentId == assignmentId }
+    fun loadExistingSubmission(assignmentId: String) {
+        val me = authRepository.getCurrentUser()
+        val cached = portalRepository.getCachedData()
+        currentSubmission = cached?.submissions?.firstOrNull {
+            it.assignmentId == assignmentId && (me == null || it.studentId == me.id)
+        }
     }
 
-    fun onFileSelected(uri: Uri, name: String, mimeType: String) {
+    fun selectFile(context: Context, uri: Uri) {
         selectedFileUri = uri
-        selectedFileName = name
-        selectedFileMimeType = mimeType
-        uploadErrorMessage = null
+        selectedFileName = PortalRepository.resolveUriFileName(context, uri)
+        errorMessage = null
     }
 
-    fun submitAssignment(
-        assignment: AssignmentDto,
-        onSuccess: (SubmitAssignmentResponse) -> Unit
-    ) {
-        val uri = selectedFileUri
-        val fileName = selectedFileName
-        if (uri == null || fileName.isNull_or_empty()) {
-            uploadErrorMessage = "Please attach a file before submitting."
+    fun submitWork(assignment: AssignmentDto, onComplete: () -> Unit = {}) {
+        val user = authRepository.getCurrentUser()
+        if (user == null) {
+            errorMessage = "Session expired. Please sign in again."
             return
         }
-
-        val currentUser = authRepository.getCurrentUser()
-        if (currentUser == null) {
-            uploadErrorMessage = "User session expired. Please sign in again."
-            return
-        }
-
-        isUploading = true
-        uploadErrorMessage = null
+        val cleanUrl = submissionUrl.trim().takeIf { it.isNotBlank() }
+        val combinedComments = listOfNotNull(
+            comments.trim().takeIf { it.isNotBlank() },
+            ocrNotes.trim().takeIf { it.isNotBlank() }?.let { "[OCR Scan Notes]\n$it" }
+        ).joinToString("\n\n").takeIf { it.isNotBlank() }
 
         viewModelScope.launch {
-            val result = portalRepository.submitAssignment(
-                assignment = assignment,
-                currentUser = currentUser,
-                fileUri = uri,
-                originalFileName = fileName!!,
-                mimeType = selectedFileMimeType
-            )
+            isSubmitting = true
+            errorMessage = null
+            noticeMessage = null
 
-            isUploading = false
-            result.onSuccess { resp ->
-                if (resp.success) {
-                    submissionSuccessResult = resp
-                    existingSubmission = SubmissionDto(
-                        id = resp.submissionId ?: "sub-new",
-                        assignmentId = assignment.id,
-                        studentId = currentUser.id,
-                        studentName = currentUser.name,
-                        studentEmail = currentUser.email,
-                        fileKey = resp.fileKey ?: fileName,
-                        fileName = fileName,
-                        fileSize = resp.fileSize,
-                        receiptId = resp.receiptId
-                    )
-                    onSuccess(resp)
-                } else {
-                    uploadErrorMessage = resp.error ?: "File upload failed."
-                }
-            }.onFailure { ex ->
-                uploadErrorMessage = ex.message ?: "Failed to upload file."
+            val res = portalRepository.submitAssignment(
+                assignment = assignment,
+                user = user,
+                fileUri = selectedFileUri,
+                fileName = selectedFileName,
+                submissionUrl = cleanUrl,
+                comments = combinedComments,
+                existingVersion = currentSubmission?.version ?: 0
+            )
+            isSubmitting = false
+
+            res.onSuccess {
+                loadExistingSubmission(assignment.id)
+                selectedFileUri = null
+                selectedFileName = null
+                noticeMessage = "Coursework submitted • Receipt #${it.receiptId ?: currentSubmission?.receiptId}"
+                onComplete()
+            }.onFailure { err ->
+                errorMessage = err.message ?: "Submission failed."
             }
         }
     }
-}
 
-private fun String?.isNull_or_empty(): Boolean = this == null || this.trim().isEmpty()
+    fun retractSubmission(assignmentId: String) {
+        val sub = currentSubmission ?: return
+        viewModelScope.launch {
+            isActionBusy = true
+            errorMessage = null
+            portalRepository.retractSubmission(sub.id).onSuccess {
+                currentSubmission = null
+                noticeMessage = "Submission retracted cleanly."
+            }.onFailure {
+                errorMessage = it.message ?: "Could not retract submission."
+            }
+            isActionBusy = false
+            loadExistingSubmission(assignmentId)
+        }
+    }
+
+    fun downloadAndOpenFile(context: Context, keyOrUrl: String, fileName: String) {
+        viewModelScope.launch {
+            isActionBusy = true
+            portalRepository.downloadFileToCache(keyOrUrl, fileName).onSuccess { file ->
+                NativePortalHelpers.openFileWithSystemViewer(context, file)
+            }.onFailure {
+                errorMessage = it.message ?: "Could not download file."
+            }
+            isActionBusy = false
+        }
+    }
+}

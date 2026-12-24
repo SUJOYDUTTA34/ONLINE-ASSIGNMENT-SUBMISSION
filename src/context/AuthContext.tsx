@@ -12,6 +12,7 @@ import {
   verifyCredentialsWithServer,
   verifyLoginTwoFactor,
   resendLoginTwoFactor,
+  checkNewLocationStatus,
   updateUserTwoFactorSettings,
   startTelegramConnect,
   verifyTelegramConnect,
@@ -64,6 +65,7 @@ export interface LoginResult {
   success: boolean;
   botBlocked?: boolean;
   requiresTwoFactor?: boolean;
+  requiresEmailVerification?: boolean;
   newLoginLocation?: boolean;
   lockVerificationMethod?: boolean;
   challengeId?: string;
@@ -90,6 +92,7 @@ interface AuthContextType {
     preferredRole?: 'student' | 'admin_or_faculty'
   ) => Promise<LoginResult>;
   completeTwoFactorLogin: (challengeId: string, code: string, rememberMe?: boolean) => Promise<LoginResult>;
+  completeNewLocationLogin: (challengeId: string, rememberMe?: boolean) => Promise<{ approved: boolean; expired?: boolean; result?: LoginResult }>;
   resendTwoFactorCode: (
     challengeId: string,
     method?: string
@@ -463,6 +466,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         };
       }
 
+      // New login location without 2FA: stay on Sign In form with inline email check alert
+      if (serverAuth.requiresEmailVerification && !serverAuth.requiresTwoFactor && serverAuth.challengeId) {
+        setIsLoading(false);
+        return {
+          success: true,
+          requiresTwoFactor: false,
+          requiresEmailVerification: true,
+          newLoginLocation: true,
+          challengeId: serverAuth.challengeId,
+          maskedTarget: serverAuth.maskedTarget,
+          message: serverAuth.error || 'New login location detected, please check your e-mail.',
+        };
+      }
+
       // Two-Step Verification required: pause login and present Step 2 OTP screen
       if (serverAuth.requiresTwoFactor && serverAuth.challengeId) {
         setIsLoading(false);
@@ -534,6 +551,25 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     return finalizeAuthenticatedSession(foundUser, rememberMe);
+  };
+
+  const completeNewLocationLogin = async (
+    challengeId: string,
+    rememberMe = true
+  ): Promise<{ approved: boolean; expired?: boolean; result?: LoginResult }> => {
+    const status = await checkNewLocationStatus(challengeId);
+    if (status.expired) {
+      return { approved: false, expired: true };
+    }
+    if (!status.approved || !status.user || !status.sessionToken) {
+      return { approved: false };
+    }
+    const foundUser = status.user as User;
+    setServerAuthToken(status.sessionToken, rememberMe);
+    storage.saveUser(foundUser, foundUser, true);
+    storage.setCurrentUserSnapshot(foundUser, rememberMe);
+    const finalized = await finalizeAuthenticatedSession(foundUser, rememberMe);
+    return { approved: true, result: finalized };
   };
 
   const completeTwoFactorLogin = async (challengeId: string, code: string, rememberMe = true): Promise<LoginResult> => {
@@ -1083,6 +1119,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isRestoring,
         login,
         completeTwoFactorLogin,
+        completeNewLocationLogin,
         resendTwoFactorCode,
         updateTwoFactorPreferences,
         connectTelegramStart,

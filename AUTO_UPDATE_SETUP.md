@@ -48,7 +48,7 @@ Use a **public releases repository** so Android can download both files without 
 
 ## Publish and verify
 
-1. Enable Actions and push a code change to `main`, or run **Actions → Release Scholaris APK → Run workflow**. Manual runs accept `release_notes` and `force_update`. Docs-only pushes are skipped. Runs use version name `1.0.N` and build code `2 + N`. Android and Scholaris compare build codes, so build 3 supersedes local `1.1.0` build 2.
+1. Enable Actions and push a code change to `main`, or run **Actions → Release Scholaris APK → Run workflow**. Manual runs accept `release_notes` and `force_update`. Docs-only pushes are skipped. Runs use version name `1.0.N` and build code `5 + N`. Android and Scholaris compare build codes, so build 6 supersedes `1.4.0` build 5.
 2. Check the [latest metadata](https://github.com/SUJOYDUTTA34/ONLINE-ASSIGNMENT-SUBMISSION/releases/latest/download/version.json) and download its APK. Compare `sha256` with `sha256sum Scholaris-v1.0.1.apk` or PowerShell `Get-FileHash .\Scholaris-v1.0.1.apk -Algorithm SHA256`, adjusting the version.
 3. Install the first updater-enabled release once on a test device. Older copies lack this checker. Publish another run and open the dashboard or **Settings → Check for Updates**. Try canceling an optional download, retry, allow installs for Scholaris if prompted, then confirm the Android installer. Check the build number after reopening.
 
