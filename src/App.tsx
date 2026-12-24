@@ -3,6 +3,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { NotificationProvider } from './context/NotificationContext';
 import { initVisitorTracking } from './services/dbSync';
 import { LandingPage } from './components/public/LandingPage';
+import { MobileAppEntry } from './components/mobile/MobileAppEntry';
 import { Eye } from 'lucide-react';
 import { isPublicDestination } from './components/public/navigation';
 import {
@@ -97,6 +98,7 @@ const AppContent: React.FC = () => {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<'login' | 'register'>('login');
   const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false);
+  const [showPublicPortal, setShowPublicPortal] = useState(isPublicDestination);
   const [deepLinkTarget, setDeepLinkTarget] = useState<MobileDeepLinkTarget | null>(() =>
     getInitialDeepLinkFromWindow()
   );
@@ -107,6 +109,7 @@ const AppContent: React.FC = () => {
       setViewLandingWhenAuth(false);
       setAuthModalOpen(false);
       setForgotPasswordOpen(false);
+      setShowPublicPortal(isPublicDestination());
     }
   }, [isAuthenticated]);
 
@@ -188,9 +191,14 @@ const AppContent: React.FC = () => {
         setViewLandingWhenAuth(false);
         return true;
       }
+      if (isNativeApp && !isAuthenticated && showPublicPortal) {
+        if (isPublicDestination()) window.history.replaceState(null, '', '/');
+        setShowPublicPortal(false);
+        return true;
+      }
       return false;
     });
-  }, [forgotPasswordOpen, authModalOpen, isAuthenticated, viewLandingWhenAuth]);
+  }, [forgotPasswordOpen, authModalOpen, isAuthenticated, viewLandingWhenAuth, isNativeApp, showPublicPortal]);
 
   if (isRestoring) {
     if (isNativeApp) {
@@ -258,15 +266,21 @@ const AppContent: React.FC = () => {
     );
   }
 
-  // Public Landing Page View (Always shown first when unauthenticated on web & mobile, or when user chooses Home)
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors">
+    <div className="min-h-dvh bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors">
       {/* Main Landing Page */}
-      <LandingPage
-        onOpenLogin={handleOpenLogin}
-        onOpenRegister={handleOpenRegister}
-        onReturnToPortal={() => setViewLandingWhenAuth(false)}
-      />
+      {isNativeApp && !isAuthenticated && !showPublicPortal ? (
+        <MobileAppEntry
+          onOpenForgotPassword={() => setForgotPasswordOpen(true)}
+          onBrowsePortal={() => setShowPublicPortal(true)}
+        />
+      ) : (
+        <LandingPage
+          onOpenLogin={handleOpenLogin}
+          onOpenRegister={handleOpenRegister}
+          onReturnToPortal={() => setViewLandingWhenAuth(false)}
+        />
+      )}
 
       {/* Authentication Modal */}
       {authModalOpen && (
@@ -291,6 +305,7 @@ const AppContent: React.FC = () => {
             onClose={() => setForgotPasswordOpen(false)}
             onBackToLogin={() => {
               setForgotPasswordOpen(false);
+              if (isNativeApp && !showPublicPortal) return;
               setAuthModalMode('login');
               setAuthModalOpen(true);
             }}

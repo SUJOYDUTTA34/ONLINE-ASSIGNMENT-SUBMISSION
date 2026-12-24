@@ -1,29 +1,17 @@
 package edu.scholaris.portal
 
 import android.os.Bundle
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
-import androidx.activity.enableEdgeToEdge
-import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import edu.scholaris.portal.ui.navigation.NavGraph
-import edu.scholaris.portal.ui.theme.ScholarisTheme
+import android.content.pm.ApplicationInfo
+import android.webkit.WebView
+import com.getcapacitor.BridgeActivity
 
-class MainActivity : ComponentActivity() {
-
+class MainActivity : BridgeActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen()
+        registerPlugin(DocumentScannerPlugin::class.java)
+        registerPlugin(PortalFilesPlugin::class.java)
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
-
-        val app = application as ScholarisApp
-
-        setContent {
-            ScholarisTheme {
-                NavGraph(
-                    authRepository = app.authRepository,
-                    portalRepository = app.portalRepository
-                )
-            }
+        if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            WebView.setWebContentsDebuggingEnabled(true)
         }
     }
 }

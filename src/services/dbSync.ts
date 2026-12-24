@@ -203,11 +203,12 @@ export function subscribeServerWaking(listener: ServerWakingListener): () => voi
 async function fetchWithTimeout(
   input: string,
   init: RequestInit = {},
-  timeoutMs = 12000
+  timeoutMs = 12000,
+  showSlowRequest = true
 ): Promise<Response> {
   let slowMarked = false;
   const slowTimer =
-    typeof window !== 'undefined'
+    showSlowRequest && typeof window !== 'undefined'
       ? window.setTimeout(() => {
           slowMarked = true;
           activeSlowRequests += 1;
@@ -231,10 +232,14 @@ async function fetchWithTimeout(
     }
   }
   const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (init.signal?.aborted) abort();
+  else init.signal?.addEventListener('abort', abort, { once: true });
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(input, { ...init, signal: controller.signal });
   } finally {
+    init.signal?.removeEventListener('abort', abort);
     clearTimeout(timer);
     clearSlow();
   }
@@ -346,7 +351,7 @@ export async function fetchBootstrapFromApi(): Promise<BootstrapPayload | null> 
 /**
  * Verifies the stored server Bearer token against GET /api/db/auth/session.
  */
-export async function fetchServerSessionStatus(): Promise<{
+export async function fetchServerSessionStatus(options: { watch?: boolean; signal?: AbortSignal } = {}): Promise<{
   authenticated: boolean;
   unauthorized?: boolean;
   missingToken?: boolean;
@@ -356,12 +361,14 @@ export async function fetchServerSessionStatus(): Promise<{
   if (!token) return { authenticated: false, missingToken: true };
   try {
     const res = await fetchWithTimeout(
-      getApiUrl('/api/db/auth/session'),
+      getApiUrl(options.watch ? '/api/db/auth/session?watch=1' : '/api/db/auth/session'),
       {
         method: 'GET',
+        signal: options.signal,
         headers: getAuthHeaders({ Accept: 'application/json' }),
       },
-      8000
+      options.watch ? 15000 : 8000,
+      !options.watch
     );
     if (res.status === 401 || res.status === 403) {
       return { authenticated: false, unauthorized: true };

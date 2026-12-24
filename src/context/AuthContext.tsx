@@ -304,6 +304,61 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, []);
 
+  const signedInUserId = user?.id;
+  useEffect(() => {
+    if (!signedInUserId || !isNativeMobileApp()) return;
+
+    let request: AbortController | undefined;
+    let nextCheck: ReturnType<typeof setTimeout> | undefined;
+
+    const stop = () => {
+      request?.abort();
+      request = undefined;
+      clearTimeout(nextCheck);
+      nextCheck = undefined;
+    };
+
+    const check = async (watch: boolean) => {
+      const token = getServerAuthToken();
+      if (request || !token || document.hidden || !navigator.onLine) return;
+      const controller = new AbortController();
+      request = controller;
+      const status = await fetchServerSessionStatus({ watch, signal: controller.signal });
+      if (controller.signal.aborted) return;
+      request = undefined;
+      if (getServerAuthToken() !== token) return;
+
+      if (status.unauthorized) {
+        removeSessionToken();
+        setServerAuthToken(null);
+        storage.setCurrentUserId('');
+        storage.setCurrentUserSnapshot(null);
+        setUser(null);
+        return;
+      }
+
+      nextCheck = setTimeout(() => {
+        nextCheck = undefined;
+        void check(status.authenticated);
+      }, watch ? 1000 : status.authenticated ? 0 : 4000);
+    };
+
+    const restart = () => {
+      stop();
+      void check(false);
+    };
+    document.addEventListener('visibilitychange', restart);
+    window.addEventListener('online', restart);
+    window.addEventListener('offline', stop);
+    restart();
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', restart);
+      window.removeEventListener('online', restart);
+      window.removeEventListener('offline', stop);
+    };
+  }, [signedInUserId]);
+
   const finalizeAuthenticatedSession = async (
     foundUser: User,
     rememberMe = true

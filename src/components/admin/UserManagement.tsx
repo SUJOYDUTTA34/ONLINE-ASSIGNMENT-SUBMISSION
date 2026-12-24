@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { downloadPortalFile } from '../../lib/mobile';
 import { generateInstitutionalId } from '../../lib/security';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
@@ -438,12 +439,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
 
     const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Institutional_Users_${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadPortalFile(blob, `Institutional_Users_${new Date().toISOString().slice(0, 10)}.csv`);
   };
 
   return (
@@ -881,7 +877,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
               </div>
             )}
 
-            <form onSubmit={handleSaveUser} className="space-y-3.5 max-h-[70vh] overflow-y-auto pr-1">
+            <form onSubmit={handleSaveUser} className="space-y-3.5 max-h-[70dvh] overflow-y-auto pr-1">
               <fieldset disabled={saving} className="space-y-3.5">
               <div>
                 <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">

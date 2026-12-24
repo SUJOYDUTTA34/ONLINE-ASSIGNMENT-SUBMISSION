@@ -308,7 +308,7 @@ export const CreateAssignmentModal: React.FC<CreateAssignmentModalProps> = ({
         )}
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs max-h-[72vh] overflow-y-auto">
+        <form onSubmit={handleSubmit} className="p-6 space-y-4 text-xs max-h-[72dvh] overflow-y-auto">
           {/* Assignment Title */}
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">

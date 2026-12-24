@@ -4,7 +4,7 @@ import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
 import { getApiUrl, getAuthHeaders, getAuthenticatedFileUrl, getCourseDocumentUrl } from '../../services/dbSync';
 import { playAudioEffect } from '../../lib/audio';
-import { openFileUrl } from '../../lib/mobile';
+import { openFileUrl, downloadPortalFile } from '../../lib/mobile';
 import { Course, Assignment } from '../../types';
 import { AddCourseModal } from '../common/AddCourseModal';
 import {
@@ -79,12 +79,7 @@ export const StudentCourses: React.FC<StudentCoursesProps> = ({
   const handleDownloadSyllabus = (course: Course) => {
     const content = `COURSE SYLLABUS\n\nCourse: ${course.code || course.courseCode} - ${course.title || course.courseName}\nInstructor: ${course.facultyName}\nCredits: ${course.credits}\nDepartment: ${course.departmentName || 'Academic'}\n\nCOURSE DESCRIPTION:\n${course.description || 'No description provided.'}\n\nSYLLABUS & MODULE OUTLINE:\n${course.syllabus || 'Detailed syllabus schedule distributed in lectures.'}\n\nGenerated from Scholaris Academic Portal.`;
     const blob = new Blob([content], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${(course.code || course.courseCode || 'course').replace(/\s+/g, '_')}_Syllabus.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadPortalFile(blob, `${(course.code || course.courseCode || 'course').replace(/\s+/g, '_')}_Syllabus.txt`);
   };
 
   const handleDownloadDocument = (doc: any) => {
@@ -372,7 +367,7 @@ export const StudentCourses: React.FC<StudentCoursesProps> = ({
       {/* Syllabus Modal */}
       {selectedCourseForModal && activeCourseInModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs">
-          <div className="relative w-full max-w-2xl rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-6 max-h-[85vh] flex flex-col">
+          <div className="relative w-full max-w-2xl rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-6 max-h-[85dvh] flex flex-col">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800">
               <div>
                 <span className="text-xs font-bold px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-900">

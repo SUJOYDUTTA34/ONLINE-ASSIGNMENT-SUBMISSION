@@ -91,7 +91,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   }, [mobileMenuOpen]);
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 selection:bg-blue-600 selection:text-white pb-safe">
+    <div className="min-h-dvh bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 selection:bg-blue-600 selection:text-white pb-safe safe-inline">
       {/* Main Navbar */}
       <nav className="sticky top-0 z-40 pt-safe bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
         {/* Return to Dashboard Banner if user is logged in */}

@@ -18,6 +18,7 @@ import {
   BookOpen,
   Activity,
   CheckCircle2,
+  ScanText,
 } from 'lucide-react';
 import { UserRole } from '../../types';
 import { UserAvatar } from '../common/UserAvatar';
@@ -53,6 +54,7 @@ interface HeaderProps {
   setActiveTab: (tab: string) => void;
   onOpenQuickSubmit?: () => void;
   onGoHome?: () => void;
+  onScanDocument?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -60,6 +62,7 @@ export const Header: React.FC<HeaderProps> = ({
   activeTab,
   setActiveTab,
   onGoHome,
+  onScanDocument,
 }) => {
   const { user, logout } = useAuth();
   const { notifications, unreadCount, markAsRead, markAllAsRead, deleteNotification, clearAll } =
@@ -166,7 +169,7 @@ export const Header: React.FC<HeaderProps> = ({
         {/* Center/Right Controls */}
         <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
           {/* Authenticated Role Badge & Active Status Indicator */}
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className={isNative ? 'hidden sm:flex items-center gap-2' : 'flex items-center gap-1.5 sm:gap-2'}>
             <div
               id="header-authenticated-role-badge"
               className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1 rounded-lg border text-xs font-semibold shadow-xs ${currentRoleConfig.badge}`}
@@ -340,10 +343,23 @@ export const Header: React.FC<HeaderProps> = ({
             </AnimatePresence>
           </div>
 
+          {isNative && (
+            <>
+              {onScanDocument && (
+                <button type="button" onClick={onScanDocument} aria-label="Scan document" className="grid size-10 place-items-center rounded-lg text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">
+                  <ScanText className="size-5" aria-hidden="true" />
+                </button>
+              )}
+              <button type="button" onClick={() => setActiveTab('settings')} aria-label="Settings" aria-current={activeTab === 'settings' ? 'page' : undefined} className="grid size-10 place-items-center rounded-lg text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">
+                <Settings className="size-5" aria-hidden="true" />
+              </button>
+            </>
+          )}
+
           <ThemeToggle
             id="header-theme-toggle-btn"
             variant="button"
-            className="h-9 w-9 !p-2 rounded-xl"
+            className={`h-9 w-9 !p-2 rounded-xl ${isNative ? '!hidden sm:!inline-flex' : ''}`}
           />
 
           {/* User Profile Dropdown */}

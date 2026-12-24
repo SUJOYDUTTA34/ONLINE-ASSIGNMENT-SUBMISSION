@@ -8,6 +8,7 @@ import { subscribeServerWaking } from '../../services/dbSync';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
 import { MobileBottomNav } from './MobileBottomNav';
+import { DocumentScanner } from '../mobile/DocumentScanner';
 import {
   isNativeMobileApp,
   MobileDeepLinkTarget,
@@ -86,6 +87,7 @@ export const Layout: React.FC<LayoutProps> = ({
     }
   });
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
   const [, setSyncTick] = useState(0);
 
   useEffect(() => {
@@ -268,6 +270,7 @@ export const Layout: React.FC<LayoutProps> = ({
   // Handle Tab Switch
   const handleTabChange = (tab: string) => {
     if (tab === 'create-assignment') {
+      setMobileOpen(false);
       setCreateAssignmentOpen(true);
       return;
     }
@@ -489,13 +492,14 @@ export const Layout: React.FC<LayoutProps> = ({
   const isNative = isNativeMobileApp();
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors">
+    <div className="min-h-dvh bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors safe-inline">
       {/* Top Academic Header */}
       <Header
         activeTab={activeTab}
         setActiveTab={handleTabChange}
         onToggleMobileSidebar={() => setMobileOpen(!mobileOpen)}
         onGoHome={handleHomeAction}
+        onScanDocument={isNative ? () => setScannerOpen(true) : undefined}
       />
 
       <div className="flex-1 flex w-full max-w-[1600px] mx-auto px-2 sm:px-4 lg:px-6 py-4 gap-6">
@@ -509,7 +513,7 @@ export const Layout: React.FC<LayoutProps> = ({
         />
 
         {/* Main Content Area */}
-        <main className="flex-1 min-w-0 flex flex-col min-h-[calc(100vh-6rem)] pb-mobile-nav">
+        <main className="flex-1 min-w-0 flex flex-col min-h-[calc(100dvh-6rem)] pb-mobile-nav">
           {!isOnline && (
             <div
               role="status"
@@ -616,6 +620,7 @@ export const Layout: React.FC<LayoutProps> = ({
           setActiveTab('assignments');
         }}
       />
+      {isNative && scannerOpen && <DocumentScanner onClose={() => setScannerOpen(false)} />}
     </div>
   );
 };

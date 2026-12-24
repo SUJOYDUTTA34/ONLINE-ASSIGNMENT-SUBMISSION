@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { downloadPortalFile } from '../../lib/mobile';
 import { storage } from '../../services/storage';
 import { fetchVisitorLogsFromServer, VisitorLogRecord } from '../../services/dbSync';
 import { VisitorCompactTable } from './VisitorLogsView';
@@ -93,23 +94,13 @@ export const AuditLogsView: React.FC = () => {
 
     const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Security_Audit_Trail_${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadPortalFile(blob, `Security_Audit_Trail_${new Date().toISOString().slice(0, 10)}.csv`);
   };
 
   const handleExportJson = () => {
     const jsonContent = JSON.stringify(filteredLogs, null, 2);
     const blob = new Blob([jsonContent], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Audit_Log_Archive_${Date.now()}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadPortalFile(blob, `Audit_Log_Archive_${Date.now()}.json`);
   };
 
   return (

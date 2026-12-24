@@ -18,6 +18,7 @@ const secret = 'test-only-webhook-secret';
 const password = 'ExamplePassword2040';
 const messages = [];
 let server, base, store, script, failure, quota, attempts;
+let onSessionWatchStarted;
 
 before(async () => {
   // A real chdir lets compiler subprocesses keep the temp directory locked on Windows.
@@ -58,7 +59,10 @@ before(async () => {
     });
   });
   const app = express();
-  app.use(express.json(), attachAuthSession, createDbRouter());
+  app.use(express.json(), attachAuthSession, (req, _res, next) => {
+    next();
+    if (req.path === '/auth/session' && req.query.watch === '1') onSessionWatchStarted?.();
+  }, createDbRouter());
   server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   base = `http://127.0.0.1:${server.address().port}`;
@@ -135,6 +139,40 @@ test('Android session checks keep active users signed in and reject inactive acc
   store.users.find(account => account.id === id).status = 'inactive';
   assert.equal((await localFetch(base + '/auth/session', { headers })).status, 401);
   assert.equal((await localFetch(base + '/auth/session')).status, 401);
+});
+
+test('admin deletion immediately ends pending session checks for students and teachers', async () => {
+  const { issueSessionToken } = await import('../server/authSession.ts');
+  const admin = issueSessionToken({ id: 'admin', email: 'admin@example.org', role: 'admin' });
+
+  for (const role of ['student', 'faculty']) {
+    const id = `delete-${role}`;
+    const email = `${id}@example.org`;
+    store.users.push({ id, email, name: id, role, status: 'active' });
+    const token = issueSessionToken({ id, email, role });
+    const headers = { authorization: `Bearer ${token}` };
+    assert.equal((await localFetch(base + '/auth/session', { headers })).status, 200);
+
+    const started = new Promise(resolve => { onSessionWatchStarted = resolve; });
+    const controller = new AbortController();
+    const watcher = localFetch(base + '/auth/session?watch=1', {
+      headers, signal: controller.signal,
+    });
+    try {
+      await Promise.race([started, watcher.then(() => assert.fail('Session watch ended before deletion'))]);
+      const deletion = await localFetch(base + `/users/${id}`, {
+        method: 'DELETE', headers: { authorization: `Bearer ${admin}` },
+      });
+      assert.equal(deletion.status, 200);
+      const response = await Promise.race([watcher, wait(3000, null, { signal: controller.signal })]);
+      assert.equal(response?.status, 401);
+      assert.equal((await response.json()).authenticated, false);
+      assert.equal((await localFetch(base + '/login-sessions', { headers })).status, 401);
+    } finally {
+      controller.abort();
+      onSessionWatchStarted = undefined;
+    }
+  }
 });
 
 test('registration rejects a real duplicate and distinguishes a recovery address', async () => {

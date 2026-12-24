@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { storage } from '../../services/storage';
 import { getAuthenticatedFileUrl } from '../../services/dbSync';
-import { isNativeMobileApp, openFileUrl } from '../../lib/mobile';
+import { isNativeMobileApp, openFileUrl, downloadPortalFile } from '../../lib/mobile';
 import { Submission, Assignment } from '../../types';
 import { ReceiptModal } from '../common/ReceiptModal';
 import { FileMetadataModal } from '../common/FileMetadataModal';
@@ -132,10 +132,7 @@ export const StudentSubmissions: React.FC<StudentSubmissionsProps> = ({
 
   const handleDownloadUploadedFile = (s: Submission) => {
     if (s.fileData && s.fileData.startsWith('data:')) {
-      const a = document.createElement('a');
-      a.href = s.fileData;
-      a.download = s.fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
-      a.click();
+      downloadPortalFile(s.fileData, s.fileName.replace(/[^a-zA-Z0-9._-]/g, '_'));
       return;
     }
 
@@ -144,16 +141,7 @@ export const StudentSubmissions: React.FC<StudentSubmissionsProps> = ({
       openFileUrl(getAuthenticatedFileUrl('download', fileKey), 'download', s.fileName);
       return;
     }
-    // Fallback binary download
-    const blob = new Blob([`Institutional Coursework Submission File: ${s.fileName}\nSubmitted By: ${s.studentName} (${s.studentIdNumber})\nSubmission Timestamp: ${s.submittedAt}\nDigital Receipt: ${s.receiptId}`], {
-      type: 'application/octet-stream',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = s.fileName.replace(/[^a-zA-Z0-9._-]/g, '_');
-    a.click();
-    URL.revokeObjectURL(url);
+    showToast({ type: 'error', message: 'The original submission file is unavailable.' });
   };
 
   const handlePullRefresh = async () => {

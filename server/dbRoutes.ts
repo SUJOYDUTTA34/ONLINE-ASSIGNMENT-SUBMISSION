@@ -4,6 +4,7 @@ import {
   AuthSessionUser,
   issueSessionToken,
   revokeSessionToken,
+  revokeSessionsForAccount,
   requireAuth,
   requireRole,
 } from "./authSession";
@@ -121,6 +122,12 @@ function verifyPasswordHash(plainPassword: string, storedHash: string): boolean 
 
 export function createDbRouter(): express.Router {
   const router = express.Router();
+  const accountDeletionListeners = new Map<string, Set<() => void>>();
+
+  function notifyAccountDeleted(userId: string) {
+    revokeSessionsForAccount(userId);
+    for (const notify of accountDeletionListeners.get(userId) || []) notify();
+  }
 
   let twoFactorColsEnsured = false;
   async function ensureTwoFactorColumns(): Promise<void> {
@@ -658,6 +665,25 @@ export function createDbRouter(): express.Router {
     res.setHeader("Cache-Control", "no-store");
     const session = req.authUser!;
     try {
+      if (req.query.watch === "1") {
+        await new Promise<void>((resolve) => {
+          const listeners = accountDeletionListeners.get(session.id) || new Set<() => void>();
+          const finish = () => {
+            clearTimeout(timer);
+            res.off("close", finish);
+            listeners.delete(finish);
+            if (!listeners.size) accountDeletionListeners.delete(session.id);
+            resolve();
+          };
+          const timer = setTimeout(finish, 8000);
+          listeners.add(finish);
+          accountDeletionListeners.set(session.id, listeners);
+          res.once("close", finish);
+          if (res.destroyed) finish();
+        });
+        if (res.destroyed) return;
+      }
+
       let profile;
       if (await isMysqlAvailable()) {
         const [rows]: any = await getDbPool().query(
@@ -675,7 +701,7 @@ export function createDbRouter(): express.Router {
         profile = getLocalStore().users.find(user => user.id === session.id);
       }
 
-      if (!profile || profile.status === "inactive" || profile.role !== session.role) {
+      if (!profile || profile.status === "inactive" || profile.role !== session.role || Date.now() > session.exp) {
         return res.status(401).json({
           success: false, authenticated: false, error: "Authentication required. Please sign in again.",
         });
@@ -2260,10 +2286,12 @@ export function createDbRouter(): express.Router {
     };
 
     if (!(await isMysqlAvailable())) {
+      if (hasMysqlConfig()) return directoryUnavailable(res);
       const localRes = deleteLocal();
       if (!localRes.ok) {
         return res.status(localRes.status || 400).json({ success: false, error: localRes.error });
       }
+      notifyAccountDeleted(req.params.id);
       return res.json({ success: true });
     }
 
@@ -2302,13 +2330,16 @@ export function createDbRouter(): express.Router {
       }
 
       await db.query("DELETE FROM users WHERE id = ?", [req.params.id]);
+      notifyAccountDeleted(req.params.id);
       return res.json({ success: true });
     } catch {
       markMysqlUnavailable();
+      if (hasMysqlConfig()) return directoryUnavailable(res);
       const localRes = deleteLocal();
       if (!localRes.ok) {
         return res.status(localRes.status || 400).json({ success: false, error: localRes.error });
       }
+      notifyAccountDeleted(req.params.id);
       return res.json({ success: true });
     }
   });
@@ -5564,6 +5595,7 @@ export function createDbRouter(): express.Router {
       };
 
       if (!(await isMysqlAvailable())) {
+        if (hasMysqlConfig()) return directoryUnavailable(res);
         const resLocal = deleteInLocal();
         if (!resLocal.ok) {
           return res.status(resLocal.status || 400).json({ success: false, error: resLocal.error });
@@ -5664,6 +5696,7 @@ export function createDbRouter(): express.Router {
           await db.query("DELETE FROM users WHERE id = ?", [userId]);
         } catch {
           markMysqlUnavailable();
+          if (hasMysqlConfig()) return directoryUnavailable(res);
           const resLocal = deleteInLocal();
           if (!resLocal.ok) {
             return res.status(resLocal.status || 400).json({ success: false, error: resLocal.error });
@@ -5671,6 +5704,7 @@ export function createDbRouter(): express.Router {
         }
       }
 
+      notifyAccountDeleted(userId);
       if (effectiveEmail) {
         let formattedTime = new Date().toISOString();
         try {

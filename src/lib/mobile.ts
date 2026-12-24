@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { App as CapApp } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
 import { Network } from '@capacitor/network';
@@ -24,6 +24,59 @@ let bridgeInitialized = false;
 let splashHidden = false;
 let lastRootBackAt = 0;
 let exitPromptCallback: (() => void) | null = null;
+
+const portalFiles = registerPlugin<{
+  begin(): Promise<void>;
+  append(options: { chunk: string }): Promise<void>;
+  save(options: { filename: string; mimeType: string }): Promise<void>;
+  clear(): Promise<void>;
+  printReceipt(): Promise<void>;
+}>('PortalFiles');
+
+export function downloadPortalFile(file: Blob | string, filename: string): void {
+  const external = typeof file === 'string' && !/^(data|blob):/i.test(file);
+  if (getMobilePlatform() === 'android') {
+    if (external) {
+      const url = new URL(file, document.baseURI);
+      if (url.protocol === 'https:' || url.protocol === 'http:') void openExternalUrl(url.href);
+      return;
+    }
+    void (async () => {
+      const blob = typeof file === 'string' ? await (await fetch(file)).blob() : file;
+      await portalFiles.begin();
+      try {
+        const chunkSize = 32 * 1024;
+        for (let offset = 0; offset < blob.size; offset += chunkSize) {
+          const bytes = new Uint8Array(await blob.slice(offset, offset + chunkSize).arrayBuffer());
+          await portalFiles.append({ chunk: btoa(String.fromCharCode(...bytes)) });
+        }
+        await portalFiles.save({ filename, mimeType: blob.type.split(';')[0] || 'application/octet-stream' });
+      } finally {
+        await portalFiles.clear();
+      }
+    })().catch(() => window.alert('Could not save this file. Please try again.'));
+    return;
+  }
+
+  const url = typeof file === 'string' ? file : URL.createObjectURL(file);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  if (external) {
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+  }
+  link.click();
+  if (typeof file !== 'string') setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function printPortalReceipt(): void {
+  if (getMobilePlatform() === 'android') {
+    void portalFiles.printReceipt().catch(() => window.alert('Could not open the print dialog.'));
+  } else {
+    window.print();
+  }
+}
 
 /**
  * Returns true when running inside a native Capacitor mobile shell (Android / iOS).
@@ -109,10 +162,7 @@ export function openFileUrl(
 
   if (url.startsWith('data:') || url.startsWith('blob:')) {
     if (mode === 'download') {
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = downloadFilename || 'download';
-      link.click();
+      downloadPortalFile(url, downloadFilename || 'download');
       return;
     }
     window.open(url, '_blank', 'noopener,noreferrer');

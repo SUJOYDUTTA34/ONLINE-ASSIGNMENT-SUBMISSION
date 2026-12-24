@@ -40,6 +40,41 @@ html, body {
   padding-bottom: var(--app-safe-bottom);
 }
 
+.safe-inline {
+  padding-left: var(--app-safe-left);
+  padding-right: var(--app-safe-right);
+}
+
+@media print {
+  body:has(#receipt-modal-dialog) * {
+    visibility: hidden;
+  }
+
+  #receipt-modal-backdrop:has(#receipt-modal-dialog) {
+    position: absolute;
+    display: block;
+    inset: 0;
+    padding: 0;
+    background: none;
+  }
+
+  #receipt-modal-dialog,
+  #receipt-modal-dialog * {
+    visibility: visible;
+  }
+
+  #receipt-modal-dialog {
+    width: 100%;
+    max-width: none;
+    max-height: none;
+    overflow: visible;
+  }
+
+  #receipt-modal-dialog button {
+    display: none;
+  }
+}
+
 .pb-mobile-nav {
   padding-bottom: calc(4.5rem + var(--app-safe-bottom));
 }

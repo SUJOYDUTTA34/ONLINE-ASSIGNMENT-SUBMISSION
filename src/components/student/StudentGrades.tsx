@@ -1,4 +1,5 @@
 import React from 'react';
+import { downloadPortalFile } from '../../lib/mobile';
 import { useAuth } from '../../context/AuthContext';
 import { storage } from '../../services/storage';
 import { ProgressBar } from '@/components/ui/progress-bar';
@@ -137,12 +138,7 @@ export const StudentGrades: React.FC = () => {
     lines.push('=====================================================');
 
     const blob = new Blob([lines.join('\n')], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Academic_Transcript_${user.studentIdNumber}.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadPortalFile(blob, `Academic_Transcript_${user.studentIdNumber}.txt`);
   };
 
   return (

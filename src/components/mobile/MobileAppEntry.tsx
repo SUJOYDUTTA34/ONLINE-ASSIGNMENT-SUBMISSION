@@ -8,10 +8,12 @@ import scholarisLogo from '../../assets/images/scholaris-logo.jpg';
 
 interface MobileAppEntryProps {
   onOpenForgotPassword: () => void;
+  onBrowsePortal: () => void;
 }
 
 export const MobileAppEntry: React.FC<MobileAppEntryProps> = ({
   onOpenForgotPassword,
+  onBrowsePortal,
 }) => {
   const { isOnline } = useNetworkStatus();
   const menuRef = useRef<HTMLDivElement>(null);
@@ -24,7 +26,7 @@ export const MobileAppEntry: React.FC<MobileAppEntryProps> = ({
   }), []);
 
   return (
-    <div className="min-h-dvh bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col pt-safe">
+    <div className="min-h-dvh bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col pt-safe safe-inline">
       {/* Native-style top app bar */}
       <header className="px-4 py-3 has-[:popover-open]:mb-12 flex items-center justify-between border-b border-slate-200/80 dark:border-slate-800/80 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md sticky top-0 z-20">
         <div className="flex items-center gap-2.5">
@@ -88,6 +90,9 @@ export const MobileAppEntry: React.FC<MobileAppEntryProps> = ({
             showLogo={false}
             onOpenForgotPassword={onOpenForgotPassword}
           />
+          <button type="button" onClick={onBrowsePortal} className="mx-auto mt-4 flex min-h-11 items-center rounded-lg px-3 text-sm font-medium text-blue-700 dark:text-blue-300">
+            Browse public portal
+          </button>
         </div>
       </main>
     </div>

@@ -6,7 +6,6 @@ const config: CapacitorConfig = {
   webDir: 'dist-mobile',
   backgroundColor: '#070b14',
   server: {
-    url: 'https://online-assignment-submission.sujoydutta830.workers.dev',
     errorPath: 'offline.html',
     androidScheme: 'https',
     hostname: 'localhost',
@@ -32,7 +31,6 @@ const config: CapacitorConfig = {
     },
     SystemBars: {
       insetsHandling: 'css',
-      initialViewportFitValueHint: 'cover',
     },
   },
 };
