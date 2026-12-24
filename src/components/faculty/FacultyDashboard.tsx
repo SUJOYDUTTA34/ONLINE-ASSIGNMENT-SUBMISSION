@@ -18,6 +18,7 @@ import {
   ChevronRight,
   Sparkles,
   RefreshCw,
+  MessageSquare,
 } from 'lucide-react';
 
 interface FacultyDashboardProps {
@@ -176,6 +177,16 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
             >
               <BarChart3 className="w-4 h-4" />
               Course Analytics
+            </motion.button>
+            <motion.button
+              whileHover={{ scale: 1.03 }}
+              whileTap={{ scale: 0.97 }}
+              id="faculty-view-feedback-cta"
+              onClick={() => onNavigateTab('feedback')}
+              className="px-4 py-2.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/30 text-xs font-semibold text-white transition-all backdrop-blur-xs flex items-center gap-2 cursor-pointer"
+            >
+              <MessageSquare className="w-4 h-4 text-cyan-300" />
+              Feedback Hub
             </motion.button>
           </div>
         </div>

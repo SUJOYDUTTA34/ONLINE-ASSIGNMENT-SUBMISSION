@@ -98,6 +98,7 @@ export interface LocalDbData {
   courses: any[];
   assignments: any[];
   submissions: any[];
+  portalFeedback: any[];
   notifications: any[];
   auditLogs: any[];
   emailTemplates: any[];
@@ -451,6 +452,7 @@ function getInitialSeedData(): LocalDbData {
     visitorLogs: [],
     facultyInviteCodes: [],
     facultyInviteLimits: {},
+    portalFeedback: [],
   };
 }
 
@@ -481,6 +483,7 @@ export function getLocalStore(): LocalDbData {
         notifications: Array.isArray(parsed.notifications) ? parsed.notifications : seed.notifications,
         auditLogs: Array.isArray(parsed.auditLogs) ? parsed.auditLogs : seed.auditLogs,
         emailTemplates: Array.isArray(parsed.emailTemplates) ? parsed.emailTemplates : seed.emailTemplates,
+        portalFeedback: Array.isArray(parsed.portalFeedback) ? parsed.portalFeedback : [],
         loginSessions: Array.isArray(parsed.loginSessions) ? parsed.loginSessions : [],
         accountDeletionRequests: Array.isArray(parsed.accountDeletionRequests) ? parsed.accountDeletionRequests : [],
         deletedAccounts: Array.isArray(parsed.deletedAccounts) ? parsed.deletedAccounts : [],
@@ -581,6 +584,7 @@ export function getSanitizedBootstrapFromLocalStore() {
     courses,
     assignments: store.assignments,
     submissions: store.submissions,
+    portalFeedback: Array.isArray(store.portalFeedback) ? store.portalFeedback : [],
     notifications: store.notifications,
     auditLogs: store.auditLogs.slice(0, 500),
     emailTemplates: store.emailTemplates,

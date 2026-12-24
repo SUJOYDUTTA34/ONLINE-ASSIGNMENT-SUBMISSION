@@ -56,6 +56,7 @@ import { UserProfileView } from '../common/UserProfileView';
 import { SettingsView } from '../common/SettingsView';
 import { NotificationsView } from '../common/NotificationsView';
 import { ContactAuthorityView } from '../common/ContactAuthorityView';
+import { FeedbackHubView } from '../common/FeedbackHubView';
 
 import { Assignment, Submission } from '../../types';
 
@@ -121,16 +122,18 @@ export const Layout: React.FC<LayoutProps> = ({
 
     window.addEventListener('oass:db-synced', onSynced);
     window.addEventListener('oass:submissions-updated', onSynced);
+    window.addEventListener('oass:feedback-updated', onSynced);
     window.addEventListener('focus', triggerSync);
     window.addEventListener('storage', onStorage);
     document.addEventListener('visibilitychange', triggerSync);
 
-    // Background polling every 15 seconds while visible, paused automatically while offline
-    const intervalId = window.setInterval(triggerSync, 15000);
+    // Background polling every 12 seconds while visible, paused automatically while offline
+    const intervalId = window.setInterval(triggerSync, 12000);
 
     return () => {
       window.removeEventListener('oass:db-synced', onSynced);
       window.removeEventListener('oass:submissions-updated', onSynced);
+      window.removeEventListener('oass:feedback-updated', onSynced);
       window.removeEventListener('focus', triggerSync);
       window.removeEventListener('storage', onStorage);
       document.removeEventListener('visibilitychange', triggerSync);
@@ -284,6 +287,9 @@ export const Layout: React.FC<LayoutProps> = ({
     if (activeTab === 'contact-authority') {
       return <ContactAuthorityView />;
     }
+    if (activeTab === 'feedback') {
+      return <FeedbackHubView />;
+    }
 
     // STUDENT ROLE
     if (user.role === 'student') {
@@ -297,6 +303,7 @@ export const Layout: React.FC<LayoutProps> = ({
               onViewSubmissionsTab={() => handleTabChange('submissions')}
               onViewGradesTab={() => handleTabChange('grades')}
               onViewCoursesTab={() => handleTabChange('my-courses')}
+              onViewFeedbackTab={() => handleTabChange('feedback')}
             />
           );
         case 'my-courses':
@@ -345,6 +352,7 @@ export const Layout: React.FC<LayoutProps> = ({
               onViewSubmissionsTab={() => handleTabChange('submissions')}
               onViewGradesTab={() => handleTabChange('grades')}
               onViewCoursesTab={() => handleTabChange('my-courses')}
+              onViewFeedbackTab={() => handleTabChange('feedback')}
             />
           );
       }

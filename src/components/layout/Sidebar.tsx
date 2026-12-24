@@ -24,6 +24,7 @@ import {
   GraduationCap,
   Mail,
   Globe,
+  MessageSquare,
 } from 'lucide-react';
 
 interface SidebarProps {
@@ -58,6 +59,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'assignments', label: 'Assignments', icon: FileText },
     { id: 'my-submissions', label: 'My Submissions', icon: UploadCloud },
     { id: 'grades', label: 'Grades & GPA', icon: Award },
+    { id: 'feedback', label: 'Faculty Feedback', icon: MessageSquare },
     { id: 'notifications', label: 'Notifications', icon: Bell },
     { id: 'contact-authority', label: 'Contact Authority', icon: Mail },
     { id: 'profile', label: 'My Profile', icon: UserIcon },
@@ -71,6 +73,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'create-assignment', label: 'Create Assignment', icon: PlusCircle },
     { id: 'submissions', label: 'Submissions', icon: UploadCloud },
     { id: 'grading', label: 'Grading Hub', icon: CheckSquare },
+    { id: 'feedback', label: 'Faculty Feedback', icon: MessageSquare },
     { id: 'analytics', label: 'Analytics', icon: BarChart3 },
     { id: 'notifications', label: 'Notifications', icon: Bell },
     { id: 'contact-authority', label: 'Contact Authority', icon: Mail },
@@ -85,6 +88,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'courses', label: 'Course Catalog', icon: BookOpen },
     { id: 'assignments-admin', label: 'All Assignments', icon: FileText },
     { id: 'submissions-admin', label: 'All Submissions', icon: UploadCloud },
+    { id: 'feedback', label: 'Faculty Feedback', icon: MessageSquare },
     { id: 'reports', label: 'System Reports', icon: FileSpreadsheet },
     { id: 'audit-logs', label: 'Audit Logs', icon: ScrollText },
     { id: 'notifications', label: 'Notifications', icon: Bell },

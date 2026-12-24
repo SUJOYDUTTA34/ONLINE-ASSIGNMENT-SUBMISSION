@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useLayoutEffect } from 'react';
+import React, { useState, useMemo, useLayoutEffect, useEffect, useCallback } from 'react';
 import { findResource, resourceGroups, sections } from './navigation';
 import { motion, AnimatePresence } from 'motion/react';
 import { useAuth } from '../../context/AuthContext';
@@ -6,13 +6,19 @@ import { storage } from '../../services/storage';
 import { TextBlockAnimation } from '@/components/ui/text-block-animation';
 import { InteractiveHoverButton } from '@/components/ui/interactive-hover-button';
 import { ShinyButton } from '@/components/ui/shiny-button';
-import { ProgressBar } from '@/components/ui/progress-bar';
 import { SonarGrid } from '@/components/ui/sonar-grid';
 import webpageLogo from '../../assets/images/scholaris-logo.jpg';
 import { ThemeToggle } from '../common/ThemeToggle';
 import { ContactAuthorityView } from '../common/ContactAuthorityView';
 import { AndroidDownloadLink } from '../common/AndroidDownloadLink';
+import { HumanVerificationBox, HumanProofValue } from '../common/HumanVerificationBox';
 import { registerAndroidBackHandler } from '../../lib/mobile';
+import {
+  Course,
+  PortalFeedback,
+  PublicLiveActivityPayload,
+  PublicSubmissionActivity,
+} from '../../types';
 import {
   GraduationCap,
   UploadCloud,
@@ -34,6 +40,12 @@ import {
   Share2,
   EllipsisVertical,
   X,
+  Star,
+  Send,
+  RefreshCw,
+  UserCheck,
+  Receipt,
+  Plus,
 } from 'lucide-react';
 
 const ResourcePage = React.lazy(() => import('./ResourcePage'));
@@ -359,12 +371,116 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   );
 };
 
+const formatLiveTimestamp = (iso?: string): string => {
+  if (!iso) return 'Just now';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return 'Recently';
+  const diffSec = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
+  const rel =
+    diffSec < 60
+      ? `${diffSec}s ago`
+      : diffSec < 3600
+      ? `${Math.floor(diffSec / 60)}m ago`
+      : diffSec < 86400
+      ? `${Math.floor(diffSec / 3600)}h ago`
+      : `${Math.floor(diffSec / 86400)}d ago`;
+  const exact = d.toLocaleString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
+  return `${rel} • ${exact}`;
+};
+
 const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
   onOpenLogin, onOpenRegister, onReturnToPortal, portalLabel,
 }) => {
   const { user, isAuthenticated } = useAuth();
   const [howItWorksRole, setHowItWorksRole] = useState<'student' | 'faculty'>('student');
   const [liveTab, setLiveTab] = useState<'courses' | 'submissions' | 'feedback'>('courses');
+  const [liveActivity, setLiveActivity] = useState<PublicLiveActivityPayload | null>(() =>
+    storage.getCachedPublicLiveActivity()
+  );
+  const [liveSyncing, setLiveSyncing] = useState(false);
+  const [localTick, setLocalTick] = useState(0);
+
+  // Public / Quick Feedback Drawer inside Live Preview
+  const [feedbackFormOpen, setFeedbackFormOpen] = useState(false);
+  const [fbAuthorName, setFbAuthorName] = useState('');
+  const [fbCourseId, setFbCourseId] = useState('GENERAL');
+  const [fbCategory, setFbCategory] = useState<PortalFeedback['category']>('faculty_review');
+  const [fbRating, setFbRating] = useState(5);
+  const [fbMessage, setFbMessage] = useState('');
+  const [fbAnonymous, setFbAnonymous] = useState(false);
+  const [fbHumanProof, setFbHumanProof] = useState<HumanProofValue | null>(null);
+  const [fbResetTrigger, setFbResetTrigger] = useState(0);
+  const [fbSubmitting, setFbSubmitting] = useState(false);
+  const [fbStatus, setFbStatus] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
+
+  const refreshLivePreview = useCallback(async () => {
+    setLiveSyncing(true);
+    try {
+      const fresh = await storage.fetchPublicLiveActivity();
+      if (fresh) {
+        setLiveActivity(fresh);
+      }
+      setLocalTick((t) => t + 1);
+    } finally {
+      setLiveSyncing(false);
+    }
+  }, []);
+
+  // Real-time fetch on mount, window events, and 5s visible polling
+  useEffect(() => {
+    void refreshLivePreview();
+    const onLocalMutation = () => {
+      setLocalTick((t) => t + 1);
+      void refreshLivePreview();
+    };
+    const onLiveUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<PublicLiveActivityPayload>).detail;
+      if (detail) setLiveActivity(detail);
+      setLocalTick((t) => t + 1);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshLivePreview();
+      }
+    };
+
+    window.addEventListener('oass:live-activity-updated', onLiveUpdated);
+    window.addEventListener('oass:db-synced', onLocalMutation);
+    window.addEventListener('oass:submissions-updated', onLocalMutation);
+    window.addEventListener('oass:feedback-updated', onLocalMutation);
+    window.addEventListener('focus', onLocalMutation);
+    document.addEventListener('visibilitychange', onVisibility);
+
+    const pollTimer = window.setInterval(() => {
+      if (
+        (typeof document === 'undefined' || document.visibilityState === 'visible') &&
+        (typeof navigator === 'undefined' || navigator.onLine)
+      ) {
+        void refreshLivePreview();
+      }
+    }, 5000);
+
+    return () => {
+      window.removeEventListener('oass:live-activity-updated', onLiveUpdated);
+      window.removeEventListener('oass:db-synced', onLocalMutation);
+      window.removeEventListener('oass:submissions-updated', onLocalMutation);
+      window.removeEventListener('oass:feedback-updated', onLocalMutation);
+      window.removeEventListener('focus', onLocalMutation);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.clearInterval(pollTimer);
+    };
+  }, [refreshLivePreview]);
+
+  const handleSelectLiveTab = (tab: 'courses' | 'submissions' | 'feedback') => {
+    setLiveTab(tab);
+    void refreshLivePreview();
+  };
 
   // Browser fragment navigation can run before React restores the session.
   useLayoutEffect(() => {
@@ -374,10 +490,110 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
     }
   }, []);
 
-  const stats = useMemo(() => storage.getSystemStats(), []);
-  const coursesList = useMemo(() => storage.getCourses(), []);
-  const assignmentsList = useMemo(() => storage.getAssignments(), []);
-  const submissionsList = useMemo(() => storage.getSubmissions(), []);
+  const localStats = useMemo(() => storage.getSystemStats(), [localTick]);
+  const coursesList: Course[] = useMemo(() => {
+    if (liveActivity?.courses && liveActivity.courses.length > 0) {
+      return liveActivity.courses;
+    }
+    return storage.getCourses();
+  }, [liveActivity, localTick]);
+
+  const submissionsList: PublicSubmissionActivity[] = useMemo(() => {
+    if (liveActivity?.submissions) {
+      return liveActivity.submissions;
+    }
+    return storage.getSubmissions().map((s) => ({
+      id: s.id,
+      courseId: s.courseId,
+      courseCode: s.courseCode || 'SUBJ',
+      courseName: s.courseName || 'Coursework',
+      assignmentTitle: s.assignmentTitle,
+      receiptId: s.receiptId,
+      status: s.status,
+      submittedAt: s.submittedAt,
+      ...(s.grade
+        ? {
+            marksObtained: s.grade.marksObtained,
+            maxMarks: s.grade.maxMarks,
+            percentage: s.grade.percentage,
+            hasFeedback: Boolean(s.grade.feedback),
+            feedbackSummary: s.grade.feedback,
+            facultyName: s.grade.facultyName,
+            gradedAt: s.grade.gradedAt,
+          }
+        : {}),
+    }));
+  }, [liveActivity, localTick]);
+
+  const feedbackList: PortalFeedback[] = useMemo(() => {
+    if (liveActivity?.feedbacks) {
+      return liveActivity.feedbacks;
+    }
+    return storage.getFeedbacks();
+  }, [liveActivity, localTick]);
+
+  const stats = useMemo(
+    () => ({
+      totalStudents: liveActivity?.stats?.totalStudents ?? localStats.totalStudents,
+      totalFaculty: liveActivity?.stats?.totalFaculty ?? localStats.totalFaculty,
+      totalAssignments: liveActivity?.stats?.totalAssignments ?? localStats.totalAssignments,
+      totalCourses: liveActivity?.stats?.totalCourses ?? coursesList.length,
+      totalSubmissions: liveActivity?.stats?.totalSubmissions ?? submissionsList.length,
+      totalFeedback: liveActivity?.stats?.totalFeedback ?? feedbackList.length,
+    }),
+    [liveActivity, localStats, coursesList.length, submissionsList.length, feedbackList.length]
+  );
+
+  const handlePublicFeedbackSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setFbStatus(null);
+    const cleanMsg = fbMessage.trim();
+    if (cleanMsg.length < 3) {
+      setFbStatus({ type: 'error', text: 'Please enter at least 3 characters for your feedback.' });
+      return;
+    }
+    if (!isAuthenticated && !fbHumanProof) {
+      setFbStatus({ type: 'error', text: 'Please complete the quick human verification check first.' });
+      return;
+    }
+    const targetCourse =
+      fbCourseId !== 'GENERAL' ? coursesList.find((c) => c.id === fbCourseId) : undefined;
+
+    setFbSubmitting(true);
+    try {
+      const res = await storage.submitFeedback({
+        authorName: isAuthenticated && user ? user.name : fbAuthorName.trim() || 'Campus Visitor',
+        courseId: targetCourse?.id,
+        courseCode: targetCourse?.courseCode || targetCourse?.code,
+        courseName: targetCourse?.courseName || targetCourse?.title,
+        facultyId: targetCourse?.facultyId,
+        facultyName: targetCourse?.facultyName,
+        category: fbCategory,
+        rating: fbRating,
+        message: cleanMsg,
+        isAnonymous: fbAnonymous,
+        ...(fbHumanProof || {}),
+      });
+
+      if (!res.success) {
+        setFbStatus({ type: 'error', text: res.error || 'Could not submit feedback right now.' });
+        setFbResetTrigger((prev) => prev + 1);
+        setFbHumanProof(null);
+        return;
+      }
+
+      setFbMessage('');
+      setFbRating(5);
+      setFbAuthorName('');
+      setFbHumanProof(null);
+      setFbResetTrigger((prev) => prev + 1);
+      setFeedbackFormOpen(false);
+      setFbStatus({ type: 'success', text: 'Feedback published in real time!' });
+      await refreshLivePreview();
+    } finally {
+      setFbSubmitting(false);
+    }
+  };
 
   const studentSteps = [
     { num: '01', title: 'Sign In to Portal', desc: 'Secure single-sign-on using institutional student ID and academic credentials.' },
@@ -552,163 +768,421 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
             <AndroidDownloadLink placement="hero" />
           </motion.div>
 
-          {/* Dynamic Live Activity & Submission Preview */}
+          {/* Dynamic Live Activity & Submission Preview (Distinct Executive Midnight-Teal Showcase Theme) */}
           <motion.div
             initial={{ opacity: 0, y: 30 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.45, duration: 0.6 }}
             className="mt-14 max-w-5xl mx-auto"
           >
-            <div className="relative rounded-2xl p-2 bg-gradient-to-b from-slate-200 to-slate-300 dark:from-slate-800 dark:to-slate-900 shadow-2xl border border-slate-200/80 dark:border-slate-700">
-              <div className="rounded-xl overflow-hidden bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
-                {/* Mock Browser Header with Tab Navigation */}
-                <div className="px-4 py-3 bg-slate-100 dark:bg-slate-800/80 border-b border-slate-200 dark:border-slate-700/60 flex flex-col sm:flex-row items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <span className="w-3 h-3 rounded-full bg-rose-400 inline-block" />
-                    <span className="w-3 h-3 rounded-full bg-amber-400 inline-block" />
-                    <span className="w-3 h-3 rounded-full bg-emerald-400 inline-block" />
-                    <span className="text-xs text-slate-500 dark:text-slate-400 font-mono ml-2">
-                      portal.campus.edu/live-activity-preview
-                    </span>
+            <div className="relative rounded-3xl p-[1.5px] bg-gradient-to-br from-cyan-400/50 via-indigo-500/40 to-emerald-400/50 shadow-[0_24px_70px_-15px_rgba(15,23,42,0.45)]">
+              <div className="rounded-[22px] overflow-hidden bg-slate-950 text-slate-100 border border-white/10">
+                {/* Atmospheric Command Header with Real-Time Sync Indicator */}
+                <div className="px-4 sm:px-5 py-3.5 bg-gradient-to-r from-slate-900 via-[#0d1b36] to-slate-900 border-b border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                  <div className="flex items-center justify-between md:justify-start gap-2.5">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-[10px] font-bold uppercase tracking-wider shrink-0">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                        Live
+                      </span>
+                      <span className="text-[11px] sm:text-xs text-cyan-200/80 font-mono truncate">
+                        portal.campus.edu/live-activity-preview
+                      </span>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => void refreshLivePreview()}
+                      disabled={liveSyncing}
+                      title="Refresh live activity now"
+                      className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-cyan-300 cursor-pointer disabled:opacity-50 shrink-0"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${liveSyncing ? 'animate-spin' : ''}`} />
+                    </button>
                   </div>
 
-                  {/* Live Tab Switcher */}
-                  <div className="flex items-center gap-1 bg-white dark:bg-slate-900 p-1 rounded-lg border border-slate-200 dark:border-slate-700">
+                  {/* Distinct Pill Segmented Tab Switcher */}
+                  <div className="grid grid-cols-3 sm:flex items-center gap-1.5 bg-slate-900/90 p-1.5 rounded-2xl border border-white/10">
                     <button
+                      id="live-tab-courses"
                       type="button"
-                      onClick={() => setLiveTab('courses')}
-                      className={`px-3 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                      onClick={() => handleSelectLiveTab('courses')}
+                      className={`px-2.5 sm:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${
                         liveTab === 'courses'
-                          ? 'bg-blue-600 text-white shadow-xs'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                          ? 'bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-md shadow-cyan-500/25'
+                          : 'text-slate-300 hover:text-white hover:bg-white/5'
                       }`}
                     >
-                      📚 Courses ({coursesList.length})
+                      <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                      <span>Courses</span>
+                      <span className="px-1.5 py-0.5 rounded-full bg-black/25 text-[10px] font-bold">
+                        {coursesList.length}
+                      </span>
                     </button>
                     <button
+                      id="live-tab-submissions"
                       type="button"
-                      onClick={() => setLiveTab('submissions')}
-                      className={`px-3 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                      onClick={() => handleSelectLiveTab('submissions')}
+                      className={`px-2.5 sm:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${
                         liveTab === 'submissions'
-                          ? 'bg-blue-600 text-white shadow-xs'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                          ? 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white shadow-md shadow-emerald-500/25'
+                          : 'text-slate-300 hover:text-white hover:bg-white/5'
                       }`}
                     >
-                      📝 Submissions ({submissionsList.length})
+                      <Receipt className="w-3.5 h-3.5 shrink-0" />
+                      <span>Submissions</span>
+                      <span className="px-1.5 py-0.5 rounded-full bg-black/25 text-[10px] font-bold">
+                        {stats.totalSubmissions}
+                      </span>
                     </button>
                     <button
+                      id="live-tab-feedback"
                       type="button"
-                      onClick={() => setLiveTab('feedback')}
-                      className={`px-3 py-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                      onClick={() => handleSelectLiveTab('feedback')}
+                      className={`px-2.5 sm:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${
                         liveTab === 'feedback'
-                          ? 'bg-blue-600 text-white shadow-xs'
-                          : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+                          ? 'bg-gradient-to-r from-violet-500 to-fuchsia-600 text-white shadow-md shadow-violet-500/25'
+                          : 'text-slate-300 hover:text-white hover:bg-white/5'
                       }`}
                     >
-                      💬 Faculty Feedback
+                      <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+                      <span>Feedback</span>
+                      <span className="px-1.5 py-0.5 rounded-full bg-black/25 text-[10px] font-bold">
+                        {feedbackList.length}
+                      </span>
                     </button>
                   </div>
                 </div>
 
                 {/* Tab Content Area */}
-                <div className="p-6 bg-slate-50/50 dark:bg-slate-900/50 min-h-[240px]">
+                <div className="p-4 sm:p-6 bg-gradient-to-b from-slate-950 via-[#080f1f] to-slate-950 min-h-[260px]">
                   {liveTab === 'courses' && (
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                       {coursesList.map((course) => (
                         <div
                           key={course.id}
-                          className="p-4 rounded-xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shadow-xs flex flex-col justify-between"
+                          className="p-4 rounded-2xl bg-slate-900/80 border border-white/10 hover:border-cyan-400/40 shadow-sm flex flex-col justify-between transition-colors"
                         >
                           <div>
-                            <div className="flex items-center justify-between mb-2">
-                              <span className="text-xs font-semibold text-blue-600 dark:text-blue-400 font-mono">{course.courseCode || course.code}</span>
-                              <span className="text-[10px] bg-blue-100 dark:bg-blue-950 text-blue-800 dark:text-blue-300 px-2 py-0.5 rounded-full font-medium">{course.credits} Credits</span>
+                            <div className="flex items-center justify-between gap-2 mb-2">
+                              <span className="text-xs font-bold text-cyan-300 font-mono px-2 py-0.5 rounded-md bg-cyan-500/10 border border-cyan-400/20">
+                                {course.courseCode || course.code}
+                              </span>
+                              <span className="text-[10px] bg-indigo-500/20 text-indigo-200 px-2 py-0.5 rounded-full font-semibold border border-indigo-400/20">
+                                {course.credits} Credits
+                              </span>
                             </div>
-                            <h4 className="text-sm font-bold text-slate-900 dark:text-white line-clamp-1">{course.courseName}</h4>
-                            <p className="text-xs text-slate-400 dark:text-slate-500 mt-0.5">{course.departmentName || 'Academic Department'}</p>
-                            <p className="text-xs text-slate-600 dark:text-slate-300 mt-2 line-clamp-2">{course.description}</p>
+                            <h4 className="text-sm font-bold text-white line-clamp-1">
+                              {course.courseName || course.title}
+                            </h4>
+                            <p className="text-[11px] text-slate-400 mt-0.5">
+                              {course.departmentName || 'Academic Department'}
+                            </p>
+                            <p className="text-xs text-slate-300/85 mt-2 line-clamp-2 leading-relaxed">
+                              {course.description}
+                            </p>
                           </div>
-                          <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-700/60 flex items-center justify-between text-xs">
-                            <span className="text-slate-500 dark:text-slate-400 font-medium">Instructor: {course.facultyName || 'TBA'}</span>
-                            <span className="font-semibold text-blue-600 dark:text-blue-400">Sem {course.semester}</span>
+                          <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between text-xs">
+                            <span className="text-slate-400 font-medium truncate">
+                              Instructor: <strong className="text-slate-200">{course.facultyName || 'TBA'}</strong>
+                            </span>
+                            <span className="font-semibold text-cyan-300 shrink-0 ml-2">
+                              Sem {course.semester || 1}
+                            </span>
                           </div>
                         </div>
                       ))}
                       {coursesList.length === 0 && (
-                        <div className="col-span-3 text-center py-10 text-slate-500 text-sm">
-                          No courses added yet. Sign in as administrator or faculty to add courses!
+                        <div className="col-span-3 text-center py-10 text-slate-400 text-sm">
+                          No courses added yet. Courses assigned by faculty appear here in real time!
                         </div>
                       )}
                     </div>
                   )}
 
                   {liveTab === 'submissions' && (
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                      {submissionsList.slice(0, 3).map((sub) => (
-                        <div
-                          key={sub.id}
-                          className="p-4 rounded-xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shadow-xs"
-                        >
-                          <div className="flex items-center justify-between mb-2">
-                            <span className="text-xs font-semibold text-emerald-600 dark:text-emerald-400">{sub.courseCode}</span>
-                            <span className="text-[10px] bg-emerald-100 dark:bg-emerald-950 text-emerald-800 dark:text-emerald-300 px-2 py-0.5 rounded-full font-bold">
-                              {sub.grade ? `Score: ${sub.grade.marksObtained}/${sub.grade.maxMarks}` : 'Pending Review'}
-                            </span>
-                          </div>
-                          <h4 className="text-sm font-bold text-slate-900 dark:text-white line-clamp-1">{sub.assignmentTitle}</h4>
-                          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Student: {sub.studentName} ({sub.studentIdNumber})</p>
-                          {sub.grade && (
-                            <div className="my-2.5">
-                              <ProgressBar
-                                value={sub.grade.percentage}
-                                variant="success"
-                                size="sm"
-                                label={<span className="text-[10px] text-slate-400">Percentage: {sub.grade.percentage}%</span>}
-                                showValue
-                              />
+                    <div className="space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-400/20 text-xs">
+                        <span className="text-emerald-200 font-semibold flex items-center gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                          Total Submissions Logged: <strong className="text-white font-mono">{stats.totalSubmissions}</strong>
+                        </span>
+                        <span className="text-[11px] text-emerald-300/80">
+                          Privacy Mode: Subject ID & Receipt ID only (Zero Student PII)
+                        </span>
+                      </div>
+
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                        {submissionsList.slice(0, 6).map((sub) => (
+                          <div
+                            key={sub.id}
+                            className="p-4 rounded-2xl bg-slate-900/80 border border-white/10 hover:border-emerald-400/40 shadow-sm flex flex-col justify-between gap-3 transition-colors"
+                          >
+                            <div>
+                              <div className="flex items-center justify-between gap-2 mb-2.5">
+                                <span className="text-xs font-bold font-mono text-emerald-300 px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/25">
+                                  {sub.courseCode}
+                                </span>
+                                <span className="text-[11px] font-mono font-bold text-amber-200 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/25 truncate max-w-[140px]">
+                                  #{sub.receiptId}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-cyan-300 font-semibold truncate">
+                                {sub.courseName}
+                              </p>
+                              <h4 className="text-sm font-bold text-white line-clamp-1 mt-0.5">
+                                {sub.assignmentTitle}
+                              </h4>
                             </div>
-                          )}
-                          <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-700/60 flex items-center justify-between text-xs text-slate-400">
-                            <span>Receipt: #{sub.receiptId}</span>
-                            <span className="font-semibold text-emerald-600 uppercase">{sub.status}</span>
+
+                            <div className="pt-2.5 border-t border-white/10 flex items-center justify-between gap-2 text-[11px]">
+                              <span className="text-slate-300 flex items-center gap-1 truncate">
+                                <Clock className="w-3 h-3 text-slate-400 shrink-0" />
+                                <span className="truncate">{formatLiveTimestamp(sub.submittedAt)}</span>
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-full font-bold uppercase text-[10px] shrink-0 ${
+                                  sub.status === 'graded'
+                                    ? 'bg-emerald-500/20 text-emerald-300'
+                                    : sub.status === 'late'
+                                    ? 'bg-rose-500/20 text-rose-300'
+                                    : 'bg-blue-500/20 text-blue-300'
+                                }`}
+                              >
+                                {sub.status}
+                              </span>
+                            </div>
                           </div>
-                        </div>
-                      ))}
-                      {submissionsList.length === 0 && (
-                        <div className="col-span-3 text-center py-10 text-slate-500 text-sm">
-                          No submissions recorded yet. Submit assignments from the student portal to view live tracking here!
-                        </div>
-                      )}
+                        ))}
+                        {submissionsList.length === 0 && (
+                          <div className="col-span-3 text-center py-10 text-slate-400 text-sm">
+                            No submissions recorded yet. As soon as a student submits coursework, its Subject ID, Receipt ID, and timestamp appear here live!
+                          </div>
+                        )}
+                      </div>
                     </div>
                   )}
 
                   {liveTab === 'feedback' && (
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                      {submissionsList.filter(s => s.grade).slice(0, 2).map((sub) => (
-                        <div
-                          key={sub.id}
-                          className="p-4 rounded-xl bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 shadow-xs flex flex-col justify-between"
-                        >
-                          <div>
-                            <div className="flex items-center justify-between mb-2">
-                              <span className="text-xs font-semibold text-purple-600 dark:text-purple-400">{sub.courseCode} • {sub.assignmentTitle}</span>
-                              <span className="text-xs font-bold text-emerald-600">{sub.grade?.marksObtained}/{sub.grade?.maxMarks} ({sub.grade?.percentage}%)</span>
-                            </div>
-                            <p className="text-xs text-slate-600 dark:text-slate-300 italic bg-slate-50 dark:bg-slate-900/80 p-3 rounded-lg border border-slate-200/60 dark:border-slate-700 mt-2">
-                              "{sub.grade?.feedback || 'Excellent work!'}"
-                            </p>
-                          </div>
-                          <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-700/60 flex items-center justify-between text-[11px] text-slate-400">
-                            <span>Evaluated by: <strong className="text-slate-700 dark:text-slate-200">{sub.grade?.facultyName || 'Prof. Somen Roy'}</strong></span>
-                            <span>{sub.grade?.gradedAt?.split('T')[0] || 'Recently'}</span>
-                          </div>
+                    <div className="space-y-4">
+                      {/* Action Header + Quick Toggle to Give Feedback */}
+                      <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-violet-500/10 border border-violet-400/25">
+                        <div className="text-xs text-violet-100">
+                          <span className="font-bold">Live Faculty & Student Feedback</span>
+                          <span className="text-violet-300/80 ml-2">({feedbackList.length} total entries)</span>
                         </div>
-                      ))}
-                      {submissionsList.filter(s => s.grade).length === 0 && (
-                        <div className="col-span-2 text-center py-10 text-slate-500 text-sm">
-                          No faculty feedback published yet. Graded assignments and professor reviews will appear here in real time!
+                        <button
+                          id="landing-give-feedback-btn"
+                          type="button"
+                          onClick={() => {
+                            setFeedbackFormOpen((prev) => !prev);
+                            setFbStatus(null);
+                          }}
+                          className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-violet-500 to-fuchsia-600 hover:from-violet-400 hover:to-fuchsia-500 text-white text-xs font-bold shadow-md flex items-center gap-1.5 cursor-pointer transition-all"
+                        >
+                          {feedbackFormOpen ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
+                          <span>{feedbackFormOpen ? 'Close Form' : 'Give Feedback'}</span>
+                        </button>
+                      </div>
+
+                      {fbStatus && (
+                        <div
+                          className={`p-3 rounded-xl text-xs font-medium border ${
+                            fbStatus.type === 'success'
+                              ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-200'
+                              : 'bg-rose-500/15 border-rose-400/30 text-rose-200'
+                          }`}
+                        >
+                          {fbStatus.text}
                         </div>
                       )}
+
+                      {feedbackFormOpen && (
+                        <form
+                          id="landing-feedback-form"
+                          onSubmit={handlePublicFeedbackSubmit}
+                          className="p-4 rounded-2xl bg-slate-900/95 border border-violet-400/30 space-y-3 text-left"
+                        >
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            {!isAuthenticated && (
+                              <div>
+                                <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                                  Your Name (Optional)
+                                </label>
+                                <input
+                                  type="text"
+                                  value={fbAuthorName}
+                                  onChange={(e) => setFbAuthorName(e.target.value)}
+                                  placeholder="e.g. Campus Visitor"
+                                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-800 border border-white/10 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500"
+                                />
+                              </div>
+                            )}
+
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                                Subject / Course
+                              </label>
+                              <select
+                                value={fbCourseId}
+                                onChange={(e) => setFbCourseId(e.target.value)}
+                                className="w-full px-3 py-2 text-xs rounded-xl bg-slate-800 border border-white/10 text-white focus:outline-none focus:ring-2 focus:ring-violet-500"
+                              >
+                                <option value="GENERAL">General Portal / Faculty</option>
+                                {coursesList.map((c) => (
+                                  <option key={c.id} value={c.id}>
+                                    {c.courseCode || c.code} — {c.courseName || c.title}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            <div>
+                              <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                                Rating ({fbRating}/5 ★)
+                              </label>
+                              <div className="flex items-center gap-1 py-1">
+                                {[1, 2, 3, 4, 5].map((star) => (
+                                  <button
+                                    key={star}
+                                    type="button"
+                                    onClick={() => setFbRating(star)}
+                                    className="p-1 rounded-lg hover:bg-white/10 cursor-pointer"
+                                    aria-label={`Rate ${star}`}
+                                  >
+                                    <Star
+                                      className={`w-5 h-5 ${
+                                        star <= fbRating
+                                          ? 'fill-amber-400 text-amber-400'
+                                          : 'text-slate-600'
+                                      }`}
+                                    />
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                              Category
+                            </label>
+                            <div className="flex flex-wrap gap-1.5">
+                              {(
+                                [
+                                  { id: 'faculty_review', label: 'Faculty Teaching' },
+                                  { id: 'course_quality', label: 'Course Quality' },
+                                  { id: 'assignment_clarity', label: 'Assignments' },
+                                  { id: 'portal_experience', label: 'Website / App' },
+                                ] as const
+                              ).map((cat) => (
+                                <button
+                                  key={cat.id}
+                                  type="button"
+                                  onClick={() => setFbCategory(cat.id)}
+                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${
+                                    fbCategory === cat.id
+                                      ? 'bg-violet-600 border-violet-500 text-white'
+                                      : 'bg-slate-800 border-white/10 text-slate-300 hover:bg-slate-700'
+                                  }`}
+                                >
+                                  {cat.label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div>
+                            <textarea
+                              rows={2}
+                              maxLength={1000}
+                              value={fbMessage}
+                              onChange={(e) => setFbMessage(e.target.value)}
+                              placeholder="Write your feedback for faculty or the portal..."
+                              className="w-full p-2.5 text-xs rounded-xl bg-slate-800 border border-white/10 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500"
+                              required
+                            />
+                          </div>
+
+                          {!isAuthenticated && (
+                            <div className="bg-slate-800/70 rounded-xl p-2 border border-white/10">
+                              <HumanVerificationBox
+                                compact
+                                resetTrigger={fbResetTrigger}
+                                onProofChange={setFbHumanProof}
+                              />
+                            </div>
+                          )}
+
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                            <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
+                              <input
+                                type="checkbox"
+                                checked={fbAnonymous}
+                                onChange={(e) => setFbAnonymous(e.target.checked)}
+                                className="rounded text-violet-500"
+                              />
+                              <span>Post anonymously</span>
+                            </label>
+                            <button
+                              type="submit"
+                              disabled={fbSubmitting}
+                              className="px-4 py-2 rounded-xl bg-gradient-to-r from-violet-500 to-fuchsia-600 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                            >
+                              <Send className="w-3.5 h-3.5" />
+                              <span>{fbSubmitting ? 'Publishing...' : 'Submit Feedback Live'}</span>
+                            </button>
+                          </div>
+                        </form>
+                      )}
+
+                      {/* Live Feedback Grid */}
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                        {feedbackList.slice(0, 4).map((fb) => (
+                          <div
+                            key={fb.id}
+                            className="p-4 rounded-2xl bg-slate-900/80 border border-white/10 hover:border-violet-400/40 shadow-sm flex flex-col justify-between gap-2.5 transition-colors"
+                          >
+                            <div>
+                              <div className="flex items-center justify-between gap-2 mb-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="text-[11px] font-bold text-violet-300 px-2 py-0.5 rounded-md bg-violet-500/15 border border-violet-400/25 truncate">
+                                    {fb.courseCode || 'General'}
+                                  </span>
+                                  <span className="text-xs font-semibold text-white truncate">
+                                    {fb.authorName}
+                                  </span>
+                                </div>
+                                <span className="text-xs font-bold text-amber-300 flex items-center gap-1 shrink-0">
+                                  <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
+                                  {fb.rating}/5
+                                </span>
+                              </div>
+                              <p className="text-xs text-slate-200 italic bg-black/25 p-3 rounded-xl border border-white/10 leading-relaxed">
+                                &ldquo;{fb.message}&rdquo;
+                              </p>
+                              {fb.facultyReply && (
+                                <div className="mt-2 p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-400/20 text-[11px] text-emerald-200">
+                                  <strong className="text-emerald-300">Reply ({fb.repliedByName || 'Faculty'}):</strong>{' '}
+                                  {fb.facultyReply}
+                                </div>
+                              )}
+                            </div>
+                            <div className="pt-2 border-t border-white/10 flex items-center justify-between text-[11px] text-slate-400">
+                              <span className="flex items-center gap-1 truncate">
+                                <UserCheck className="w-3 h-3 text-cyan-400 shrink-0" />
+                                {fb.facultyName ? `For ${fb.facultyName}` : 'Campus Feedback'}
+                              </span>
+                              <span className="shrink-0">{formatLiveTimestamp(fb.createdAt)}</span>
+                            </div>
+                          </div>
+                        ))}
+                        {feedbackList.length === 0 && (
+                          <div className="col-span-2 text-center py-8 text-slate-400 text-sm">
+                            No faculty feedback published yet. Click <strong className="text-violet-300">Give Feedback</strong> above to post the first review!
+                          </div>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -732,25 +1206,26 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
               Statistics
             </h2>
             <p className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-1">
-              Portal Records on This Device
+              Live Portal Statistics
             </p>
           </motion.div>
 
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-6 text-center">
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-4 sm:gap-6 text-center">
             {[
               { val: stats.totalStudents, title: 'Students', sub: 'Registered accounts', color: 'text-blue-600 dark:text-blue-400' },
-              { val: stats.totalFaculty, title: 'Faculty', sub: 'Registered accounts', color: 'text-indigo-600 dark:text-indigo-400' },
-              { val: stats.totalAssignments, title: 'Assignments', sub: 'In the catalog', color: 'text-emerald-600 dark:text-emerald-400' },
-              { val: stats.totalCourses, title: 'Courses', sub: 'In the catalog', color: 'text-purple-600 dark:text-purple-400' },
+              { val: stats.totalFaculty, title: 'Faculty', sub: 'Registered instructors', color: 'text-indigo-600 dark:text-indigo-400' },
+              { val: stats.totalCourses, title: 'Courses', sub: 'Active catalog', color: 'text-purple-600 dark:text-purple-400' },
+              { val: stats.totalAssignments, title: 'Assignments', sub: 'Published tasks', color: 'text-amber-600 dark:text-amber-400' },
+              { val: stats.totalSubmissions, title: 'Submissions', sub: 'Tracked in real time', color: 'text-emerald-600 dark:text-emerald-400', span: 'col-span-2 md:col-span-1' },
             ].map((statItem, idx) => (
               <motion.div
                 key={idx}
                 initial={{ opacity: 0, scale: 0.9 }}
                 whileInView={{ opacity: 1, scale: 1 }}
                 viewport={{ once: true }}
-                transition={{ duration: 0.4, delay: idx * 0.1 }}
+                transition={{ duration: 0.4, delay: idx * 0.08 }}
                 whileHover={{ y: -3 }}
-                className="p-6 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 shadow-xs"
+                className={`p-6 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 shadow-xs ${statItem.span || ''}`}
               >
                 <p className={`text-3xl sm:text-4xl font-black ${statItem.color}`}>{statItem.val}</p>
                 <p className="text-sm font-semibold text-slate-800 dark:text-slate-200 mt-1">{statItem.title}</p>
