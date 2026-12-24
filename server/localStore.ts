@@ -319,8 +319,8 @@ function getInitialSeedData(): LocalDbData {
         id: "course-dbms",
         courseCode: "CS-301",
         code: "CS-301",
-        courseName: "DBMS",
-        title: "DBMS",
+        courseName: "Database Management Systems",
+        title: "Database Management Systems",
         departmentId: "dept-1",
         departmentCode: "CS",
         departmentName: "Computer Science Department",
@@ -391,7 +391,7 @@ function getInitialSeedData(): LocalDbData {
         enrolledStudentIds: [],
         semester: 3,
         credits: 3,
-        description: "Numerical Methods & Algorithms, Interpolation, Matrix Inversion, Root finding, and Numerical Integration.",
+        description: "Numerical Methods & Algorithms, Interpolation, Matrix Inversion, Root Finding, and Numerical Integration.",
         status: "active",
         documents: [],
       },
@@ -476,6 +476,38 @@ function ensureStoreDirectory(): void {
   }
 }
 
+export function normalizeLegacyCourseSeed(course: any): { course: any; changed: boolean } {
+  if (!course || typeof course !== "object") return { course, changed: false };
+  let changed = false;
+  let next = course;
+
+  if (course.id === "course-dbms" && (course.courseName === "DBMS" || course.title === "DBMS")) {
+    next = {
+      ...next,
+      courseName: "Database Management Systems",
+      title: "Database Management Systems",
+    };
+    changed = true;
+  }
+
+  if (
+    course.id === "course-numerical" &&
+    typeof course.description === "string" &&
+    course.description.includes("Root finding, and Numerical Integration.")
+  ) {
+    next = {
+      ...next,
+      description: next.description.replace(
+        "Root finding, and Numerical Integration.",
+        "Root Finding, and Numerical Integration."
+      ),
+    };
+    changed = true;
+  }
+
+  return { course: next, changed };
+}
+
 export function getLocalStore(): LocalDbData {
   if (cachedStore) return cachedStore;
 
@@ -485,10 +517,16 @@ export function getLocalStore(): LocalDbData {
       const raw = fs.readFileSync(STORE_FILE_PATH, "utf8");
       const parsed = JSON.parse(raw);
       const seed = getInitialSeedData();
+      let coursesMigrated = false;
+      const loadedCourses = (Array.isArray(parsed.courses) ? parsed.courses : seed.courses).map((c: any) => {
+        const res = normalizeLegacyCourseSeed(c);
+        if (res.changed) coursesMigrated = true;
+        return res.course;
+      });
       cachedStore = {
         departments: Array.isArray(parsed.departments) ? parsed.departments : seed.departments,
         users: Array.isArray(parsed.users) ? parsed.users : seed.users,
-        courses: Array.isArray(parsed.courses) ? parsed.courses : seed.courses,
+        courses: loadedCourses,
         assignments: Array.isArray(parsed.assignments) ? parsed.assignments : seed.assignments,
         submissions: Array.isArray(parsed.submissions) ? parsed.submissions : seed.submissions,
         notifications: Array.isArray(parsed.notifications) ? parsed.notifications : seed.notifications,
@@ -506,6 +544,9 @@ export function getLocalStore(): LocalDbData {
             ? parsed.facultyInviteLimits
             : {},
       };
+      if (coursesMigrated) {
+        saveLocalStore();
+      }
       return cachedStore;
     } catch {
       // Fall back to fresh seed on corrupted file

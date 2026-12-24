@@ -207,14 +207,13 @@ export const LandingPage: React.FC<LandingPageProps> = ({
                 <ShinyButton
                   id="landing-get-started-btn"
                   type="button"
-                  variant="primary"
+                  variant="outline"
                   size="compact"
                   onClick={() => { setMobileMenuOpen(false); onOpenRegister(); }}
                   icon={<UserPlus className="w-3.5 h-3.5" />}
                   className="hidden sm:inline-flex px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs whitespace-nowrap"
                 >
-                  <span className="hidden sm:inline">Create Account</span>
-                  <span className="sm:hidden">Register</span>
+                  Create Student Account
                 </ShinyButton>
               </>
             )}
@@ -603,11 +602,11 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
 
   const studentSteps = [
     { num: '01', title: 'Sign In to Portal', desc: 'Secure single-sign-on using institutional student ID and academic credentials.' },
-    { num: '02', title: 'View Assignment Rubrics', desc: 'Inspect deadlines, instructions, allowed formats (PDF, DOCX, ZIP), and downloadable materials.' },
+    { num: '02', title: 'View Assignment Rubrics', desc: 'Review deadlines, instructions, allowed formats (PDF, DOCX, ZIP), and downloadable materials.' },
     { num: '03', title: 'Upload Your Work', desc: 'Drag and drop files with automatic client & server-side validation against file type and size limits.' },
     { num: '04', title: 'Submit with Confirmation', desc: 'Confirm your submission with instant server timestamping and verifiable receipt generation.' },
     { num: '05', title: 'Track Status in Real Time', desc: 'Monitor whether your work is on-time, late penalty deductions, or pending instructor review.' },
-    { num: '06', title: 'Receive Grades & Feedback', desc: 'View comprehensive scores, detailed faculty comments, and academic performance tracking.' },
+    { num: '06', title: 'Receive Grades & Feedback', desc: 'View your grades, detailed faculty comments, and overall academic performance.' },
   ];
 
   const facultySteps = [
@@ -634,7 +633,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
     },
     {
       icon: ShieldCheck,
-      title: 'Secure File Upload',
+      title: 'Secure Cloud Storage',
       desc: 'Safe storage outside public directories, MIME-type sanitation, and authorized downloads only.',
       color: 'text-emerald-500 bg-emerald-50 dark:bg-emerald-950/40',
     },
@@ -647,7 +646,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
     {
       icon: MessageSquare,
       title: 'Faculty Feedback',
-      desc: 'Rich inline commentary and actionable evaluation notes published directly to the student.',
+      desc: 'Deliver rich inline commentary and actionable evaluation notes directly to students.',
       color: 'text-rose-500 bg-rose-50 dark:bg-rose-950/40',
     },
     {
@@ -763,7 +762,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                     icon={<BookOpen className="w-4 h-4" />}
                     className="w-full sm:w-auto"
                   >
-                    Portal Sign In
+                    Sign In
                   </ShinyButton>
                 </>
               )}
@@ -1237,7 +1236,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
             />
           </div>
           <p className="text-slate-600 dark:text-slate-400 text-sm mt-3">
-            Every feature designed to eliminate submission friction, prevent lost assignments, and ensure transparent grading.
+            Designed to eliminate submission friction, prevent lost assignments, and ensure transparent grading.
           </p>
         </motion.div>
 
@@ -1251,10 +1250,9 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true }}
                 transition={{ duration: 0.4, delay: i * 0.08 }}
-                whileHover={{ y: -4, transition: { duration: 0.2 } }}
-                className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 hover:border-blue-500/40 dark:hover:border-blue-500/40 shadow-xs hover:shadow-md transition-all group cursor-pointer"
+                className="p-6 rounded-2xl bg-slate-50/70 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800/80"
               >
-                <div className={`w-11 h-11 rounded-xl flex items-center justify-center mb-4 transition-transform group-hover:scale-110 ${f.color}`}>
+                <div className={`w-11 h-11 rounded-xl flex items-center justify-center mb-4 ${f.color}`}>
                   <Icon className="w-5 h-5" />
                 </div>
                 <h3 className="text-base font-bold text-slate-900 dark:text-white mb-2">
@@ -1290,29 +1288,53 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
             </p>
 
             {/* Role Switcher Pill */}
-            <div className="inline-flex p-1 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 mt-6 shadow-xs">
-              <motion.button
-                whileTap={{ scale: 0.96 }}
+            <div
+              role="tablist"
+              aria-label="Workflow steps role"
+              className="inline-flex p-1 rounded-full bg-slate-200/80 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 mt-6"
+            >
+              <button
+                type="button"
+                role="tab"
+                aria-selected={howItWorksRole === 'student'}
                 onClick={() => setHowItWorksRole('student')}
-                className={`px-5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                className={`relative px-5 py-2 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
                   howItWorksRole === 'student'
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                    ? 'text-slate-900 dark:text-white'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
-                For Students (6 Steps)
-              </motion.button>
-              <motion.button
-                whileTap={{ scale: 0.96 }}
+                {howItWorksRole === 'student' && (
+                  <motion.span
+                    layoutId="how-it-works-tab-chip"
+                    transition={{ type: 'spring', stiffness: 400, damping: 32 }}
+                    className="absolute inset-0 rounded-full bg-white dark:bg-slate-700 shadow-xs border border-slate-200/70 dark:border-slate-600"
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="relative z-10">View Student Steps (6)</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={howItWorksRole === 'faculty'}
                 onClick={() => setHowItWorksRole('faculty')}
-                className={`px-5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                className={`relative px-5 py-2 rounded-full text-xs font-semibold transition-colors cursor-pointer ${
                   howItWorksRole === 'faculty'
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+                    ? 'text-slate-900 dark:text-white'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
-                For Faculty (6 Steps)
-              </motion.button>
+                {howItWorksRole === 'faculty' && (
+                  <motion.span
+                    layoutId="how-it-works-tab-chip"
+                    transition={{ type: 'spring', stiffness: 400, damping: 32 }}
+                    className="absolute inset-0 rounded-full bg-white dark:bg-slate-700 shadow-xs border border-slate-200/70 dark:border-slate-600"
+                    aria-hidden="true"
+                  />
+                )}
+                <span className="relative z-10">For Faculty (6 Steps)</span>
+              </button>
             </div>
           </motion.div>
 
@@ -1332,7 +1354,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ duration: 0.3, delay: idx * 0.05 }}
                   whileHover={{ y: -3 }}
-                  className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 relative shadow-xs"
+                  className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 relative shadow-[0_4px_12px_rgba(0,0,0,0.05)] dark:shadow-[0_4px_12px_rgba(0,0,0,0.28)]"
                 >
                   <span className="text-2xl font-black text-blue-600/30 dark:text-blue-400/20 mb-3 block">
                     {step.num}
@@ -1413,46 +1435,46 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
             whileInView={{ opacity: 1, x: 0 }}
             viewport={{ once: true }}
             transition={{ duration: 0.5 }}
-            className="p-8 rounded-2xl bg-gradient-to-br from-slate-900 to-blue-950 text-white border border-slate-800 shadow-xl"
+            className="p-8 rounded-2xl bg-white dark:bg-slate-900 text-slate-900 dark:text-white border border-slate-200/80 dark:border-slate-800 shadow-sm"
           >
-            <h3 className="text-xl font-bold mb-4">Secure Authentication Guidelines</h3>
-            <p className="text-xs text-slate-300 mb-6 leading-relaxed">
-              All access to administrative, faculty, and student portals requires entering valid institutional credentials and secure authentication.
+            <h3 className="text-xl font-bold mb-4 text-slate-900 dark:text-white">Secure Authentication Guidelines</h3>
+            <p className="text-xs text-slate-600 dark:text-slate-300 mb-6 leading-relaxed">
+              All portal access requires valid institutional credentials.
             </p>
 
             <div className="space-y-3">
-              <div className="p-3.5 rounded-xl bg-white/10 border border-white/10 flex items-center justify-between">
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700 flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center font-bold">
+                  <div className="w-9 h-9 rounded-lg bg-emerald-50 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center font-bold">
                     <GraduationCap className="w-5 h-5" />
                   </div>
                   <div>
-                    <p className="text-xs font-bold">Student Portal Access</p>
-                    <p className="text-[11px] text-slate-300">Requires Student ID & Email (e.g. name@gmail.com or student ID)</p>
+                    <p className="text-xs font-bold text-slate-900 dark:text-white">Student Portal Access</p>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300">Requires Student ID & Email (e.g. name@gmail.com or student ID)</p>
                   </div>
                 </div>
               </div>
 
-              <div className="p-3.5 rounded-xl bg-white/10 border border-white/10 flex items-center justify-between">
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700 flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-lg bg-blue-500/20 text-blue-400 flex items-center justify-center font-bold">
+                  <div className="w-9 h-9 rounded-lg bg-blue-50 dark:bg-blue-500/20 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold">
                     <BookOpen className="w-5 h-5" />
                   </div>
                   <div>
-                    <p className="text-xs font-bold">Faculty Portal Access</p>
-                    <p className="text-[11px] text-slate-300">Requires Faculty ID & Secure Password Authentication</p>
+                    <p className="text-xs font-bold text-slate-900 dark:text-white">Faculty Portal Access</p>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300">Requires Faculty ID & Secure Password Authentication</p>
                   </div>
                 </div>
               </div>
 
-              <div className="p-3.5 rounded-xl bg-white/10 border border-white/10 flex items-center justify-between">
+              <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700 flex items-center justify-between">
                 <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-lg bg-purple-500/20 text-purple-400 flex items-center justify-center font-bold">
+                  <div className="w-9 h-9 rounded-lg bg-purple-50 dark:bg-purple-500/20 text-purple-600 dark:text-purple-400 flex items-center justify-center font-bold">
                     <ShieldCheck className="w-5 h-5" />
                   </div>
                   <div>
-                    <p className="text-xs font-bold">Administrator Portal Access</p>
-                    <p className="text-[11px] text-slate-300">Restricted to IT Staff & Department Heads via Encrypted Gateway</p>
+                    <p className="text-xs font-bold text-slate-900 dark:text-white">Administrator Portal Access</p>
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300">Restricted to IT staff and department heads via encrypted gateway.</p>
                   </div>
                 </div>
               </div>

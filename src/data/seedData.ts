@@ -167,7 +167,7 @@ export const INITIAL_COURSES: Course[] = [
   {
     id: 'course-dbms',
     courseCode: 'CS-301',
-    courseName: 'DBMS',
+    courseName: 'Database Management Systems',
     departmentId: 'dept-1',
     departmentName: 'Computer Science Department',
     facultyId: 'user-fac-1',
@@ -221,7 +221,7 @@ export const INITIAL_COURSES: Course[] = [
     enrolledStudentIds: [],
     semester: 3,
     credits: 3,
-    description: 'Numerical Methods & Algorithms, Interpolation, Matrix Inversion, Root finding, and Numerical Integration.',
+    description: 'Numerical Methods & Algorithms, Interpolation, Matrix Inversion, Root Finding, and Numerical Integration.',
     status: 'active',
   },
 ];

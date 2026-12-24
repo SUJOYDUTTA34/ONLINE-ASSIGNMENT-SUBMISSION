@@ -23,6 +23,7 @@ import {
   getLocalStore,
   saveLocalStore,
   getSanitizedBootstrapFromLocalStore,
+  normalizeLegacyCourseSeed,
 } from "./localStore";
 import {
   extractClientIp,
@@ -735,27 +736,30 @@ export function createDbRouter(): express.Router {
   });
 
   function sanitizePublicCourses(courses: any[]) {
-    return (courses || []).map((c: any) => ({
-      id: c.id,
-      courseCode: c.courseCode || c.code,
-      code: c.code || c.courseCode,
-      courseName: c.courseName || c.title,
-      title: c.title || c.courseName,
-      departmentId: c.departmentId,
-      departmentCode: c.departmentCode,
-      departmentName: c.departmentName,
-      semester: c.semester,
-      academicYear: c.academicYear,
-      facultyId: c.facultyId,
-      facultyIds: Array.isArray(c.facultyIds) ? c.facultyIds : [],
-      facultyName: c.facultyName,
-      facultyNames: Array.isArray(c.facultyNames) ? c.facultyNames : [],
-      enrolledStudentIds: [],
-      description: c.description || "",
-      credits: c.credits,
-      status: c.status,
-      documents: [],
-    }));
+    return (courses || []).map((rawCourse: any) => {
+      const c = normalizeLegacyCourseSeed(rawCourse).course;
+      return {
+        id: c.id,
+        courseCode: c.courseCode || c.code,
+        code: c.code || c.courseCode,
+        courseName: c.courseName || c.title,
+        title: c.title || c.courseName,
+        departmentId: c.departmentId,
+        departmentCode: c.departmentCode,
+        departmentName: c.departmentName,
+        semester: c.semester,
+        academicYear: c.academicYear,
+        facultyId: c.facultyId,
+        facultyIds: Array.isArray(c.facultyIds) ? c.facultyIds : [],
+        facultyName: c.facultyName,
+        facultyNames: Array.isArray(c.facultyNames) ? c.facultyNames : [],
+        enrolledStudentIds: [],
+        description: c.description || "",
+        credits: c.credits,
+        status: c.status,
+        documents: [],
+      };
+    });
   }
 
   function formatPortalFeedbackRow(row: any) {

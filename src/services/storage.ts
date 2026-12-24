@@ -355,8 +355,36 @@ export const storage = {
     // Clean up any legacy dummy demo courses and auto-created assignments if present
     const legacyCourseIds = ['course-1', 'course-2', 'course-3', 'course-4', 'course-5'];
     const storedCourses = getItem<Course[]>(KEYS.COURSES, INITIAL_COURSES);
-    const cleanedCourses = storedCourses.filter((c) => !legacyCourseIds.includes(c.id));
-    if (cleanedCourses.length !== storedCourses.length) {
+    let coursesUpdated = false;
+    const cleanedCourses = storedCourses
+      .filter((c) => !legacyCourseIds.includes(c.id))
+      .map((c) => {
+        let next = c;
+        if (next.id === 'course-dbms' && (next.courseName === 'DBMS' || next.title === 'DBMS')) {
+          coursesUpdated = true;
+          next = {
+            ...next,
+            courseName: 'Database Management Systems',
+            title: 'Database Management Systems',
+          };
+        }
+        if (
+          next.id === 'course-numerical' &&
+          typeof next.description === 'string' &&
+          next.description.includes('Root finding, and Numerical Integration.')
+        ) {
+          coursesUpdated = true;
+          next = {
+            ...next,
+            description: next.description.replace(
+              'Root finding, and Numerical Integration.',
+              'Root Finding, and Numerical Integration.'
+            ),
+          };
+        }
+        return next;
+      });
+    if (cleanedCourses.length !== storedCourses.length || coursesUpdated) {
       setItem(KEYS.COURSES, cleanedCourses);
     }
 
