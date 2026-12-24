@@ -603,7 +603,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
     { num: '01', title: 'Sign In to Portal', desc: 'Secure single-sign-on using institutional student ID and academic credentials.' },
     { num: '02', title: 'View Assignment Rubrics', desc: 'Inspect deadlines, instructions, allowed formats (PDF, DOCX, ZIP), and downloadable materials.' },
     { num: '03', title: 'Upload Your Work', desc: 'Drag and drop your files with instant checks for supported file types and size limits.' },
-    { num: '04', title: 'Submit with Confirmation', desc: 'Confirm your submission with instant server timestamping and verifiable receipt generation.' },
+    { num: '04', title: 'Submit with Confirmation', desc: 'Confirm your submission to get an immediate timestamp and downloadable receipt.' },
     { num: '05', title: 'Track Status in Real Time', desc: 'Track whether your work is on time, subject to late penalties, or pending instructor review.' },
     { num: '06', title: 'Receive Grades & Feedback', desc: 'View comprehensive scores, detailed faculty comments, and academic performance tracking.' },
   ];
@@ -627,13 +627,13 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
     {
       icon: Clock,
       title: 'Deadline Tracking',
-      desc: 'Real-time countdowns, automatic late submission penalties, and automated 24-hour alerts.',
+      desc: 'Real-time countdowns, automatic late submission penalties, and 12-hour reminder settings.',
       color: 'text-amber-500 bg-amber-50 dark:bg-amber-950/40',
     },
     {
       icon: ShieldCheck,
       title: 'Secure File Upload',
-      desc: 'Files are stored privately, checked on upload, and available only to authorized users.',
+      desc: 'Private file storage, upload verification checks, and permission-based access.',
       color: 'text-emerald-500 bg-emerald-50 dark:bg-emerald-950/40',
     },
     {
@@ -651,7 +651,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
     {
       icon: History,
       title: 'Submission History',
-      desc: 'Complete version history, archival records, and downloadable submission proof receipts.',
+      desc: 'Complete version history, archival records, and downloadable submission receipts.',
       color: 'text-indigo-500 bg-indigo-50 dark:bg-indigo-950/40',
     },
     {
@@ -744,14 +744,14 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                 <>
                   <ShinyButton
                     id="hero-student-portal-btn"
-                    variant="emerald"
+                    variant="primary"
                     size="responsive"
                     onClick={onOpenRegister}
                     icon={<GraduationCap className="w-4 h-4" />}
                     disableShimmer
-                    className="w-full sm:w-auto bg-emerald-700 hover:bg-emerald-800"
+                    className="w-full sm:w-auto"
                   >
-                    Register as Student
+                    Create Student Account
                   </ShinyButton>
 
                   <ShinyButton
@@ -779,7 +779,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
             className="mt-14 max-w-5xl mx-auto"
           >
             <p className="mb-3 text-center text-xs text-slate-600 dark:text-slate-300">
-              <strong>Interactive live demo preview.</strong> Use the tabs to explore. Course cards are read-only.
+              Explore the interactive preview below. Select tabs to view courses, submissions, and feedback.
             </p>
             <div className="relative rounded-3xl p-[1.5px] bg-gradient-to-br from-blue-200 via-indigo-200 to-emerald-200 dark:from-slate-700 dark:via-indigo-900/60 dark:to-slate-700 shadow-2xl shadow-slate-900/10 dark:shadow-slate-950/60">
               <div className="rounded-[22px] overflow-hidden bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-200/80 dark:border-slate-700">
@@ -1288,7 +1288,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
               How It Works
             </p>
             <p className="text-xs text-slate-600 dark:text-slate-400 mt-2">
-              Intuitive step-by-step guidance tailored for both students and instructional faculty.
+              Step-by-step walkthroughs for both students and faculty.
             </p>
 
             {/* Role Switcher Pill */}
@@ -1395,7 +1395,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                 icon={<LogIn className="w-4 h-4" />}
                 className="w-full sm:w-auto"
               >
-                Institutional Login
+                Sign In with Institution
               </ShinyButton>
               <ShinyButton
                 id="about-join-portal-btn"
@@ -1435,7 +1435,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                 <BookOpen aria-hidden="true" className="w-5 h-5 shrink-0 text-blue-400" />
                 <div>
                   <p className="text-xs font-bold">Faculty Portal Access</p>
-                  <p className="text-[11px] text-slate-300">Requires Faculty ID & Secure Password Authentication</p>
+                  <p className="text-[11px] text-slate-300">Sign in with your faculty ID and institutional password.</p>
                 </div>
               </li>
 
@@ -1462,13 +1462,13 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
             className="text-center max-w-2xl mx-auto mb-12"
           >
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300 text-xs font-bold mb-3 border border-blue-200 dark:border-blue-800/80">
-              Institutional Grievance & Administrative Redressal
+              Academic Disputes & Inquiries
             </div>
             <h2 className="text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">
               Contact the Office of the Registrar
             </h2>
             <p className="text-sm text-slate-500 dark:text-slate-400 mt-2">
-              Have academic disputes, late submission waiver petitions, or technical inquiries? Communicate directly with the Office of the Registrar and Grievance Cell.
+              Have an academic dispute, late submission waiver, or technical issue? Contact the Registrar and Grievance team directly.
             </p>
           </motion.div>
 

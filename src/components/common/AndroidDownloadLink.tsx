@@ -22,19 +22,15 @@ export function AndroidDownloadLink({ placement, onDownload }: AndroidDownloadLi
         }
         onDownload?.();
       }}
-      className={`items-center justify-center gap-2 text-xs font-semibold border transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 ${
+      className={`items-center justify-center gap-2 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500 ${
         inHero
-          ? 'inline-flex min-h-11 mt-4 w-full max-w-sm sm:w-auto px-4 py-2.5 rounded-xl shadow-sm border-slate-200 bg-white text-slate-700 hover:bg-emerald-50 hover:border-emerald-300 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-100 dark:hover:border-emerald-500 dark:hover:bg-slate-700'
-          : 'flex w-full min-h-11 px-3 py-2.5 rounded-lg border-slate-700 bg-slate-800 text-white hover:bg-slate-700'
+          ? 'inline-flex min-h-11 mt-4 text-slate-600 underline underline-offset-4 hover:text-blue-700 dark:text-slate-300 dark:hover:text-blue-300'
+          : 'flex w-full min-h-11 px-3 py-2.5 rounded-lg border border-slate-700 bg-slate-800 text-white hover:bg-slate-700'
       }`}
     >
-      <Smartphone className={inHero ? 'size-4 text-emerald-600 dark:text-emerald-400' : 'size-3.5 shrink-0 text-emerald-400'} />
-      <span>Download Android App (.apk)</span>
-      <Download
-        className={inHero
-          ? 'ml-1 box-content size-3.5 border-l border-slate-200 pl-3 text-slate-500 dark:border-slate-600 dark:text-slate-300'
-          : 'size-3 shrink-0 text-slate-300'}
-      />
+      {!inHero && <Smartphone aria-hidden="true" className="size-3.5 shrink-0 text-emerald-400" />}
+      <span>Download Android App</span>
+      <Download aria-hidden="true" className={inHero ? 'size-3.5 shrink-0' : 'size-3 shrink-0 text-slate-300'} />
     </a>
   );
 }

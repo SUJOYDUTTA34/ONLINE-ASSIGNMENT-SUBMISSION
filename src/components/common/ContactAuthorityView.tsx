@@ -153,9 +153,9 @@ export const ContactAuthorityView: React.FC<ContactAuthorityViewProps> = ({
       {/* Main Grid: Left Authority Credentials & Right Contact Form */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left Column: Official Administrative Info (5 cols) */}
-        <div className="lg:col-span-5 space-y-5">
+        <div className="lg:col-span-5 flex flex-col gap-5">
           {/* Authority Information Card */}
-          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 shadow-xs space-y-5">
+          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 shadow-xs space-y-5 lg:flex lg:flex-1 lg:flex-col lg:justify-between">
             <div className="flex items-start gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
               <div className="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm">
                 <Building2 className="w-5 h-5" />
@@ -172,7 +172,7 @@ export const ContactAuthorityView: React.FC<ContactAuthorityViewProps> = ({
 
             {/* Direct Email Addresses */}
             <div className="space-y-3">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300">
                 Official Email Addresses
               </p>
 
@@ -184,7 +184,7 @@ export const ContactAuthorityView: React.FC<ContactAuthorityViewProps> = ({
                     <p className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate font-mono">
                       {RECIPIENT}
                     </p>
-                    <p className="text-[10px] text-slate-400">Primary Office of Academic Records</p>
+                    <p className="text-[10px] text-slate-600 dark:text-slate-300">Primary Office of Academic Records</p>
                   </div>
                 </div>
                 <button
@@ -209,7 +209,7 @@ export const ContactAuthorityView: React.FC<ContactAuthorityViewProps> = ({
                     <p className="text-xs font-bold text-slate-800 dark:text-slate-200 truncate font-mono">
                       {MAILTO_CC}
                     </p>
-                    <p className="text-[10px] text-slate-400">Confidential Redressal & Disputes</p>
+                    <p className="text-[10px] text-slate-600 dark:text-slate-300">Confidential Redressal & Disputes</p>
                   </div>
                 </div>
                 <button
@@ -249,7 +249,7 @@ export const ContactAuthorityView: React.FC<ContactAuthorityViewProps> = ({
                       void openExternalUrl('https://wa.me/918348227487');
                     }
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs transition-colors shadow-xs cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-emerald-200 bg-white text-emerald-800 hover:bg-emerald-50 hover:border-emerald-300 dark:bg-slate-900 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950 dark:hover:border-emerald-700 font-semibold text-xs transition-colors cursor-pointer"
                 >
                   <MessageSquare className="w-3.5 h-3.5" />
                   <span>Chat on WhatsApp</span>
@@ -266,14 +266,14 @@ export const ContactAuthorityView: React.FC<ContactAuthorityViewProps> = ({
               Before you send
             </div>
             <p className="text-xs text-blue-100 leading-relaxed">
-              Include your course code and relevant assignment IDs. The email button opens a pre-filled draft in your default mail app.
+              Have your course code and assignment IDs ready to help us resolve your request faster.
             </p>
           </div>
         </div>
 
         {/* Right Column: Interactive Form (7 cols) */}
         <div className="lg:col-span-7">
-          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 shadow-xs">
+          <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 p-6 shadow-xs lg:h-full">
             <AnimatePresence mode="wait">
               {submitted ? (
                 /* Confirmed submission */
@@ -345,7 +345,7 @@ export const ContactAuthorityView: React.FC<ContactAuthorityViewProps> = ({
                     <h3 className="text-sm font-bold text-slate-900 dark:text-white">
                       Submit Direct Inquiry or Formal Grievance
                     </h3>
-                    <span className="text-[11px] text-slate-400 font-medium">Fields marked * are required</span>
+                    <span className="text-[11px] text-slate-600 dark:text-slate-300 font-medium">Fields marked * are required</span>
                   </div>
 
                   {/* Row 1: Name and Email */}
@@ -453,7 +453,7 @@ export const ContactAuthorityView: React.FC<ContactAuthorityViewProps> = ({
                   {/* Subject */}
                   <div>
                     <label htmlFor="inquiry-subject" className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                      Subject / Course Code *
+                      Subject and Course Code *
                     </label>
                     <input
                       type="text"
@@ -523,7 +523,7 @@ export const ContactAuthorityView: React.FC<ContactAuthorityViewProps> = ({
                         ) : (
                           <>
                             <Send className="w-3.5 h-3.5" />
-                            Submit Message
+                            Send Message
                           </>
                         )}
                       </button>
