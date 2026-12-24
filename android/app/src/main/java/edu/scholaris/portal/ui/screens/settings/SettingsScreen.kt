@@ -65,11 +65,14 @@ import edu.scholaris.portal.ui.theme.ScholarisPrimary
 import edu.scholaris.portal.ui.theme.ScholarisSurface
 import edu.scholaris.portal.ui.theme.ScholarisTextPrimary
 import edu.scholaris.portal.ui.theme.ScholarisTextSecondary
+import edu.scholaris.portal.ui.update.AppUpdateViewModel
+import edu.scholaris.portal.ui.update.UpdateSettings
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
+    updates: AppUpdateViewModel,
     authRepository: AuthRepository,
     portalRepository: PortalRepository,
     onBackClick: () -> Unit,
@@ -118,6 +121,9 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            UpdateSettings(updates)
+            Spacer(modifier = Modifier.height(16.dp))
+
             // Notification Preferences Card
             Surface(
                 modifier = Modifier.fillMaxWidth(),

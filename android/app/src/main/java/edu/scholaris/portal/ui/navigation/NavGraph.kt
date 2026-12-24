@@ -20,6 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -47,6 +48,9 @@ import edu.scholaris.portal.ui.screens.profile.ProfileScreen
 import edu.scholaris.portal.ui.screens.settings.SettingsScreen
 import edu.scholaris.portal.ui.screens.splash.SplashScreen
 import edu.scholaris.portal.ui.screens.tasks.TasksScreen
+import edu.scholaris.portal.ui.update.AppUpdateViewModel
+import edu.scholaris.portal.ui.update.UpdateBanner
+import edu.scholaris.portal.ui.update.UpdateDialog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -67,6 +71,8 @@ fun NavGraph(
     authRepository: AuthRepository,
     portalRepository: PortalRepository
 ) {
+    val updates: AppUpdateViewModel = viewModel()
+    UpdateDialog(updates)
     NavHost(
         navController = navController,
         startDestination = Screen.Splash.route,
@@ -121,6 +127,7 @@ fun NavGraph(
 
         composable(Screen.MainHost.route) {
             MainHostContainer(
+                updates = updates,
                 authRepository = authRepository,
                 portalRepository = portalRepository,
                 onNavigateToAssignment = { assignment ->
@@ -140,6 +147,7 @@ fun NavGraph(
 
         composable(Screen.Settings.route) {
             SettingsScreen(
+                updates = updates,
                 authRepository = authRepository,
                 portalRepository = portalRepository,
                 onBackClick = { navController.popBackStack() },
@@ -174,6 +182,7 @@ fun NavGraph(
 
 @Composable
 fun MainHostContainer(
+    updates: AppUpdateViewModel,
     authRepository: AuthRepository,
     portalRepository: PortalRepository,
     onNavigateToAssignment: (AssignmentDto) -> Unit,
@@ -209,6 +218,11 @@ fun MainHostContainer(
     }
 
     Scaffold(
+        topBar = {
+            if (selectedTab == BottomTab.HOME && currentUser?.role in listOf("admin", "faculty")) {
+                UpdateBanner(updates)
+            }
+        },
         bottomBar = {
             ScholarisBottomBar(
                 currentTab = selectedTab,
@@ -240,6 +254,7 @@ fun MainHostContainer(
                         }
                         else -> {
                             DashboardScreen(
+                                updates = updates,
                                 viewModel = dashboardVm,
                                 onAssignmentClick = onNavigateToAssignment,
                                 onSwipeReminderNotice = {

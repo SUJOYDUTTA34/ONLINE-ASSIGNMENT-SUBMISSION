@@ -47,10 +47,13 @@ import edu.scholaris.portal.ui.theme.ScholarisPrimary
 import edu.scholaris.portal.ui.theme.ScholarisSurface
 import edu.scholaris.portal.ui.theme.ScholarisTextPrimary
 import edu.scholaris.portal.ui.theme.ScholarisTextSecondary
+import edu.scholaris.portal.ui.update.AppUpdateViewModel
+import edu.scholaris.portal.ui.update.UpdateBanner
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
+    updates: AppUpdateViewModel,
     viewModel: DashboardViewModel,
     onAssignmentClick: (AssignmentDto) -> Unit,
     onSwipeReminderNotice: () -> Unit
@@ -107,6 +110,8 @@ fun DashboardScreen(
                     }
                 }
             }
+
+            item { UpdateBanner(updates) }
 
             // Violet Weekly Summary Card
             item {

@@ -9,6 +9,7 @@ import { Header } from './Header';
 import { Sidebar } from './Sidebar';
 import { MobileBottomNav } from './MobileBottomNav';
 import { DocumentScanner } from '../mobile/DocumentScanner';
+import { AppUpdates } from '../mobile/AppUpdates';
 import {
   isNativeMobileApp,
   MobileDeepLinkTarget,
@@ -515,6 +516,7 @@ export const Layout: React.FC<LayoutProps> = ({
 
         {/* Main Content Area */}
         <main className="flex-1 min-w-0 flex flex-col min-h-[calc(100dvh-6rem)] pb-mobile-nav">
+          {isNative && activeTab === 'dashboard' && <AppUpdates />}
           {!isOnline && (
             <div
               role="status"
