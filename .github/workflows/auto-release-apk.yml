@@ -102,6 +102,8 @@ jobs:
           apk="Scholaris-v${VERSION_NAME}.apk"
           cp android/app/build/outputs/apk/release/app-release.apk "$apk"
           "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify "$apk"
+          # The website uses a stable filename. In-app updates pin the versioned asset.
+          cp "$apk" Scholaris.apk
           SHA256="$(sha256sum "$apk" | cut -d ' ' -f1)"
           export SHA256
           node --input-type=module <<'JS'
@@ -134,5 +136,6 @@ jobs:
           make_latest: true
           fail_on_unmatched_files: true
           files: |
+            Scholaris.apk
             Scholaris-v${{ env.VERSION_NAME }}.apk
             version.json

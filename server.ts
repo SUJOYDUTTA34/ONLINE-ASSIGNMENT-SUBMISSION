@@ -6,6 +6,7 @@ import { createServer as createViteServer } from "vite";
 import nodemailer from "nodemailer";
 import multer from "multer";
 import fs from "fs";
+import { LATEST_ANDROID_APK } from "./src/lib/androidRelease";
 import {
   initSecureStorage,
   storeSecureFile,
@@ -495,26 +496,10 @@ async function startServer() {
     });
   });
 
-  // Direct Android APK download route
+  // Keep old bookmarks working without serving a bundled or debug APK.
   app.get("/downloads/Scholaris.apk", (_req, res) => {
-    const candidates = [
-      path.join(process.cwd(), "public", "downloads", "Scholaris.apk"),
-      path.join(process.cwd(), "dist", "downloads", "Scholaris.apk"),
-      path.join(process.cwd(), "android", "app", "build", "outputs", "apk", "debug", "app-debug.apk"),
-      path.join(process.cwd(), "android", "app", "build", "outputs", "apk", "release", "app-release.apk"),
-    ];
-    const apkPath = candidates.find((p) => fs.existsSync(p));
-    if (!apkPath) {
-      const fallbackUrl =
-        process.env.FALLBACK_ANDROID_APK_URL ||
-        "https://raw.githubusercontent.com/SUJOYDUTTA34/ONLINE-ASSIGNMENT-SUBMISSION/main/public/downloads/Scholaris.apk";
-      return res.redirect(302, fallbackUrl);
-    }
-    res.setHeader("Content-Type", "application/vnd.android.package-archive");
-    res.setHeader("Content-Disposition", 'attachment; filename="Scholaris.apk"');
-    res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("Cache-Control", "public, max-age=300");
-    return fs.createReadStream(apkPath).pipe(res);
+    res.setHeader("Cache-Control", "no-store");
+    return res.redirect(302, process.env.FALLBACK_ANDROID_APK_URL || LATEST_ANDROID_APK);
   });
 
   // Vite middleware for development
