@@ -395,6 +395,11 @@ const formatLiveTimestamp = (iso?: string): string => {
   return `${rel} • ${exact}`;
 };
 
+const HERO_HEADING_LINES = [
+  'Smart & Simple Online',
+  'Assignment Submission',
+];
+
 const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
   onOpenLogin, onOpenRegister, onReturnToPortal, portalLabel,
 }) => {
@@ -701,13 +706,11 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
 
             <div className="flex flex-col items-center justify-center">
               <TextBlockAnimation
-                text={[
-                  'Smart & Simple Online',
-                  'Assignment Submission',
-                ]}
+                text={HERO_HEADING_LINES}
                 blockColor="#2563eb"
-                duration={0.65}
-                stagger={0.2}
+                duration={0.42}
+                stagger={0.1}
+                triggerOnView={false}
                 textClassName="text-4xl sm:text-5xl lg:text-6xl font-black text-slate-900 dark:text-white tracking-tight leading-[1.15]"
                 className="items-center"
               />
