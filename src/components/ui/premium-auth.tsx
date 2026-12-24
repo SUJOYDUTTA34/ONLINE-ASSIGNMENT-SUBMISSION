@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { motion } from 'motion/react';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth, type LoginResult } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
 import { subscribeServerWaking } from '../../services/dbSync';
@@ -91,6 +91,8 @@ export const AuthForm: React.FC<AuthFormProps> = ({
   const [twoFactorState, setTwoFactorState] = useState<{
     challengeId: string;
     method: string;
+    newLoginLocation?: boolean;
+    lockVerificationMethod?: boolean;
     maskedTarget: string;
     deliveryNote?: string;
     smsFallbackUsed?: boolean;
@@ -161,6 +163,23 @@ export const AuthForm: React.FC<AuthFormProps> = ({
     return () => clearInterval(timer);
   }, [twoFactorCooldown]);
 
+  const showVerificationChallenge = (result: LoginResult & { challengeId: string }) => {
+    setTwoFactorState({
+      challengeId: result.challengeId,
+      method: result.twoFactorMethod || 'email',
+      newLoginLocation: result.newLoginLocation,
+      lockVerificationMethod: result.lockVerificationMethod,
+      maskedTarget: result.maskedTarget || '',
+      deliveryNote: result.deliveryNote,
+      smsFallbackUsed: result.smsFallbackUsed,
+      remainingResends: result.remainingResends ?? 2,
+    });
+    setTwoFactorCode('');
+    setTwoFactorStatus('idle');
+    lastCheckedTwoFactorRef.current = '';
+    setTwoFactorCooldown(result.cooldownSeconds ?? 60);
+  };
+
   const verifyTwoFactorCode = async (rawCode: string) => {
     if (!twoFactorState || loading) return;
     const clean = rawCode.replace(/\D/g, '').slice(0, 6);
@@ -172,10 +191,12 @@ export const AuthForm: React.FC<AuthFormProps> = ({
     setTwoFactorStatus('checking');
     setLoading(true);
     setError(null);
-    const res = await completeTwoFactorLogin(twoFactorState.challengeId, clean);
+    const res = await completeTwoFactorLogin(twoFactorState.challengeId, clean, rememberMe);
     setLoading(false);
 
-    if (res.success) {
+    if (res.requiresTwoFactor && res.challengeId) {
+      showVerificationChallenge({ ...res, challengeId: res.challengeId });
+    } else if (res.success) {
       setTwoFactorStatus('valid');
       setTwoFactorState(null);
       setTwoFactorCode('');
@@ -270,18 +291,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
       setForceHumanCheck(false);
       setLoginHumanProof(null);
       setLoginHumanResetKey((k) => k + 1);
-      setTwoFactorState({
-        challengeId: res.challengeId,
-        method: res.twoFactorMethod || 'email',
-        maskedTarget: res.maskedTarget || '',
-        deliveryNote: res.deliveryNote,
-        smsFallbackUsed: res.smsFallbackUsed,
-        remainingResends: typeof res.remainingResends === 'number' ? res.remainingResends : 2,
-      });
-      setTwoFactorCode('');
-      setTwoFactorStatus('idle');
-      lastCheckedTwoFactorRef.current = '';
-      setTwoFactorCooldown(typeof res.cooldownSeconds === 'number' ? res.cooldownSeconds : 60);
+      showVerificationChallenge({ ...res, challengeId: res.challengeId });
     } else if (res.success) {
       setFailedLoginAttempts(0);
       setForceHumanCheck(false);
@@ -367,6 +377,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
     const res = await register({
       name: name.trim(),
       email: email.trim(),
+      dob: dob.trim(),
       phone: cleanedPhone,
       role: effectiveRole,
       departmentId,
@@ -602,6 +613,25 @@ export const AuthForm: React.FC<AuthFormProps> = ({
           onKeyDown={(e) => handleFormEnterKey(e, () => void verifyTwoFactorCode(twoFactorCode))}
           className="space-y-3"
         >
+          {twoFactorState.newLoginLocation && (
+            <div>
+              <label htmlFor="verification-login-identifier" className="block text-xs font-medium text-neutral-700 dark:text-neutral-300 mb-1">
+                {loginRoleTab === 'student' ? 'Student ID / Email / Phone' : 'Teacher ID / Email / Phone'}
+              </label>
+              <input
+                id="verification-login-identifier"
+                type="text"
+                readOnly
+                value={loginIdentifier}
+                aria-describedby="new-login-location-notice"
+                className="w-full rounded-xl border border-rose-600 bg-neutral-50 px-3 py-2 text-sm text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100"
+              />
+              <p id="new-login-location-notice" role="alert" className="mt-1.5 flex items-start gap-1.5 text-xs font-medium text-rose-700 dark:text-rose-300">
+                <AlertCircle className="mt-px size-4 shrink-0" aria-hidden="true" />
+                New login location detected, please check your e-mail.
+              </p>
+            </div>
+          )}
           <div className="p-3 rounded-xl bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-800/60 space-y-1.5">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-blue-700 dark:text-blue-300 uppercase tracking-wider">
@@ -618,7 +648,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                 ) : (
                   <>
                     <Mail className="w-3.5 h-3.5" />
-                    Email 2FA
+                    {twoFactorState.newLoginLocation ? 'Email verification' : 'Email 2FA'}
                   </>
                 )}
               </span>
@@ -702,7 +732,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                 : `Resend Code (${twoFactorState.remainingResends} left)`}
             </button>
 
-            {!twoFactorState.method.includes('email') && twoFactorState.remainingResends > 0 && (
+            {!twoFactorState.lockVerificationMethod && !twoFactorState.method.includes('email') && twoFactorState.remainingResends > 0 && (
               <button
                 type="button"
                 disabled={twoFactorCooldown > 0 || loading}
@@ -893,25 +923,23 @@ export const AuthForm: React.FC<AuthFormProps> = ({
             {loading ? (isServerWaking ? 'Waking up server...' : 'Signing in...') : 'Sign In'}
           </ShinyButton>
 
-          {!isNative && (
-            <div className="pt-2 text-center">
-              <p className="text-xs text-neutral-500 dark:text-neutral-400">
-                Don't have an account?{' '}
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  onClick={() => {
-                    setError(null);
-                    setRegisterStep(1);
-                    setMode('register');
-                  }}
-                  className="font-bold text-neutral-900 dark:text-white hover:underline cursor-pointer"
-                >
-                  Sign up
-                </button>
-              </p>
-            </div>
-          )}
+          <div className="pt-2 text-center">
+            <p className="text-xs text-neutral-500 dark:text-neutral-400">
+              Don't have an account?{' '}
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={() => {
+                  setError(null);
+                  setRegisterStep(1);
+                  setMode('register');
+                }}
+                className="font-bold text-neutral-900 dark:text-white hover:underline cursor-pointer"
+              >
+                Sign up
+              </button>
+            </p>
+          </div>
         </motion.form>
       ) : (
         /* Sign Up Form - 2-Step Mobile Friendly Flow */

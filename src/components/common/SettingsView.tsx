@@ -4,7 +4,7 @@ import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
 import { playAudioEffect } from '../../lib/audio';
 import { hashPassword, generateStrongPassword } from '../../lib/security';
-import { isNativeMobileApp, openExternalUrl } from '../../lib/mobile';
+import { isNativeMobileApp, openExternalUrl, downloadPortalFile } from '../../lib/mobile';
 import {
   fetchAccountDeletionRequests,
   createAccountDeletionRequest,
@@ -512,12 +512,7 @@ export const SettingsView: React.FC = () => {
     }
 
     const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Scholaris_${user.role}_export_${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadPortalFile(blob, `Scholaris_${user.role}_export_${new Date().toISOString().slice(0, 10)}.json`);
     playAudioEffect('success');
   };
 

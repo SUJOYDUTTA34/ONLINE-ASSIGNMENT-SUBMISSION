@@ -162,6 +162,7 @@ export function getSessionSecret(): string {
 }
 
 const revokedTokenIds = new Map<string, number>();
+const revokedAccountSessions = new Map<string, number>();
 
 function pruneRevokedTokens(): void {
   if (revokedTokenIds.size < 1000) return;
@@ -238,7 +239,7 @@ export function verifySessionToken(token: string): AuthSessionUser | null {
       return null;
     }
 
-    if (revokedTokenIds.has(decoded.jti)) {
+    if (revokedTokenIds.has(decoded.jti) || Number(decoded.iat || 0) <= (revokedAccountSessions.get(decoded.id) ?? -1)) {
       return null;
     }
 
@@ -260,6 +261,14 @@ export function revokeSessionToken(jti: string, exp?: number): void {
   if (!jti) return;
   pruneRevokedTokens();
   revokedTokenIds.set(jti, exp && exp > Date.now() ? exp : Date.now() + SESSION_TTL_MS);
+}
+
+export function revokeSessionsForAccount(userId: string): void {
+  const now = Date.now();
+  for (const [id, revokedAt] of revokedAccountSessions) {
+    if (now - revokedAt > SESSION_TTL_MS) revokedAccountSessions.delete(id);
+  }
+  revokedAccountSessions.set(userId, now);
 }
 
 export function extractBearerOrQueryToken(req: express.Request): string | null {

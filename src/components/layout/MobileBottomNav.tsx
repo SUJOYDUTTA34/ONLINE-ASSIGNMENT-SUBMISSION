@@ -57,7 +57,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   return (
     <nav
       aria-label="Mobile quick navigation"
-      className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 pb-safe shadow-[0_-4px_20px_rgba(15,23,42,0.08)]"
+      className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 pb-safe safe-inline shadow-[0_-4px_20px_rgba(15,23,42,0.08)]"
     >
       <div className="grid grid-cols-5 h-16 max-w-xl mx-auto px-1">
         {items.map((item) => {
@@ -70,6 +70,7 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               key={item.id}
               id={`mobile-bottom-nav-${item.id}`}
               type="button"
+              aria-current={isActive ? 'page' : undefined}
               onClick={() => onSelectTab(item.id)}
               className={`flex flex-col items-center justify-center gap-1 rounded-xl my-1 transition-colors cursor-pointer ${
                 isActive

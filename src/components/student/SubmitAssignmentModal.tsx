@@ -6,6 +6,8 @@ import { storage } from '../../services/storage';
 import { getApiUrl, getAuthHeaders, sendAssignmentSubmittedEmail } from '../../services/dbSync';
 import { playAudioEffect } from '../../lib/audio';
 import { validateUploadedFile } from '../../lib/security';
+import { isNativeMobileApp } from '../../lib/mobile';
+import { DocumentScanner } from '../mobile/DocumentScanner';
 import confetti from 'canvas-confetti';
 import { ProgressBar } from '@/components/ui/progress-bar';
 
@@ -42,6 +44,7 @@ import {
   FileCode,
   FileArchive,
   ChevronDown,
+  ScanText,
 } from 'lucide-react';
 
 interface SubmitAssignmentModalProps {
@@ -67,6 +70,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
 
   // File Upload State
   const [file, setFile] = useState<File | null>(null);
+  const [scannerOpen, setScannerOpen] = useState(false);
   const [fileDataUrl, setFileDataUrl] = useState<string | null>(null);
 
   // URL Import State
@@ -573,7 +577,17 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
     onClose();
   };
 
+  useEffect(() => {
+    if (!isOpen) setScannerOpen(false);
+  }, [isOpen]);
+
   if (!isOpen || !assignment || !user) return null;
+
+  const canAttachScannedText = isNativeMobileApp() && validateUploadedFile(
+    { name: 'scanned-coursework.txt', size: 1, type: 'text/plain' },
+    assignment.allowedFileTypes || [],
+    assignment.maxFileSizeMb || 100,
+  ).valid;
 
   const assignedEvaluator = storage.getAssignedFacultyForCourseOrAssignment(
     assignment.courseId,
@@ -582,6 +596,15 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
 
   return (
     <>
+      {scannerOpen && (
+        <DocumentScanner
+          onClose={() => setScannerOpen(false)}
+          onAttach={(text) => {
+            handleFileSelect(new File([text], 'scanned-coursework.txt', { type: 'text/plain' }));
+            setScannerOpen(false);
+          }}
+        />
+      )}
       <input
         ref={fileInputRef}
         type="file"
@@ -605,7 +628,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
 
         <Card
           id="submit-assignment-dialog"
-          className="relative z-10 w-full max-w-xl max-h-[92vh] overflow-y-auto rounded-3xl shadow-2xl border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950"
+          className="relative z-10 w-full max-w-xl max-h-[calc(100dvh-var(--app-safe-top)-var(--app-safe-bottom)-1.5rem)] overflow-y-auto rounded-3xl shadow-2xl border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950"
         >
           <CardContent className="p-4 sm:p-6 lg:p-8 h-full overflow-y-auto">
             {/* Success State */}
@@ -879,6 +902,11 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
 
                   {/* Tab 1: Upload File */}
                   <TabsContent value="upload" className="mt-4">
+                    {canAttachScannedText && (
+                      <Button type="button" variant="outline" onClick={() => setScannerOpen(true)} className="mb-3 min-h-11 w-full justify-center sm:w-auto">
+                        <ScanText className="mr-2 size-4" aria-hidden="true" /> Scan document to attach text
+                      </Button>
+                    )}
                     {!file ? (
                       <div
                         id="drag-drop-zone"

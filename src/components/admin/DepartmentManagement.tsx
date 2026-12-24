@@ -36,6 +36,7 @@ export const DepartmentManagement: React.FC = () => {
   const [building, setBuilding] = useState('');
   const [contactEmail, setContactEmail] = useState('');
   const [description, setDescription] = useState('');
+  const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   const resetForm = () => {
@@ -61,8 +62,9 @@ export const DepartmentManagement: React.FC = () => {
     setModalOpen(true);
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     setFormError(null);
 
     if (!code.trim() || !name.trim()) {
@@ -70,8 +72,9 @@ export const DepartmentManagement: React.FC = () => {
       return;
     }
 
+    setSaving(true);
     try {
-      const deptData: any = {
+      const deptData: Partial<Department> = {
         code: code.trim().toUpperCase(),
         name: name.trim(),
         headOfDepartment: headOfDepartment.trim(),
@@ -80,29 +83,30 @@ export const DepartmentManagement: React.FC = () => {
         description: description.trim(),
       };
 
-      let saved: Department;
-      if (editingDept) {
-        saved = storage.updateDepartment(editingDept.id, deptData, currentUser || undefined);
-        setDepartments(departments.map((d) => (d.id === saved.id ? saved : d)));
-        showToast({
-          type: 'success',
-          title: 'Department Updated',
-          message: `${saved.name} (${saved.code}) has been updated.`,
-        });
-      } else {
-        saved = storage.createDepartment(deptData, currentUser || undefined);
-        setDepartments([...departments, saved]);
-        showToast({
-          type: 'success',
-          title: 'Department Created',
-          message: `${saved.name} has been added.`,
-        });
-      }
+      const { department, mode, facultyId } = editingDept
+        ? await storage.updateDepartment(editingDept.id, deptData, currentUser || undefined)
+        : await storage.createDepartment(deptData, currentUser || undefined);
+      setDepartments(storage.getDepartments());
+      const unmatched = department.head !== 'Department Head' && !facultyId &&
+        department.head !== editingDept?.headOfDepartment;
+      showToast({
+        type: mode === 'local-store' || unmatched ? 'warning' : 'success',
+        title: editingDept ? 'Department Updated' : 'Department Created',
+        message: mode === 'local-store'
+          ? 'Saved to local server storage only. MySQL is not connected.'
+          : unmatched
+            ? 'Department saved. No faculty account matched the chair. Choose a faculty email to link one.'
+            : facultyId
+              ? `${department.head} assigned to ${department.name}.`
+              : `${department.name} saved.`,
+      });
 
       setModalOpen(false);
       resetForm();
     } catch (err: any) {
       setFormError(err.message || 'Failed to save department.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -267,7 +271,7 @@ export const DepartmentManagement: React.FC = () => {
                   <p className="text-[10px] text-slate-400">Institutional Faculty Hierarchy</p>
                 </div>
               </div>
-              <button onClick={() => setModalOpen(false)} className="text-slate-400 hover:text-slate-600 dark:hover:text-white">
+              <button disabled={saving} onClick={() => setModalOpen(false)} className="text-slate-400 hover:text-slate-600 dark:hover:text-white">
                 <X className="w-4 h-4" />
               </button>
             </div>
@@ -280,6 +284,7 @@ export const DepartmentManagement: React.FC = () => {
             )}
 
             <form onSubmit={handleSave} className="space-y-3.5">
+              <fieldset disabled={saving} className="space-y-3.5">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -325,15 +330,21 @@ export const DepartmentManagement: React.FC = () => {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Department Chair / Head
+                    Department Chair / Focal Member
                   </label>
                   <input
                     type="text"
                     value={headOfDepartment}
                     onChange={(e) => setHeadOfDepartment(e.target.value)}
-                    placeholder="e.g. Dr. Alan Turing"
+                    list="faculty-chairs"
+                    placeholder="Select faculty email or type a name"
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
                   />
+                  <datalist id="faculty-chairs">
+                    {users.filter(u => u.role === 'faculty').map(u => (
+                      <option key={u.id} value={u.email}>{u.name}</option>
+                    ))}
+                  </datalist>
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -374,10 +385,11 @@ export const DepartmentManagement: React.FC = () => {
                   type="submit"
                   className="px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-semibold shadow-xs flex items-center gap-2"
                 >
-                  {editingDept ? 'Update Department' : 'Create Department'}
+                  {saving ? 'Saving…' : editingDept ? 'Update Department' : 'Create Department'}
                   <CheckCircle2 className="w-4 h-4" />
                 </button>
               </div>
+              </fieldset>
             </form>
           </div>
         </div>

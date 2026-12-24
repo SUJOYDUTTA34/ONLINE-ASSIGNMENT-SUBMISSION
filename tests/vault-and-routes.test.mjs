@@ -130,6 +130,8 @@ test('secure file vault enforces per-student submission access while sharing cou
 });
 
 test('DB API enforces RBAC while supporting student self-enrollment and coursework submission', async () => {
+  const initial = await api('/portal-statistics');
+  assert.equal(initial.status, 200);
   const reg = await api('/users', {
     method: 'POST',
     body: {
@@ -238,6 +240,145 @@ test('DB API enforces RBAC while supporting student self-enrollment and coursewo
   });
   assert.equal(submit.status, 200);
   assert.ok(store.submissions.some((s) => s.id === 'sub-rbac-1'));
+  const draft = { id: 'asg-draft-statistics-test', status: 'draft' };
+  store.assignments.push(draft);
+  try {
+    const refreshed = await api('/portal-statistics');
+    assert.deepEqual(refreshed.json, {
+      success: true,
+      stats: {
+        ...initial.json.stats,
+        totalStudents: initial.json.stats.totalStudents + 1,
+        totalAssignments: initial.json.stats.totalAssignments + 1,
+        totalCourses: initial.json.stats.totalCourses + 1,
+        totalSubmissions: initial.json.stats.totalSubmissions + 1,
+      },
+    });
+    const guestBootstrap = await api('/bootstrap');
+    assert.deepEqual(guestBootstrap.json.data.users, []);
+    assert.deepEqual(guestBootstrap.json.data.assignments, []);
+    assert.deepEqual(guestBootstrap.json.data.submissions, []);
+  } finally {
+    store.assignments = store.assignments.filter(assignment => assignment !== draft);
+  }
+});
+
+test('portal statistics read live MySQL totals and avoid cached zeroes when the database fails', async t => {
+  const { getDbPool, testDbConnection, markMysqlUnavailable } = await import('../server/db.ts');
+  let unavailable = false;
+  const query = t.mock.method(getDbPool(), 'query', async (sql) => {
+    if (sql === 'SELECT 1') return [[{}]];
+    assert.match(sql, /COUNT\(\*\) FROM users WHERE role = 'student'/);
+    assert.match(sql, /COUNT\(\*\) FROM assignments WHERE status = 'published'/);
+    assert.match(sql, /COUNT\(\*\) FROM submissions/);
+    if (unavailable) throw new Error('Test database unavailable');
+    return [[{ totalStudents: '1', totalFaculty: 6, totalAssignments: 1, totalCourses: 4, totalSubmissions: 1 }]];
+  });
+  try {
+    assert.equal((await testDbConnection()).connected, true);
+    const response = await fetch(`${base}/portal-statistics`);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await response.json(), {
+      success: true,
+      stats: { totalStudents: 1, totalFaculty: 6, totalAssignments: 1, totalCourses: 4, totalSubmissions: 1 },
+    });
+    unavailable = true;
+    const failure = await api('/portal-statistics');
+    assert.equal(failure.status, 503);
+    assert.equal(failure.json.stats, undefined);
+  } finally {
+    query.mock.restore();
+    markMysqlUnavailable();
+  }
+});
+
+test('an admin assignment survives sign-in, stale profile saves and a directory refresh', async () => {
+  const { issueSessionToken } = await import('../server/authSession.ts');
+  const { hashPassword } = await import('../src/lib/security.ts');
+  const token = issueSessionToken({ id: 'dir-admin', name: 'Admin', email: 'dir-admin@example.org', role: 'admin' });
+  const teacher = {
+    id: 'dir-faculty', name: 'Directory Teacher', email: 'teacher@example.org', role: 'faculty',
+    status: 'active', departmentId: 'dept-1', program: 'BCA Department', designation: 'Lecturer',
+  };
+  store.users.push({ ...teacher, passwordHash: await hashPassword(password) });
+  const update = { ...teacher, departmentId: 'dept-5', departmentName: 'Stale name' };
+  const save = await api('/users', { method: 'POST', token, body: update });
+  assert.equal(save.status, 200);
+  assert.equal(save.json.mode, 'local-store');
+  const login = await api('/auth/verify-credentials', {
+    method: 'POST', body: { identifier: teacher.email, password, clientPlatform: 'mobile' },
+  });
+  assert.equal(login.json.user.departmentId, 'dept-5');
+  assert.equal(login.json.user.departmentName, 'BCA Department');
+  const facultyToken = login.json.sessionToken;
+  const stale = await api('/users', {
+    method: 'POST', token: facultyToken, body: { ...teacher, program: 'Old program', bio: 'Edited bio' },
+  });
+  assert.equal(stale.status, 200);
+  const refreshed = await api('/bootstrap', { token });
+  const row = refreshed.json.data.users.find(u => u.id === teacher.id);
+  assert.equal(row.departmentId, 'dept-5');
+  assert.equal(row.program, 'BCA Department');
+  assert.equal(row.designation, 'Lecturer');
+  assert.equal(row.bio, 'Edited bio');
+
+  const invalid = await api('/users', { method: 'POST', token, body: { ...update, departmentId: 'unknown' } });
+  assert.equal(invalid.status, 400);
+  assert.equal(store.users.find(u => u.id === teacher.id).departmentId, 'dept-5');
+  const unauthenticated = await api('/users', { method: 'POST', body: { ...teacher, actorId: 'dir-admin' } });
+  assert.equal(unauthenticated.status, 401);
+});
+
+test('department chair updates target a single faculty account and respect the admin session', async () => {
+  const { issueSessionToken } = await import('../server/authSession.ts');
+  const token = issueSessionToken({ id: 'dir-admin', name: 'Admin', email: 'dir-admin@example.org', role: 'admin' });
+  const faculty = { id: 'chair-test', name: 'Test Chair', role: 'faculty', email: 'chair@example.org', departmentId: 'dept-1' };
+  const student = { ...faculty, id: 'other-student', role: 'student', email: 'other-student@example.org' };
+  store.users.push(faculty, student);
+  const dept = { id: 'chair-dept', name: 'Information Systems', code: 'IS', headOfDepartment: 'Dr. Test Chair' };
+  const save = (body, auth = token) => api('/departments', { method: 'POST', token: auth, body });
+  assert.equal((await save({ ...dept, actorId: 'dir-admin' }, issueSessionToken(student))).status, 403);
+  const created = await save(dept);
+  assert.equal(created.json.facultyId, faculty.id);
+  assert.equal(faculty.departmentId, dept.id);
+  assert.equal(faculty.program, dept.name);
+  assert.equal(student.departmentId, 'dept-1');
+
+  const second = { ...faculty, id: 'chair-second', email: 'second@example.org', departmentId: 'dept-1' };
+  store.users.push(second);
+  const another = { ...dept, id: 'second-dept', code: 'DS', name: 'Data Science' };
+  assert.equal((await save(another)).status, 409);
+  assert.equal(store.departments.some(d => d.id === another.id), false);
+  assert.equal((await save({ ...another, headOfDepartment: second.email })).json.facultyId, second.id);
+  assert.equal(second.departmentId, another.id);
+  assert.equal(faculty.departmentId, dept.id);
+  second.departmentId = 'dept-1';
+  const metadata = await save({ ...another, headOfDepartment: second.name, building: 'Building 2' });
+  assert.equal(metadata.status, 200);
+  assert.equal(second.departmentId, 'dept-1');
+  assert.equal((await save({ ...another, headOfDepartment: 'missing@example.org' })).status, 400);
+});
+
+test('a configured database outage cannot report successful local department edits or return stale profiles', async () => {
+  const { issueSessionToken } = await import('../server/authSession.ts');
+  const token = issueSessionToken({ id: 'dir-admin', name: 'Admin', email: 'dir-admin@example.org', role: 'admin' });
+  const current = store.departments[0];
+  const snapshot = JSON.stringify(current);
+  process.env.DB_HOST = 'unavailable.invalid';
+  try {
+    const edit = await api('/departments', { method: 'POST', token, body: { ...current, name: 'Unsaved change' } });
+    assert.equal(edit.status, 503);
+    assert.equal(JSON.stringify(current), snapshot);
+    assert.equal((await api('/bootstrap', { token })).status, 503);
+    assert.equal((await api('/portal-statistics')).status, 503);
+    const login = await api('/auth/verify-credentials', {
+      method: 'POST', body: { identifier: 'teacher@example.org', password, clientPlatform: 'mobile' },
+    });
+    assert.equal(login.status, 503);
+    assert.equal(login.json.sessionToken, undefined);
+  } finally {
+    process.env.DB_HOST = '';
+  }
 });
 
 test('Android manifest deep links and offline asset path are configured consistently', () => {
@@ -249,7 +390,6 @@ test('Android manifest deep links and offline asset path are configured consiste
   const offlineHtml = readFileSync(new URL('../public/offline.html', import.meta.url), 'utf8');
   assert.match(offlineHtml, /src="\.\/favicon\.png"/);
 });
-
 test('live-activity exposes non-PII courses, submissions with receiptId/courseCode, and supports visitor/student/faculty feedback in real time', async () => {
   // 1. Live activity should already include the submission recorded earlier without exposing student PII
   const liveInitial = await api('/live-activity');

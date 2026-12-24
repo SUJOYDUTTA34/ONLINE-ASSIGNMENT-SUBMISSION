@@ -1,9 +1,11 @@
 import express from "express";
+import type { PortalStatistics } from "../src/types";
 import crypto from "crypto";
 import {
   AuthSessionUser,
   issueSessionToken,
   revokeSessionToken,
+  revokeSessionsForAccount,
   requireAuth,
   requireRole,
 } from "./authSession";
@@ -121,6 +123,12 @@ function verifyPasswordHash(plainPassword: string, storedHash: string): boolean 
 
 export function createDbRouter(): express.Router {
   const router = express.Router();
+  const accountDeletionListeners = new Map<string, Set<() => void>>();
+
+  function notifyAccountDeleted(userId: string) {
+    revokeSessionsForAccount(userId);
+    for (const notify of accountDeletionListeners.get(userId) || []) notify();
+  }
 
   let twoFactorColsEnsured = false;
   async function ensureTwoFactorColumns(): Promise<void> {
@@ -654,9 +662,75 @@ export function createDbRouter(): express.Router {
     return res.json({ success: true, ...status });
   });
 
-  // Session inspection endpoint (verifies Bearer session token)
-  router.get("/auth/session", requireAuth, (req, res) => {
-    return res.json({ success: true, user: req.authUser });
+  router.get("/auth/session", requireAuth, async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    const session = req.authUser!;
+    try {
+      if (req.query.watch === "1") {
+        await new Promise<void>((resolve) => {
+          const listeners = accountDeletionListeners.get(session.id) || new Set<() => void>();
+          const finish = () => {
+            clearTimeout(timer);
+            res.off("close", finish);
+            listeners.delete(finish);
+            if (!listeners.size) accountDeletionListeners.delete(session.id);
+            resolve();
+          };
+          const timer = setTimeout(finish, 8000);
+          listeners.add(finish);
+          accountDeletionListeners.set(session.id, listeners);
+          res.once("close", finish);
+          if (res.destroyed) finish();
+        });
+        if (res.destroyed) return;
+      }
+
+      let profile;
+      if (await isMysqlAvailable()) {
+        const [rows]: any = await getDbPool().query(
+          `SELECT u.id, u.name, u.email, u.role, u.status, u.avatar_url AS avatarUrl,
+                  u.department_id AS departmentId, d.name AS departmentName,
+                  u.student_id_number AS studentIdNumber, u.phone, u.joined_date AS joinedDate,
+                  u.two_factor_enabled AS twoFactorEnabled, u.two_factor_method AS twoFactorMethod
+           FROM users u LEFT JOIN departments d ON d.id = u.department_id
+           WHERE u.id = ? LIMIT 1`,
+          [session.id]
+        );
+        profile = rows[0];
+      } else {
+        if (hasMysqlConfig()) return directoryUnavailable(res);
+        profile = getLocalStore().users.find(user => user.id === session.id);
+      }
+
+      if (!profile || profile.status === "inactive" || profile.role !== session.role || Date.now() > session.exp) {
+        return res.status(401).json({
+          success: false, authenticated: false, error: "Authentication required. Please sign in again.",
+        });
+      }
+
+      // Installed Android apps save this response as their current profile.
+      return res.json({
+        success: true,
+        authenticated: true,
+        user: {
+          ...session,
+          name: profile.name,
+          email: profile.email,
+          status: profile.status,
+          avatarUrl: profile.avatarUrl,
+          departmentId: profile.departmentId,
+          departmentName: profile.departmentName,
+          studentIdNumber: profile.studentIdNumber,
+          employeeIdNumber: profile.employeeIdNumber ?? (profile.role !== "student" ? profile.studentIdNumber : undefined),
+          phone: profile.phone,
+          joinedDate: profile.joinedDate,
+          twoFactorEnabled: Boolean(profile.twoFactorEnabled),
+          twoFactorMethod: normalizeTwoFactorMethodString(profile.twoFactorMethod),
+        },
+      });
+    } catch {
+      return directoryUnavailable(res);
+    }
   });
 
   function sanitizePublicCourses(courses: any[]) {
@@ -1078,6 +1152,51 @@ export function createDbRouter(): express.Router {
     };
   }
 
+  function directoryUnavailable(res: express.Response) {
+    return res.status(503).json({
+      success: false, valid: false,
+      error: "Could not confirm directory data with the database. Please try again shortly.",
+    });
+  }
+
+  router.get("/portal-statistics", async (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    try {
+      let stats: PortalStatistics;
+      if (await isMysqlAvailable()) {
+        const [rows]: any = await getDbPool().query(`
+          SELECT
+            (SELECT COUNT(*) FROM users WHERE role = 'student') AS totalStudents,
+            (SELECT COUNT(*) FROM users WHERE role = 'faculty') AS totalFaculty,
+            (SELECT COUNT(*) FROM assignments WHERE status = 'published') AS totalAssignments,
+            (SELECT COUNT(*) FROM courses) AS totalCourses,
+            (SELECT COUNT(*) FROM submissions) AS totalSubmissions
+        `);
+        const counts = rows[0];
+        stats = {
+          totalStudents: Number(counts.totalStudents),
+          totalFaculty: Number(counts.totalFaculty),
+          totalAssignments: Number(counts.totalAssignments),
+          totalCourses: Number(counts.totalCourses),
+          totalSubmissions: Number(counts.totalSubmissions),
+        };
+      } else {
+        if (hasMysqlConfig()) return directoryUnavailable(res);
+        const { users, assignments, courses, submissions } = getLocalStore();
+        stats = {
+          totalStudents: users.filter(user => user.role === "student").length,
+          totalFaculty: users.filter(user => user.role === "faculty").length,
+          totalAssignments: assignments.filter(assignment => assignment.status === "published").length,
+          totalCourses: courses.length,
+          totalSubmissions: submissions.length,
+        };
+      }
+      return res.json({ success: true, stats });
+    } catch {
+      return directoryUnavailable(res);
+    }
+  });
+
   // Full bootstrap read (role-scoped when authenticated; minimal non-PII public catalog unauthenticated)
   router.get("/bootstrap", async (req, res) => {
     res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
@@ -1089,6 +1208,7 @@ export function createDbRouter(): express.Router {
       mysqlReady = probe.connected;
     }
     if (!mysqlReady) {
+      if (hasMysqlConfig()) return directoryUnavailable(res);
       return res.json({
         success: true,
         authenticated: isAuthenticated,
@@ -1478,6 +1598,7 @@ export function createDbRouter(): express.Router {
       });
     } catch {
       markMysqlUnavailable();
+      if (hasMysqlConfig()) return directoryUnavailable(res);
       return res.json({
         success: true,
         authenticated: Boolean(req.authUser),
@@ -1491,64 +1612,109 @@ export function createDbRouter(): express.Router {
   // DEPARTMENTS
   // =========================================================================
   router.post("/departments", requireRole("admin"), async (req, res) => {
-    const d = req.body;
-    const upsertLocal = () => {
-      const store = getLocalStore();
-      const idx = store.departments.findIndex((item) => item.id === d.id);
-      const record = {
-        id: d.id,
-        name: d.name,
-        code: d.code,
-        head: d.headOfDepartment || d.head || "Department Head",
-        headOfDepartment: d.headOfDepartment || d.head || "Department Head",
-        building: d.building || undefined,
-        contactEmail: d.contactEmail || undefined,
-        status: d.status || "active",
-        description: d.description || undefined,
-      };
-      if (idx >= 0) {
-        store.departments[idx] = { ...store.departments[idx], ...record };
-      } else {
-        store.departments.push(record);
-      }
-      saveLocalStore();
-    };
+    const d = req.body || {};
+    const id = String(d.id || "").trim();
+    const name = String(d.name || "").trim();
+    const code = String(d.code || "").trim().toUpperCase();
+    const head = String(d.headOfDepartment ?? d.head ?? "").trim() || "Department Head";
+    if (!id || !name || !code) {
+      return res.status(400).json({ success: false, error: "Department ID, name and code are required." });
+    }
 
-    if (!(await isMysqlAvailable())) {
-      upsertLocal();
-      return res.json({ success: true });
+    // Older department records include titles that are absent from user profiles.
+    // An email or user ID identifies a particular faculty member even with duplicate names.
+    const normalizeName = (value: string) =>
+      value.trim().toLowerCase().replace(/^(?:professor|prof|dr)\.?\s+/, "").replace(/\s+/g, " ");
+    const resolveHead = (faculty: { id: string; email: string; name: string }[]) => {
+      if (head === "Department Head") return [];
+      const exact = faculty.filter(f => f.id === head || f.email.toLowerCase() === head.toLowerCase());
+      return exact.length ? exact : faculty.filter(f => normalizeName(f.name) === normalizeName(head));
+    };
+    const ambiguous = () => res.status(409).json({
+      success: false, error: "Several faculty members match this name. Select the chair by email.",
+    });
+    const unknownEmail = () => res.status(400).json({
+      success: false, error: "No faculty account matches this email. Choose a faculty member from the directory.",
+    });
+    const duplicate = () => res.status(409).json({
+      success: false, error: "This department code or name is already in use.",
+    });
+    const designation = "Department Chair / Focal Member";
+    const status = d.status === "inactive" ? "inactive" : "active";
+    const mysqlReady = await isMysqlAvailable() || (hasMysqlConfig() && (await testDbConnection()).connected);
+    if (!mysqlReady) {
+      if (hasMysqlConfig()) return directoryUnavailable(res);
+      const store = getLocalStore();
+      if (store.departments.some(item => item.id !== id && item.code.toUpperCase() === code)) return duplicate();
+      const current = store.departments.find(item => item.id === id);
+      const changedHead = head !== (current?.headOfDepartment || current?.head);
+      const matches = changedHead ? resolveHead(store.users.filter(u => u.role === "faculty")) : [];
+      if (matches.length > 1) return ambiguous();
+      const chair = matches[0];
+      if (changedHead && !chair && head.includes("@")) return unknownEmail();
+      const headName = chair?.name || head;
+      const record = {
+        id, name, code, head: headName, headOfDepartment: headName, status,
+        building: d.building, contactEmail: d.contactEmail, description: d.description,
+      };
+      if (current) Object.assign(current, record);
+      else store.departments.push(record);
+      for (const user of store.users) {
+        if (user.departmentId === id) user.departmentName = name;
+      }
+      if (chair) Object.assign(chair, { departmentId: id, departmentName: name, program: name, designation });
+      saveLocalStore();
+      return res.json({ success: true, mode: "local-store", headName, facultyId: chair?.id });
     }
 
     try {
-      await ensureTwoFactorColumns();
-      const db = getDbPool();
-      await db.query(
-        `INSERT INTO departments (id, name, code, head_name, building, contact_email, status, description)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-         ON DUPLICATE KEY UPDATE
-           name = VALUES(name),
-           code = VALUES(code),
-           head_name = VALUES(head_name),
-           building = VALUES(building),
-           contact_email = VALUES(contact_email),
-           status = VALUES(status),
-           description = VALUES(description)`,
-        [
-          d.id,
-          d.name,
-          d.code,
-          d.headOfDepartment || d.head || "Department Head",
-          d.building || null,
-          d.contactEmail || null,
-          d.status || "active",
-          d.description || null,
-        ]
-      );
-      return res.json({ success: true });
-    } catch {
-      markMysqlUnavailable();
-      upsertLocal();
-      return res.json({ success: true });
+      const conn = await getDbPool().getConnection();
+      try {
+        await conn.beginTransaction();
+        // Editing department metadata must not move a former chair back into this department.
+        const [existing]: any = await conn.query("SELECT id, head_name FROM departments WHERE id = ? FOR UPDATE", [id]);
+        let chair: { id: string; name: string } | undefined;
+        if (head !== existing[0]?.head_name && head !== "Department Head") {
+          const [faculty]: any = await conn.query("SELECT id, name, email FROM users WHERE role = 'faculty'");
+          const matches = resolveHead(faculty);
+          if (matches.length > 1 || (!matches.length && head.includes("@"))) {
+            await conn.rollback();
+            return matches.length > 1 ? ambiguous() : unknownEmail();
+          }
+          chair = matches[0];
+        }
+        const headName = chair?.name || head;
+        const fields = [name, code, headName, d.building || null, d.contactEmail || null, status, d.description || null, id];
+        if (existing.length) {
+          await conn.query(
+            `UPDATE departments SET name = ?, code = ?, head_name = ?, building = ?,
+             contact_email = ?, status = ?, description = ? WHERE id = ?`, fields
+          );
+        } else {
+          await conn.query(
+            `INSERT INTO departments (name, code, head_name, building, contact_email, status, description, id)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, fields
+          );
+        }
+        if (chair) {
+          const [result]: any = await conn.query(
+            `UPDATE users SET department_id = ?, program = ?, designation = ?
+             WHERE id = ? AND role = 'faculty'`, [id, name, designation, chair.id]
+          );
+          if (result.affectedRows !== 1) throw new Error("Faculty member no longer available");
+        }
+        await conn.commit();
+        return res.json({ success: true, mode: "mysql", headName, facultyId: chair?.id });
+      } catch (err) {
+        await conn.rollback();
+        throw err;
+      } finally {
+        conn.release();
+      }
+    } catch (err: any) {
+      if (err?.code === "ER_DUP_ENTRY") return duplicate();
+      console.error("[Departments] Database write failed:", err?.code || "unknown");
+      return directoryUnavailable(res);
     }
   });
 
@@ -1623,10 +1789,9 @@ export function createDbRouter(): express.Router {
       String(u.studentIdNumber || u.employeeIdNumber || "").trim() || fallbackInstitutionalId();
     const submittedInviteCode = String(u.facultyInviteCode || "").trim().toUpperCase();
 
-    const isSessionAdmin = req.authUser?.role === "admin";
-    const isSelfOrAdmin = Boolean(
-      req.authUser && (req.authUser.role === "admin" || req.authUser.id === userId)
-    );
+    const authUser = req.authUser;
+    const isSessionAdmin = authUser?.role === "admin";
+    const isSelfOrAdmin = isSessionAdmin || authUser?.id === userId;
     const createdSessionToken = (): string | undefined =>
       !req.authUser
         ? issueSessionToken({
@@ -1765,6 +1930,7 @@ export function createDbRouter(): express.Router {
         }
 
         if (!store.departments.some((d) => d.id === deptId)) {
+          if (isSessionAdmin) return { ok: false, status: 400, error: "Choose an existing department." };
           store.departments.push({
             id: deptId,
             name: u.departmentName || "Computer Science Department",
@@ -1787,8 +1953,8 @@ export function createDbRouter(): express.Router {
         }
 
         const resolvedDeptName =
-          u.departmentName ||
           store.departments.find((d) => d.id === deptId)?.name ||
+          u.departmentName ||
           "Computer Science Department";
 
         const record = {
@@ -1842,7 +2008,7 @@ export function createDbRouter(): express.Router {
         };
       }
 
-      if (!req.authUser) {
+      if (!authUser) {
         return { ok: false, status: 401, error: "Authentication required to update user account." };
       }
       if (!isSelfOrAdmin) {
@@ -1856,8 +2022,13 @@ export function createDbRouter(): express.Router {
         };
       }
 
-      const safeRole = isSessionAdmin ? requestedRole : existing.role;
-      const safeStatus = isSessionAdmin ? requestedStatus : existing.status;
+      const safeRole = isSessionAdmin && u.role ? requestedRole : existing.role;
+      const safeStatus = isSessionAdmin && u.status ? requestedStatus : existing.status;
+      const selectedDeptId = isSessionAdmin && u.departmentId ? deptId : existing.departmentId;
+      const department = store.departments.find(d => d.id === selectedDeptId);
+      if (isSessionAdmin && u.departmentId && !department) {
+        return { ok: false, status: 400, error: "Choose an existing department." };
+      }
       const {
         passwordHash: _ignoredHash,
         password: _ignoredPwd,
@@ -1880,12 +2051,10 @@ export function createDbRouter(): express.Router {
         email: isSessionAdmin ? userEmail : existing.email,
         role: safeRole,
         status: safeStatus,
-        departmentId: deptId,
-        departmentName:
-          u.departmentName ||
-          store.departments.find((d) => d.id === deptId)?.name ||
-          existing.departmentName ||
-          "Computer Science Department",
+        departmentId: selectedDeptId,
+        departmentName: department?.name || existing.departmentName,
+        program: !isSessionAdmin && existing.role === "faculty" ? existing.program : u.program ?? existing.program,
+        designation: isSessionAdmin ? u.designation ?? existing.designation : existing.designation,
         studentIdNumber: u.studentIdNumber || u.employeeIdNumber || existing.studentIdNumber,
         employeeIdNumber:
           safeRole !== "student"
@@ -1927,6 +2096,7 @@ export function createDbRouter(): express.Router {
         : { sent: false };
       return res.json({
         success: true,
+        mode: "local-store",
         ...(localRes.institutionalId ? { institutionalId: localRes.institutionalId } : {}),
         ...(localRes.facultyInviteCode ? { facultyInviteCode: localRes.facultyInviteCode } : {}),
         ...(token ? { sessionToken: token } : {}),
@@ -2023,6 +2193,9 @@ export function createDbRouter(): express.Router {
           [deptId]
         );
         if (deptExists.length === 0) {
+          if (isSessionAdmin) {
+            return res.status(400).json({ success: false, error: "Choose an existing department." });
+          }
           await db.query(
             `INSERT IGNORE INTO departments (id, name, code, head_name, status)
              VALUES (?, ?, ?, 'Department Head', 'active')`,
@@ -2030,8 +2203,8 @@ export function createDbRouter(): express.Router {
           );
         }
         const resolvedDeptName =
-          u.departmentName ||
           deptExists?.[0]?.name ||
+          u.departmentName ||
           "Computer Science Department";
 
         let finalInstitutionalId = proposedInstitutionalId;
@@ -2107,6 +2280,7 @@ export function createDbRouter(): express.Router {
         const welcomeMail = await dispatchWelcomeForNewUser(finalInstitutionalId, resolvedDeptName);
         return res.json({
           success: true,
+          mode: "mysql",
           institutionalId: finalInstitutionalId,
           ...(redeemedInviteCode ? { facultyInviteCode: redeemedInviteCode } : {}),
           ...(token ? { sessionToken: token } : {}),
@@ -2116,7 +2290,7 @@ export function createDbRouter(): express.Router {
         });
       }
 
-      if (!req.authUser) {
+      if (!authUser) {
         return res.status(401).json({
           success: false,
           error: "Authentication required to update user account.",
@@ -2135,27 +2309,26 @@ export function createDbRouter(): express.Router {
         });
       }
 
-      const safeRole = isSessionAdmin ? requestedRole : existingRow.role;
-      const safeStatus = isSessionAdmin ? requestedStatus : existingRow.status;
+      const safeRole = isSessionAdmin && u.role ? requestedRole : existingRow.role;
+      const safeStatus = isSessionAdmin && u.status ? requestedStatus : existingRow.status;
       const safeEmail = isSessionAdmin ? userEmail : existingRow.email;
       const preservedInviteCode =
         existingRow.faculty_invite_code ||
         (isSessionAdmin && safeRole === "faculty" && submittedInviteCode ? submittedInviteCode : null);
 
-      const [deptExists]: any = await db.query("SELECT id FROM departments WHERE id = ? LIMIT 1", [deptId]);
-      if (deptExists.length === 0) {
-        await db.query(
-          `INSERT IGNORE INTO departments (id, name, code, head_name, status)
-           VALUES (?, ?, ?, 'Department Head', 'active')`,
-          [deptId, u.departmentName || "Computer Science Department", deptId.toUpperCase().slice(0, 16)]
-        );
+      if (isSessionAdmin && u.departmentId) {
+        const [departments]: any = await db.query("SELECT id FROM departments WHERE id = ? LIMIT 1", [deptId]);
+        if (!departments.length) {
+          return res.status(400).json({ success: false, error: "Choose an existing department." });
+        }
       }
 
-      await db.query(
+      // A stale self-profile save must not undo a department or faculty assignment.
+      const [result]: any = await db.query(
         `UPDATE users SET
-          name = ?, email = ?, role = ?, status = ?, department_id = ?,
-          student_id_number = ?, semester = ?, program = ?,
-          designation = ?, qualification = ?, alternate_email = ?, date_of_joining = ?,
+          name = ?, email = ?, role = ?, status = ?, department_id = COALESCE(?, department_id),
+          student_id_number = ?, semester = ?, program = COALESCE(?, program),
+          designation = COALESCE(?, designation), qualification = ?, alternate_email = ?, date_of_joining = ?,
           research_interests = ?, phd_mphil_title = ?, institution = ?, faculty_invite_code = ?,
           phone = ?, address = ?, bio = ?, avatar_url = ?, cover_url = ?
          WHERE id = ?`,
@@ -2164,11 +2337,11 @@ export function createDbRouter(): express.Router {
           safeEmail,
           safeRole,
           safeStatus,
-          deptId,
+          isSessionAdmin && u.departmentId ? deptId : null,
           u.studentIdNumber || u.employeeIdNumber || null,
           u.semester ?? null,
-          u.program || null,
-          u.designation || null,
+          isSessionAdmin || existingRow.role !== "faculty" ? u.program ?? null : null,
+          isSessionAdmin ? u.designation ?? null : null,
           u.qualification || null,
           u.alternateEmail || null,
           toMysqlDate(u.dateOfJoining),
@@ -2184,8 +2357,11 @@ export function createDbRouter(): express.Router {
           userId,
         ]
       );
+      if (result.affectedRows !== 1) {
+        return res.status(404).json({ success: false, error: "User no longer exists. Refresh the directory." });
+      }
       void syncTwoFactorStatusRow(userId);
-      return res.json({ success: true });
+      return res.json({ success: true, mode: "mysql" });
     } catch (err: any) {
       // Concurrent registrations can still collide on a unique key such as
       // the institutional ID. Do not label every conflict a duplicate email.
@@ -2352,10 +2528,12 @@ export function createDbRouter(): express.Router {
     };
 
     if (!(await isMysqlAvailable())) {
+      if (hasMysqlConfig()) return directoryUnavailable(res);
       const localRes = deleteLocal();
       if (!localRes.ok) {
         return res.status(localRes.status || 400).json({ success: false, error: localRes.error });
       }
+      notifyAccountDeleted(req.params.id);
       return res.json({ success: true });
     }
 
@@ -2394,13 +2572,16 @@ export function createDbRouter(): express.Router {
       }
 
       await db.query("DELETE FROM users WHERE id = ?", [req.params.id]);
+      notifyAccountDeleted(req.params.id);
       return res.json({ success: true });
     } catch {
       markMysqlUnavailable();
+      if (hasMysqlConfig()) return directoryUnavailable(res);
       const localRes = deleteLocal();
       if (!localRes.ok) {
         return res.status(localRes.status || 400).json({ success: false, error: localRes.error });
       }
+      notifyAccountDeleted(req.params.id);
       return res.json({ success: true });
     }
   });
@@ -3614,8 +3795,7 @@ export function createDbRouter(): express.Router {
     }
   });
 
-  // Read prior sessions before the client can record the new one. A missing
-  // history must not prevent a valid user from signing in.
+  // Read completed sign-ins before the client can record the new session.
   async function previousLogins(userId: string, email: string): Promise<
     { ip_address: string; user_agent: string | null }[]
   > {
@@ -3628,13 +3808,20 @@ export function createDbRouter(): express.Router {
           [userId, email]
         );
         return rows;
-      } catch {
-        // The sessions table is created on the first login event.
+      } catch (error: any) {
+        // A database without a login sessions table has no recorded sign-ins yet.
+        if (error?.code === "ER_NO_SUCH_TABLE") return [];
+        throw error;
       }
     }
+    if (hasMysqlConfig()) throw new Error("Could not read login history.");
     return getLocalStore().loginSessions.filter(
       (s) => s.user_id === userId || s.user_email?.toLowerCase() === email.toLowerCase()
     );
+  }
+
+  function loginIp(req: express.Request) {
+    return String(req.ip || req.socket.remoteAddress || "").replace(/^::ffff:/, "").toLowerCase();
   }
 
   // Only completed sign-ins issue a login notice. Registration issues its
@@ -3642,9 +3829,10 @@ export function createDbRouter(): express.Router {
   async function issueLoginSession(req: express.Request, user: {
     id: string; email: string; role: string; name: string;
     studentIdNumber?: string; employeeIdNumber?: string;
-  }) {
+  }, options: { locationVerified?: boolean; history?: Awaited<ReturnType<typeof previousLogins>> } = {}) {
     const token = issueSessionToken(user);
-    const history = await previousLogins(user.id, user.email).catch(() => []);
+    if (options.locationVerified) return token;
+    const history = options.history ?? await previousLogins(user.id, user.email).catch(() => []);
     const account = { userName: user.name, userEmail: user.email, userRole: user.role };
     const institutionalId = user.studentIdNumber || user.employeeIdNumber;
 
@@ -3689,7 +3877,7 @@ export function createDbRouter(): express.Router {
         return res.status(400).json({ success: false, error: "userEmail and userName are required." });
       }
 
-      const ipAddress = extractClientIp(req);
+      const ipAddress = loginIp(req);
       const geo = await lookupIpLocation(req, ipAddress);
       const resolvedTz = timezone || geo.timezone || "Asia/Kolkata";
       const userAgent = String(req.headers["user-agent"] || "Web Browser");
@@ -5656,6 +5844,7 @@ export function createDbRouter(): express.Router {
       };
 
       if (!(await isMysqlAvailable())) {
+        if (hasMysqlConfig()) return directoryUnavailable(res);
         const resLocal = deleteInLocal();
         if (!resLocal.ok) {
           return res.status(resLocal.status || 400).json({ success: false, error: resLocal.error });
@@ -5756,6 +5945,7 @@ export function createDbRouter(): express.Router {
           await db.query("DELETE FROM users WHERE id = ?", [userId]);
         } catch {
           markMysqlUnavailable();
+          if (hasMysqlConfig()) return directoryUnavailable(res);
           const resLocal = deleteInLocal();
           if (!resLocal.ok) {
             return res.status(resLocal.status || 400).json({ success: false, error: resLocal.error });
@@ -5763,6 +5953,7 @@ export function createDbRouter(): express.Router {
         }
       }
 
+      notifyAccountDeleted(userId);
       if (effectiveEmail) {
         let formattedTime = new Date().toISOString();
         try {
@@ -5810,6 +6001,7 @@ export function createDbRouter(): express.Router {
     userSnapshot: any;
     codeHash: string;
     method: string;
+    reason: "two-factor" | "new-location" | "after-new-location";
     deliveryEmail: string;
     deliveryPhone: string;
     telegramChatId: string;
@@ -5938,7 +6130,8 @@ export function createDbRouter(): express.Router {
   async function dispatchLoginTwoFactorOtp(
     req: express.Request,
     userObj: any,
-    methodInput: string
+    methodInput: string,
+    reason: LoginTwoFactorRecord["reason"] = "two-factor"
   ): Promise<{
     sent: boolean;
     otpCode: string;
@@ -5967,6 +6160,7 @@ export function createDbRouter(): express.Router {
         userEmail: deliveryEmail,
         userRole: userObj.role || "student",
         code: otpCode,
+        newLoginLocation: reason === "new-location",
         methodLabel: channels.includes("telegram") ? "Email + Telegram 2FA" : "Email 2FA",
         expiresInMinutes: 10,
         ipAddress: telemetry.ipAddress,
@@ -6016,7 +6210,7 @@ export function createDbRouter(): express.Router {
     ]);
 
     // Safety fallback to Email if Telegram-only failed or was disconnected
-    if (deliveredChannels.length === 0 && deliveryEmail && !channels.includes("email")) {
+    if (reason === "two-factor" && deliveredChannels.length === 0 && deliveryEmail && !channels.includes("email")) {
       await trySendEmail();
     }
 
@@ -6443,11 +6637,7 @@ export function createDbRouter(): express.Router {
         });
       }
 
-      const isMobileRoutineAttempt =
-        clientPlatform === "mobile" &&
-        !String(challengeToken || "").trim() &&
-        !String(challengeAnswer || "").trim() &&
-        getMobileFailedCount(clientIp) < 2;
+      const isMobileRoutineAttempt = clientPlatform === "mobile";
 
       if (!isMobileRoutineAttempt) {
         const humanCheck = verifyHumanChallenge({
@@ -6557,6 +6747,7 @@ export function createDbRouter(): express.Router {
       }
 
       if (!mysqlReady) {
+        if (hasMysqlConfig()) return directoryUnavailable(res);
         const resLocal = verifyAgainstLocalStore();
         isNotFound = resLocal.notFound;
         isValid = resLocal.valid;
@@ -6646,6 +6837,7 @@ export function createDbRouter(): express.Router {
           }
         } catch {
           markMysqlUnavailable();
+          if (hasMysqlConfig()) return directoryUnavailable(res);
           const resLocal = verifyAgainstLocalStore();
           isNotFound = resLocal.notFound;
           isValid = resLocal.valid;
@@ -6727,8 +6919,12 @@ export function createDbRouter(): express.Router {
       }
       void syncTwoFactorStatusRow(safeUser.id);
 
-      if (!twoFactorEnabled) {
-        const sessionToken = await issueLoginSession(req, safeUser);
+      const history = await previousLogins(safeUser.id, safeUser.email).catch(() => null);
+      if (!history) return directoryUnavailable(res);
+      const knownIps = history.map((record) => record.ip_address?.trim().replace(/^::ffff:/, "").toLowerCase()).filter(Boolean);
+      const newLocation = knownIps.length > 0 && !knownIps.includes(loginIp(req));
+      if (!twoFactorEnabled && !newLocation) {
+        const sessionToken = await issueLoginSession(req, safeUser, { history });
         return res.json({
           valid: true,
           requiresTwoFactor: false,
@@ -6737,72 +6933,87 @@ export function createDbRouter(): express.Router {
         });
       }
 
-      // Two-Step Verification is ENABLED: dispatch 6-digit OTP to selected channel(s)
-      const dispatch = await dispatchLoginTwoFactorOtp(req, safeUser, twoFactorMethod);
-      if (!dispatch.sent) {
-        return res.status(502).json({
-          valid: false,
-          twoFactorDeliveryError: true,
-          error:
-            dispatch.error ||
-            "Could not send your Two-Step Verification code. Please check your Email/Telegram/SMS settings.",
-        });
-      }
-
-      // Prune expired 2FA challenges if store grows
-      if (loginTwoFactorStore.size > 1000) {
-        const now = Date.now();
-        for (const [k, v] of loginTwoFactorStore.entries()) {
-          if (v.used || now > v.expiresAt) loginTwoFactorStore.delete(k);
-        }
-      }
-
-      const challengeId = `2fa-${crypto.randomBytes(16).toString("hex")}`;
-      loginTwoFactorStore.set(challengeId, {
-        challengeId,
-        userId: safeUser.id,
-        userSnapshot: safeUser,
-        codeHash: hashResetCode(challengeId, dispatch.otpCode),
-        method: twoFactorMethod,
-        deliveryEmail: String(safeUser.alternateEmail || safeUser.email || "").trim(),
-        deliveryPhone: String(safeUser.phone || "").trim(),
-        telegramChatId: String(safeUser.telegramChatId || "").trim(),
-        expiresAt: Date.now() + 10 * 60 * 1000,
-        attempts: 0,
-        used: false,
-        lastSentAt: Date.now(),
-        resendCount: 0,
-      });
-
-      void recordOtpAuditEntry({
-        challengeId,
-        userId: safeUser.id,
-        userEmail: String(safeUser.alternateEmail || safeUser.email || "").trim(),
-        userRole: safeUser.role,
-        otpType: "login_2fa",
-        otpCode: dispatch.otpCode,
-        deliveryChannels: dispatch.effectiveMethod,
-        sequenceNo: 1,
-        status: "sent",
-        ipAddress: clientIp,
-      });
-
-      return res.json({
-        valid: true,
-        requiresTwoFactor: true,
-        challengeId,
-        twoFactorMethod: dispatch.effectiveMethod,
-        deliveredChannels: dispatch.deliveredChannels,
-        maskedTarget: dispatch.maskedTarget,
-        deliveryNote: dispatch.deliveryNote,
-        smsFallbackUsed: dispatch.smsFallbackUsed,
-        cooldownSeconds: 60,
-        remainingResends: 2,
-      });
+      return await startLoginVerification(
+        req, res, safeUser, newLocation ? "email" : twoFactorMethod,
+        newLocation ? "new-location" : "two-factor",
+      );
     } catch (err: any) {
       return res.status(500).json({ valid: false, error: err?.message });
     }
   });
+
+  async function startLoginVerification(
+    req: express.Request,
+    res: express.Response,
+    safeUser: any,
+    method: string,
+    reason: LoginTwoFactorRecord["reason"],
+  ) {
+    const dispatch = await dispatchLoginTwoFactorOtp(req, safeUser, method, reason);
+    if (!dispatch.sent) {
+      return res.status(502).json({
+        valid: false,
+        twoFactorDeliveryError: true,
+        error:
+          (reason === "new-location" ? "Could not send the login verification email. Please try again." : dispatch.error) ||
+          "Could not send your Two-Step Verification code. Please check your Email/Telegram/SMS settings.",
+      });
+    }
+
+    // Prune expired 2FA challenges if store grows
+    if (loginTwoFactorStore.size > 1000) {
+      const now = Date.now();
+      for (const [k, v] of loginTwoFactorStore.entries()) {
+        if (v.used || now > v.expiresAt) loginTwoFactorStore.delete(k);
+      }
+    }
+
+    const challengeId = `2fa-${crypto.randomBytes(16).toString("hex")}`;
+    loginTwoFactorStore.set(challengeId, {
+      challengeId,
+      userId: safeUser.id,
+      userSnapshot: safeUser,
+      codeHash: hashResetCode(challengeId, dispatch.otpCode),
+      method,
+      reason,
+      deliveryEmail: String(safeUser.alternateEmail || safeUser.email || "").trim(),
+      deliveryPhone: String(safeUser.phone || "").trim(),
+      telegramChatId: String(safeUser.telegramChatId || "").trim(),
+      expiresAt: Date.now() + 10 * 60 * 1000,
+      attempts: 0,
+      used: false,
+      lastSentAt: Date.now(),
+      resendCount: 0,
+    });
+
+    void recordOtpAuditEntry({
+      challengeId,
+      userId: safeUser.id,
+      userEmail: String(safeUser.alternateEmail || safeUser.email || "").trim(),
+      userRole: safeUser.role,
+      otpType: "login_2fa",
+      otpCode: dispatch.otpCode,
+      deliveryChannels: dispatch.effectiveMethod,
+      sequenceNo: 1,
+      status: "sent",
+      ipAddress: loginIp(req),
+    });
+
+    return res.json({
+      valid: true,
+      requiresTwoFactor: true,
+      newLoginLocation: reason === "new-location",
+      lockVerificationMethod: reason !== "two-factor",
+      challengeId,
+      twoFactorMethod: dispatch.effectiveMethod,
+      deliveredChannels: dispatch.deliveredChannels,
+      maskedTarget: dispatch.maskedTarget,
+      deliveryNote: dispatch.deliveryNote,
+      smsFallbackUsed: dispatch.smsFallbackUsed,
+      cooldownSeconds: 60,
+      remainingResends: 2,
+    });
+  }
 
   router.post("/auth/verify-login-2fa", async (req, res) => {
     const { challengeId, code } = req.body || {};
@@ -6895,7 +7106,29 @@ export function createDbRouter(): express.Router {
       });
     }
 
+    const user = record.userSnapshot;
     record.used = true;
+    if (record.reason !== "two-factor") {
+      try {
+        let current;
+        if (await isMysqlAvailable()) {
+          const [rows]: any = await getDbPool().query("SELECT email, role, status FROM users WHERE id = ? LIMIT 1", [record.userId]);
+          current = rows[0];
+        } else if (hasMysqlConfig()) {
+          record.used = false;
+          return directoryUnavailable(res);
+        } else {
+          current = getLocalStore().users.find((entry) => entry.id === record.userId);
+        }
+        if (!current || current.status === "inactive" || current.email !== user.email || current.role !== user.role) {
+          loginTwoFactorStore.delete(id);
+          return res.status(401).json({ valid: false, error: "This account can no longer sign in. Please start again." });
+        }
+      } catch {
+        record.used = false;
+        return directoryUnavailable(res);
+      }
+    }
     loginTwoFactorStore.delete(id);
     void markOtpAuditStatus({
       challengeId: id,
@@ -6904,7 +7137,14 @@ export function createDbRouter(): express.Router {
       status: "verified",
     });
 
-    const sessionToken = await issueLoginSession(req, record.userSnapshot);
+    if (record.reason === "new-location" && user.twoFactorEnabled && !parseTwoFactorChannels(user.twoFactorMethod).includes("email")) {
+      try {
+        return await startLoginVerification(req, res, user, user.twoFactorMethod, "after-new-location");
+      } catch {
+        return res.status(502).json({ valid: false, error: "Could not send your Two-Step Verification code. Please sign in again." });
+      }
+    }
+    const sessionToken = await issueLoginSession(req, user, { locationVerified: record.reason !== "two-factor" });
     return res.json({
       valid: true,
       user: record.userSnapshot,
@@ -6945,9 +7185,9 @@ export function createDbRouter(): express.Router {
         });
       }
 
-      const targetMethod = method ? normalizeTwoFactorMethodString(method) : record.method;
+      const targetMethod = record.reason === "two-factor" && method ? normalizeTwoFactorMethodString(method) : record.method;
 
-      const dispatch = await dispatchLoginTwoFactorOtp(req, record.userSnapshot, targetMethod);
+      const dispatch = await dispatchLoginTwoFactorOtp(req, record.userSnapshot, targetMethod, record.reason);
       if (!dispatch.sent) {
         return res.status(502).json({
           success: false,

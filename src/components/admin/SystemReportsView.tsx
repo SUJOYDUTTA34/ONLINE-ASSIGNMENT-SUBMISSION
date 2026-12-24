@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { downloadPortalFile } from '../../lib/mobile';
 import { storage } from '../../services/storage';
 import {
   FileSpreadsheet,
@@ -47,12 +48,7 @@ export const SystemReportsView: React.FC = () => {
 
     const csvContent = [headers.join(','), ...rows].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `Scholaris_System_Academic_Report_${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    URL.revokeObjectURL(url);
+    downloadPortalFile(blob, `Scholaris_System_Academic_Report_${new Date().toISOString().slice(0, 10)}.csv`);
   };
 
   const onTimeCount = submissions.filter((s) => s.status !== 'late').length;

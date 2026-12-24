@@ -173,6 +173,7 @@ export function apiFirewallMiddleware(
       (req.path === "/api/db/bootstrap" ||
         req.path === "/api/db/live-activity" ||
         req.path === "/api/db/feedback" ||
+        req.path === "/api/db/portal-statistics" ||
         req.path === "/api/db/auth/session" ||
         req.path === "/api/db/visitor-logs" ||
         req.path === "/api/db/login-sessions" ||

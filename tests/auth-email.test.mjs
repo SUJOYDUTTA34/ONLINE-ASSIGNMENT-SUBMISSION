@@ -18,6 +18,7 @@ const secret = 'test-only-webhook-secret';
 const password = 'ExamplePassword2040';
 const messages = [];
 let server, base, store, script, failure, quota, attempts;
+let onSessionWatchStarted;
 
 before(async () => {
   // A real chdir lets compiler subprocesses keep the temp directory locked on Windows.
@@ -58,7 +59,10 @@ before(async () => {
     });
   });
   const app = express();
-  app.use(express.json(), attachAuthSession, createDbRouter());
+  app.use(express.json(), attachAuthSession, (req, _res, next) => {
+    next();
+    if (req.path === '/auth/session' && req.query.watch === '1') onSessionWatchStarted?.();
+  }, createDbRouter());
   server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   base = `http://127.0.0.1:${server.address().port}`;
@@ -107,6 +111,70 @@ function mobileLogin(email) {
   return post('/auth/verify-credentials', { identifier: email, password, clientPlatform: 'mobile' });
 }
 
+test('Android session checks keep active users signed in and reject inactive accounts', async () => {
+  const id = 'session-poll';
+  const email = id + '@example.org';
+  await register(id, { studentIdNumber: 'STU-2026-7901' });
+  const { sessionToken } = await mobileLogin(email);
+  assert.ok(sessionToken);
+  const headers = { authorization: `Bearer ${sessionToken}` };
+
+  const response = await localFetch(base + '/auth/session', { headers });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  const { success, authenticated, user } = await response.json();
+  assert.equal(success, true);
+  assert.equal(authenticated, true);
+  assert.equal(user.id, id);
+  assert.equal(user.studentIdNumber, 'STU-2026-7901');
+  assert.equal(user.passwordHash, undefined);
+
+  process.env.DB_HOST = 'unavailable.invalid';
+  try {
+    assert.equal((await localFetch(base + '/auth/session', { headers })).status, 503);
+  } finally {
+    process.env.DB_HOST = '';
+  }
+
+  store.users.find(account => account.id === id).status = 'inactive';
+  assert.equal((await localFetch(base + '/auth/session', { headers })).status, 401);
+  assert.equal((await localFetch(base + '/auth/session')).status, 401);
+});
+
+test('admin deletion immediately ends pending session checks for students and teachers', async () => {
+  const { issueSessionToken } = await import('../server/authSession.ts');
+  const admin = issueSessionToken({ id: 'admin', email: 'admin@example.org', role: 'admin' });
+
+  for (const role of ['student', 'faculty']) {
+    const id = `delete-${role}`;
+    const email = `${id}@example.org`;
+    store.users.push({ id, email, name: id, role, status: 'active' });
+    const token = issueSessionToken({ id, email, role });
+    const headers = { authorization: `Bearer ${token}` };
+    assert.equal((await localFetch(base + '/auth/session', { headers })).status, 200);
+
+    const started = new Promise(resolve => { onSessionWatchStarted = resolve; });
+    const controller = new AbortController();
+    const watcher = localFetch(base + '/auth/session?watch=1', {
+      headers, signal: controller.signal,
+    });
+    try {
+      await Promise.race([started, watcher.then(() => assert.fail('Session watch ended before deletion'))]);
+      const deletion = await localFetch(base + `/users/${id}`, {
+        method: 'DELETE', headers: { authorization: `Bearer ${admin}` },
+      });
+      assert.equal(deletion.status, 200);
+      const response = await Promise.race([watcher, wait(3000, null, { signal: controller.signal })]);
+      assert.equal(response?.status, 401);
+      assert.equal((await response.json()).authenticated, false);
+      assert.equal((await localFetch(base + '/login-sessions', { headers })).status, 401);
+    } finally {
+      controller.abort();
+      onSessionWatchStarted = undefined;
+    }
+  }
+});
+
 test('registration rejects a real duplicate and distinguishes a recovery address', async () => {
   await register('existing', { alternateEmail: 'recovery-address@example.org' });
   for (const [email, reason] of [
@@ -154,13 +222,59 @@ for (const client of ['web', 'mobile']) {
   });
 }
 
-test('an unfamiliar device and IP trigger just the critical sign-in alert', async () => {
-  await register('new-device');
-  store.loginSessions.unshift({ user_id: 'new-device', user_email: 'new-device@example.org',
-    ip_address: '192.0.2.1', user_agent: 'previous browser' });
-  assert.equal((await mobileLogin('new-device@example.org')).valid, true);
+test('a new IP requires the emailed code even when the browser is familiar', async () => {
+  const id = 'new-location';
+  const email = `${id}@example.org`;
+  await register(id);
+  store.loginSessions.unshift({ user_id: id, user_email: email,
+    ip_address: '192.0.2.1', user_agent: 'undici' });
+
+  const login = await mobileLogin(email);
+  assert.equal(login.newLoginLocation, true);
+  assert.equal(login.requiresTwoFactor, true);
+  assert.equal(login.sessionToken, undefined);
   assert.equal(messages.length, 2);
-  assert.match(messages[1].subject, /Unrecognized Account Sign-In/);
+  assert.equal(messages[1].to, email);
+  assert.match(messages[1].subject, /Verify your new login location/);
+  const code = messages[1].body.match(/\b\d{6}\b/)[0];
+  const wrongCode = code === '123456' ? '654321' : '123456';
+  const rejected = await post('/auth/verify-login-2fa', { challengeId: login.challengeId, code: wrongCode }, null, 400);
+  assert.equal(rejected.sessionToken, undefined);
+  const verified = await post('/auth/verify-login-2fa', { challengeId: login.challengeId, code });
+  assert.ok(verified.sessionToken);
+  await post('/auth/verify-login-2fa', { challengeId: login.challengeId, code }, null, 404);
+  await post('/auth/login-event', { userId: id }, verified.sessionToken);
+  assert.equal(messages.length, 2);
+  const familiar = await mobileLogin(email);
+  assert.equal(familiar.requiresTwoFactor, false);
+  assert.ok(familiar.sessionToken);
+});
+
+test('a new-location sign-in waits if email delivery fails', async () => {
+  const id = 'location-email-unavailable';
+  const email = `${id}@example.org`;
+  await register(id);
+  store.loginSessions.unshift({ user_id: id, user_email: email, ip_address: '192.0.2.2' });
+  failure = { success: true, sent: false, error: 'MAIL_AUTHORIZATION_REQUIRED' };
+  const login = await post('/auth/verify-credentials', { identifier: email, password, clientPlatform: 'mobile' }, null, 502);
+  assert.equal(login.sessionToken, undefined);
+  assert.equal(login.challengeId, undefined);
+  assert.match(login.error, /send the login verification email/);
+});
+
+test('new-location email verification does not replace configured Telegram verification', async () => {
+  const id = 'location-telegram';
+  const email = `${id}@example.org`;
+  await register(id, { twoFactorEnabled: true, twoFactorMethod: 'telegram' });
+  store.loginSessions.unshift({ user_id: id, user_email: email, ip_address: '192.0.2.3' });
+  const login = await mobileLogin(email);
+  assert.equal(login.newLoginLocation, true);
+  assert.equal(login.sessionToken, undefined);
+  const code = messages[1].body.match(/\b\d{6}\b/)[0];
+  // No Telegram destination is configured for this fixture.
+  const verification = await post('/auth/verify-login-2fa', { challengeId: login.challengeId, code }, null, 502);
+  assert.equal(verification.sessionToken, undefined);
+  assert.equal(messages.length, 2);
 });
 
 test('two-factor sign-in sends the login notice only after code verification', async () => {

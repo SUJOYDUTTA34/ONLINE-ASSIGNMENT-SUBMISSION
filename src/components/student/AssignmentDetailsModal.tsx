@@ -1,4 +1,5 @@
 import React from 'react';
+import { downloadPortalFile } from '../../lib/mobile';
 import { Assignment, Submission } from '../../types';
 import { storage } from '../../services/storage';
 import {
@@ -79,7 +80,7 @@ export const AssignmentDetailsModal: React.FC<AssignmentDetailsModalProps> = ({
         </div>
 
         {/* Content */}
-        <div className="p-6 space-y-6 text-xs max-h-[70vh] overflow-y-auto">
+        <div className="p-6 space-y-6 text-xs max-h-[70dvh] overflow-y-auto">
           {/* Key Metrics Grid */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700">
@@ -208,34 +209,18 @@ export const AssignmentDetailsModal: React.FC<AssignmentDetailsModalProps> = ({
                         <p className="text-[10px] text-slate-400">{res.size} • {res.type}</p>
                       </div>
                     </div>
-                    <button
-                      onClick={() => {
-                        if (res.url) {
-                          const a = document.createElement('a');
-                          a.href = res.url;
-                          a.download = res.name;
-                          a.target = '_blank';
-                          a.rel = 'noopener noreferrer';
-                          document.body.appendChild(a);
-                          a.click();
-                          document.body.removeChild(a);
-                          return;
-                        }
-                        const blob = new Blob([`Sample template for ${res.name}`], { type: 'text/plain' });
-                        const url = URL.createObjectURL(blob);
-                        const a = document.createElement('a');
-                        a.href = url;
-                        a.download = res.name;
-                        document.body.appendChild(a);
-                        a.click();
-                        document.body.removeChild(a);
-                        URL.revokeObjectURL(url);
-                      }}
-                      className="px-3 py-1 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs text-blue-600 dark:text-blue-400 flex items-center gap-1"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      Download
-                    </button>
+                    {res.url ? (
+                      <button
+                        type="button"
+                        onClick={() => downloadPortalFile(res.url!, res.name)}
+                        className="px-3 py-1 rounded-lg border border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs text-blue-600 dark:text-blue-400 flex items-center gap-1"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        Download
+                      </button>
+                    ) : (
+                      <span className="text-xs text-slate-500 dark:text-slate-400">File unavailable</span>
+                    )}
                   </div>
                 ))}
               </div>

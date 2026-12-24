@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { storage } from '../../services/storage';
 import { getAuthenticatedFileUrl } from '../../services/dbSync';
-import { isNativeMobileApp, openFileUrl } from '../../lib/mobile';
+import { isNativeMobileApp, openFileUrl, downloadPortalFile } from '../../lib/mobile';
 import { Submission, Assignment } from '../../types';
 import { GradingDrawer } from './GradingDrawer';
 import { ReceiptModal } from '../common/ReceiptModal';
@@ -174,15 +174,11 @@ export const FacultySubmissions: React.FC<FacultySubmissionsProps> = ({
       openFileUrl(getAuthenticatedFileUrl('download', fileKey), 'download', s.fileName);
       return;
     }
-    const blob = new Blob([`Coursework file for ${s.fileName}\nSubmitted by ${s.studentName}`], {
-      type: s.fileType || 'application/octet-stream',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = s.fileName;
-    a.click();
-    URL.revokeObjectURL(url);
+    if (s.fileData?.startsWith('data:')) {
+      downloadPortalFile(s.fileData, s.fileName);
+      return;
+    }
+    showToast({ type: 'error', message: 'The original submission file is unavailable.' });
   };
 
   const handleExportCsv = () => {
@@ -202,12 +198,7 @@ export const FacultySubmissions: React.FC<FacultySubmissionsProps> = ({
 
     const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Submissions_Roster_${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadPortalFile(blob, `Submissions_Roster_${new Date().toISOString().slice(0, 10)}.csv`);
   };
 
   return (

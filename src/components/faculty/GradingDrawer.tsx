@@ -3,7 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
 import { getAuthenticatedFileUrl, sendMarksPublishedEmail } from '../../services/dbSync';
-import { isNativeMobileApp, openFileUrl } from '../../lib/mobile';
+import { isNativeMobileApp, openFileUrl, downloadPortalFile } from '../../lib/mobile';
 import { Submission, Assignment } from '../../types';
 import {
   X,
@@ -80,16 +80,11 @@ export const GradingDrawer: React.FC<GradingDrawerProps> = ({
       openFileUrl(getAuthenticatedFileUrl('download', fileKey), 'download', submission.fileName);
       return;
     }
-    const blob = new Blob(
-      [`Student submission for ${submission.fileName}\nCourse: ${submission.courseCode}\nStudent: ${submission.studentName} (${submission.studentIdNumber})`],
-      { type: submission.fileType || 'application/octet-stream' }
-    );
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = submission.fileName;
-    a.click();
-    URL.revokeObjectURL(url);
+    if (submission.fileData?.startsWith('data:')) {
+      downloadPortalFile(submission.fileData, submission.fileName);
+      return;
+    }
+    setError('The original submission file is unavailable.');
   };
 
   const handleSave = () => {

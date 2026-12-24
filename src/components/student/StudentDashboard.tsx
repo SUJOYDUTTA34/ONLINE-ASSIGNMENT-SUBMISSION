@@ -90,21 +90,21 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
   const totalAssignments = allAssignments.length;
   const submittedCount = studentSubmissions.length;
   const gradedCount = studentSubmissions.filter((s) => s.status === 'graded').length;
-  const pendingAssignments = Math.max(0, totalAssignments - submittedCount);
+  const submittedAssignmentIds = new Set(studentSubmissions.map(submission => submission.assignmentId));
+  const unsubmittedAssignments = allAssignments.filter(assignment => !submittedAssignmentIds.has(assignment.id));
+  const pendingAssignments = unsubmittedAssignments.length;
 
   // Upcoming deadlines sorted by unsubmitted first, then nearest due date
   const now = new Date();
   const sortedUpcomingAssignments = [...allAssignments].sort((a, b) => {
-    const aSubmitted = studentSubmissions.some((s) => s.assignmentId === a.id);
-    const bSubmitted = studentSubmissions.some((s) => s.assignmentId === b.id);
+    const aSubmitted = submittedAssignmentIds.has(a.id);
+    const bSubmitted = submittedAssignmentIds.has(b.id);
     if (aSubmitted !== bSubmitted) return aSubmitted ? 1 : -1;
     return new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime();
   });
 
-  const upcomingDeadlines = allAssignments.filter((a) => {
-    const isSubmitted = studentSubmissions.some((s) => s.assignmentId === a.id);
-    return !isSubmitted;
-  }).length;
+  const upcomingDeadlines = unsubmittedAssignments.filter((a) => new Date(a.dueAt) >= now).length;
+  const overdueAssignments = unsubmittedAssignments.filter((a) => new Date(a.dueAt) < now).length;
 
   const unreadGradeAlerts = notifications.filter(
     (n) => !n.isRead && (n.actionTab === 'grades' || /grade|marked|evaluated/i.test(`${n.title} ${n.message}`))
@@ -247,7 +247,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                 Pending: <strong>{pendingAssignments}</strong>
               </span>
               <span className="px-3 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200/60 dark:border-rose-800/60">
-                Overdue: <strong>{allAssignments.filter((a) => !studentSubmissions.some((s) => s.assignmentId === a.id) && now > new Date(a.dueAt)).length}</strong>
+                Overdue: <strong>{overdueAssignments}</strong>
               </span>
               <span className="px-3 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60">
                 Unread Notices: <strong>{unreadCount}</strong>

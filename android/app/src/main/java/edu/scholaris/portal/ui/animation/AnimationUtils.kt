@@ -1,0 +1,287 @@
+package edu.scholaris.portal.ui.animation
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.slideInVertically
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import edu.scholaris.portal.ui.theme.ScholarisAccent
+import edu.scholaris.portal.ui.theme.ScholarisButtonHeight
+import edu.scholaris.portal.ui.theme.ScholarisPrimary
+import kotlinx.coroutines.delay
+
+/**
+ * Non-consuming spring press scale modifier for Buttons, Cards, and chips.
+ * Preserves child clicks while giving physical tactile press feedback.
+ */
+fun Modifier.bounceClick(
+    enabled: Boolean = true,
+    targetScale: Float = 0.96f
+): Modifier = composed {
+    if (!enabled) return@composed this
+    var isPressed by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(
+        targetValue = if (isPressed) targetScale else 1f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "BouncePressScale"
+    )
+    this
+        .graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        }
+        .pointerInput(enabled) {
+            awaitPointerEventScope {
+                while (true) {
+                    awaitFirstDown(requireUnconsumed = false)
+                    isPressed = true
+                    waitForUpOrCancellation()
+                    isPressed = false
+                }
+            }
+        }
+}
+
+/**
+ * Interactive clickable variant with spring press scale (for Rows, Cards, Tab pills).
+ */
+fun Modifier.bounceClick(
+    enabled: Boolean = true,
+    targetScale: Float = 0.96f,
+    onClick: () -> Unit
+): Modifier = composed {
+    val interactionSource = remember { MutableInteractionSource() }
+    this
+        .bounceClick(enabled = enabled, targetScale = targetScale)
+        .clickable(
+            interactionSource = interactionSource,
+            indication = null,
+            enabled = enabled,
+            onClick = onClick
+        )
+}
+
+/**
+ * Staggered spring slide+fade entrance for cards, list items, and dashboard sections.
+ */
+@Composable
+fun StaggeredEntrance(
+    index: Int = 0,
+    delayStepMs: Int = 45,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    var visible by remember { mutableStateOf(false) }
+    LaunchedEffect(index) {
+        if (index > 0) delay((index.coerceAtMost(8) * delayStepMs).toLong())
+        visible = true
+    }
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = fadeIn(tween(340, easing = FastOutSlowInEasing)) +
+            slideInVertically(
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioLowBouncy,
+                    stiffness = Spring.StiffnessMediumLow
+                ),
+                initialOffsetY = { it / 5 }
+            )
+    ) {
+        content()
+    }
+}
+
+/**
+ * Native Compose counterpart to website ShinyButton: gradient fill,
+ * sweeping light shimmer reflection, spring press physics, and loading state.
+ */
+@Composable
+fun ScholarisShinyButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    isLoading: Boolean = false,
+    height: Dp = ScholarisButtonHeight,
+    containerColors: List<Color> = listOf(ScholarisPrimary, ScholarisAccent),
+    contentColor: Color = Color.White,
+    leadingIcon: (@Composable () -> Unit)? = null
+) {
+    val infiniteTransition = rememberInfiniteTransition(label = "ShinyButtonSweep")
+    val sweepProgress by infiniteTransition.animateFloat(
+        initialValue = -0.6f,
+        targetValue = 1.6f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2400, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "SweepOffset"
+    )
+
+    val shape = RoundedCornerShape(16.dp)
+    val effectiveEnabled = enabled && !isLoading
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(height)
+            .bounceClick(enabled = effectiveEnabled, targetScale = 0.965f)
+            .clip(shape)
+            .clickable(enabled = effectiveEnabled, onClick = onClick),
+        shape = shape,
+        shadowElevation = if (effectiveEnabled) 8.dp else 0.dp,
+        color = Color.Transparent
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    brush = Brush.horizontalGradient(
+                        colors = if (effectiveEnabled) {
+                            containerColors
+                        } else {
+                            containerColors.map { it.copy(alpha = 0.45f) }
+                        }
+                    )
+                )
+                .drawWithContent {
+                    drawContent()
+                    if (effectiveEnabled) {
+                        val width = size.width
+                        val heightPx = size.height
+                        val startX = width * sweepProgress
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.24f),
+                                    Color.Transparent
+                                ),
+                                start = Offset(startX, 0f),
+                                end = Offset(startX + width * 0.35f, heightPx)
+                            )
+                        )
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier.padding(horizontal = 18.dp)
+            ) {
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        color = contentColor,
+                        strokeWidth = 2.2.dp,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                } else if (leadingIcon != null) {
+                    leadingIcon()
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+                Text(
+                    text = text,
+                    color = contentColor,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun ScholarisAnimatedOutlinedButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    borderColor: Color = ScholarisPrimary.copy(alpha = 0.35f),
+    contentColor: Color = ScholarisPrimary,
+    containerColor: Color = Color.White,
+    paddingValues: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+    leadingIcon: (@Composable () -> Unit)? = null
+) {
+    Surface(
+        modifier = modifier
+            .bounceClick(enabled = enabled, targetScale = 0.96f)
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(enabled = enabled, onClick = onClick),
+        shape = RoundedCornerShape(14.dp),
+        color = if (enabled) containerColor else containerColor.copy(alpha = 0.6f),
+        border = BorderStroke(1.dp, borderColor)
+    ) {
+        Row(
+            modifier = Modifier.padding(paddingValues),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            if (leadingIcon != null) {
+                leadingIcon()
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+            Text(
+                text = text,
+                color = if (enabled) contentColor else contentColor.copy(alpha = 0.5f),
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 14.sp
+            )
+        }
+    }
+}

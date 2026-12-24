@@ -1,4 +1,5 @@
 import React from 'react';
+import { downloadPortalFile, printPortalReceipt } from '../../lib/mobile';
 import { Submission, Assignment } from '../../types';
 import { storage } from '../../services/storage';
 import { secureRandomHex } from '../../lib/security';
@@ -31,7 +32,7 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({
     evaluator.primaryName;
 
   const handlePrint = () => {
-    window.print();
+    printPortalReceipt();
   };
 
   const handleDownloadText = () => {
@@ -56,19 +57,14 @@ This document confirms that your coursework was securely received by the institu
 =====================================================`;
 
     const blob = new Blob([textContent], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Receipt_${submission.receiptId}.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadPortalFile(blob, `Receipt_${submission.receiptId}.txt`);
   };
 
   return (
     <div id="receipt-modal-backdrop" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs">
       <div
         id="receipt-modal-dialog"
-        className="relative w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
+        className="relative w-full max-w-lg max-h-[calc(100dvh-var(--app-safe-top)-var(--app-safe-bottom)-2rem)] rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-y-auto"
       >
         {/* Header */}
         <div className="p-6 bg-slate-900 text-white flex items-center justify-between">

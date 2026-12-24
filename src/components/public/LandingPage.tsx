@@ -12,6 +12,7 @@ import { ThemeToggle } from '../common/ThemeToggle';
 import { ContactAuthorityView } from '../common/ContactAuthorityView';
 import { AndroidDownloadLink } from '../common/AndroidDownloadLink';
 import { HumanVerificationBox, HumanProofValue } from '../common/HumanVerificationBox';
+import { PortalStatistics } from './PortalStatistics';
 import { registerAndroidBackHandler } from '../../lib/mobile';
 import {
   Course,
@@ -103,7 +104,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   }, [mobileMenuOpen]);
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 selection:bg-blue-600 selection:text-white pb-safe">
+    <div className="min-h-dvh bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 selection:bg-blue-600 selection:text-white pb-safe safe-inline">
       {/* Main Navbar */}
       <nav className="sticky top-0 z-40 pt-safe bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-b border-slate-200 dark:border-slate-800">
         {/* Return to Dashboard Banner if user is logged in */}
@@ -1192,49 +1193,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
         </div>
       </section>
 
-      {/* Configurable Statistics Section */}
-      <section id="statistics" className="py-16 bg-white dark:bg-slate-900 border-y border-slate-200 dark:border-slate-800">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6">
-          <motion.div
-            initial={{ opacity: 0, y: 15 }}
-            whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true }}
-            transition={{ duration: 0.5 }}
-            className="text-center max-w-xl mx-auto mb-12"
-          >
-            <h2 className="text-xs font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-              Statistics
-            </h2>
-            <p className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-1">
-              Live Portal Statistics
-            </p>
-          </motion.div>
-
-          <div className="grid grid-cols-2 md:grid-cols-5 gap-4 sm:gap-6 text-center">
-            {[
-              { val: stats.totalStudents, title: 'Students', sub: 'Registered accounts', color: 'text-blue-600 dark:text-blue-400' },
-              { val: stats.totalFaculty, title: 'Faculty', sub: 'Registered instructors', color: 'text-indigo-600 dark:text-indigo-400' },
-              { val: stats.totalCourses, title: 'Courses', sub: 'Active catalog', color: 'text-purple-600 dark:text-purple-400' },
-              { val: stats.totalAssignments, title: 'Assignments', sub: 'Published tasks', color: 'text-amber-600 dark:text-amber-400' },
-              { val: stats.totalSubmissions, title: 'Submissions', sub: 'Tracked in real time', color: 'text-emerald-600 dark:text-emerald-400', span: 'col-span-2 md:col-span-1' },
-            ].map((statItem, idx) => (
-              <motion.div
-                key={idx}
-                initial={{ opacity: 0, scale: 0.9 }}
-                whileInView={{ opacity: 1, scale: 1 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.4, delay: idx * 0.08 }}
-                whileHover={{ y: -3 }}
-                className={`p-6 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 shadow-xs ${statItem.span || ''}`}
-              >
-                <p className={`text-3xl sm:text-4xl font-black ${statItem.color}`}>{statItem.val}</p>
-                <p className="text-sm font-semibold text-slate-800 dark:text-slate-200 mt-1">{statItem.title}</p>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{statItem.sub}</p>
-              </motion.div>
-            ))}
-          </div>
-        </div>
-      </section>
+      <PortalStatistics />
 
       {/* Features Cards Grid */}
       <section id="features" className="py-20 max-w-7xl mx-auto px-4 sm:px-6">

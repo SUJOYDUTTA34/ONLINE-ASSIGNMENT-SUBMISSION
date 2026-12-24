@@ -247,7 +247,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
         )}
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="space-y-3.5 max-h-[70vh] overflow-y-auto pr-1">
+        <form onSubmit={handleSubmit} className="space-y-3.5 max-h-[70dvh] overflow-y-auto pr-1">
           {isStudent ? (
             availableElectives.length === 0 ? (
               <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-center space-y-1">

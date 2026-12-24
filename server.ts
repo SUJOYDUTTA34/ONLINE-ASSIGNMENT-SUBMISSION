@@ -498,12 +498,17 @@ async function startServer() {
   // Direct Android APK download route
   app.get("/downloads/Scholaris.apk", (_req, res) => {
     const candidates = [
-      path.join(process.cwd(), "dist", "downloads", "Scholaris.apk"),
       path.join(process.cwd(), "public", "downloads", "Scholaris.apk"),
+      path.join(process.cwd(), "dist", "downloads", "Scholaris.apk"),
+      path.join(process.cwd(), "android", "app", "build", "outputs", "apk", "debug", "app-debug.apk"),
+      path.join(process.cwd(), "android", "app", "build", "outputs", "apk", "release", "app-release.apk"),
     ];
     const apkPath = candidates.find((p) => fs.existsSync(p));
     if (!apkPath) {
-      return res.status(404).json({ success: false, error: "Android APK not found." });
+      const fallbackUrl =
+        process.env.FALLBACK_ANDROID_APK_URL ||
+        "https://raw.githubusercontent.com/SUJOYDUTTA34/ONLINE-ASSIGNMENT-SUBMISSION/main/public/downloads/Scholaris.apk";
+      return res.redirect(302, fallbackUrl);
     }
     res.setHeader("Content-Type", "application/vnd.android.package-archive");
     res.setHeader("Content-Disposition", 'attachment; filename="Scholaris.apk"');

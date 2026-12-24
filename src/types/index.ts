@@ -333,6 +333,14 @@ export interface PublicLiveActivityPayload {
   feedbacks: PortalFeedback[];
 }
 
+export interface PortalStatistics {
+  totalStudents: number;
+  totalFaculty: number;
+  totalAssignments: number;
+  totalCourses: number;
+  totalSubmissions: number;
+}
+
 export interface SystemStats {
   totalUsers?: number;
   totalStudents: number;

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { downloadPortalFile } from '../../lib/mobile';
 import { generateInstitutionalId } from '../../lib/security';
 import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
@@ -71,9 +72,11 @@ export const UserManagement: React.FC<UserManagementProps> = ({
   const [phone, setPhone] = useState('');
   const [semester, setSemester] = useState(1);
   const [program, setProgram] = useState('');
+  const [designation, setDesignation] = useState('');
   const [password, setPassword] = useState('');
   const [status, setStatus] = useState<'active' | 'inactive'>('active');
 
+  const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [deletionRequests, setDeletionRequests] = useState<AccountDeletionRequestRecord[]>([]);
   const [deletedAccounts, setDeletedAccounts] = useState<DeletedAccountRecord[]>([]);
@@ -231,6 +234,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
     setPhone('');
     setSemester(1);
     setProgram('');
+    setDesignation('');
     setPassword('');
     setStatus('active');
     setFormError(null);
@@ -246,14 +250,29 @@ export const UserManagement: React.FC<UserManagementProps> = ({
     setPhone(target.phone || '');
     setSemester(target.semester || 1);
     setProgram(target.program || '');
+    setDesignation(target.designation || '');
     setPassword('');
     setStatus(target.status);
     setFormError(null);
     setModalOpen(true);
   };
 
-  const handleSaveUser = (e: React.FormEvent) => {
+  const departmentKey = (value: string) => value.trim().toLowerCase().replace(/\s+department$/, '');
+  const programDepartment = role === 'faculty' && departments.find(d =>
+    [d.name, d.code].some(value => departmentKey(value) === departmentKey(program))
+  );
+
+  const selectDepartment = (id: string) => {
+    setDepartmentId(id);
+    // Keep custom specializations when moving a faculty member.
+    if (role === 'faculty' && (!program.trim() || programDepartment || /\bdepartment$/i.test(program.trim()))) {
+      setProgram(departments.find(d => d.id === id)?.name || '');
+    }
+  };
+
+  const handleSaveUser = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     setFormError(null);
 
     if (!name.trim() || !email.trim()) {
@@ -261,18 +280,23 @@ export const UserManagement: React.FC<UserManagementProps> = ({
       return;
     }
 
+    setSaving(true);
     try {
-      const selectedDeptObj = departments.find((d) => d.id === departmentId);
-      const userData: any = {
+      const selectedDeptObj = departments.find(d => d.id === departmentId);
+      if (!selectedDeptObj) throw new Error('Choose a department from the directory.');
+      const resolvedProgram = program.trim() || selectedDeptObj.name;
+      const resolvedDesignation = designation.trim() || (role === 'faculty' ? 'Faculty Member' : role === 'admin' ? 'System Administrator' : undefined);
+      const userData: Partial<User> = {
         name: name.trim(),
         email: email.trim().toLowerCase(),
         role,
         departmentId,
-        departmentName: selectedDeptObj?.name || 'Academic Department',
+        departmentName: selectedDeptObj.name,
         phone: phone.trim(),
         status,
         semester: role === 'student' ? Number(semester) : undefined,
-        program: program.trim() || (role === 'student' ? 'Computer Science' : 'Faculty'),
+        program: resolvedProgram,
+        designation: resolvedDesignation,
         studentIdNumber: role === 'student' ? (idNumber.trim() || generateIdForRole('student')) : undefined,
         employeeIdNumber: role !== 'student' ? (idNumber.trim() || generateIdForRole(role)) : undefined,
       };
@@ -281,37 +305,27 @@ export const UserManagement: React.FC<UserManagementProps> = ({
         userData.password = password.trim();
       }
 
-      let updatedUser: User;
-      if (editingUser) {
-        updatedUser = storage.updateUser(editingUser.id, userData, currentUser || undefined);
-        setUsers(users.map((u) => (u.id === updatedUser.id ? updatedUser : u)));
-        showToast({
-          type: 'success',
-          title: 'User Updated',
-          message: `Profile for ${updatedUser.name} has been updated.`,
-        });
-      } else {
-        updatedUser = storage.createUser(
-          {
-            ...userData,
-            password: password.trim() || 'password123',
-            avatarUrl: `https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=120&auto=format&fit=crop&q=80`,
-          },
-          currentUser || undefined
-        );
-        setUsers([...users, updatedUser]);
-        showToast({
-          type: 'success',
-          title: 'User Created',
-          message: `New account provisioned for ${updatedUser.name} (${updatedUser.role}).`,
-        });
-      }
+      const { user: saved, mode } = editingUser
+        ? await storage.updateUser(editingUser.id, userData, currentUser || undefined)
+        : await storage.createUser({ ...userData, password: password.trim() || 'password123' }, currentUser || undefined);
+
+      setUsers(storage.getUsers(currentUser));
+      showToast({
+        type: mode === 'mysql' ? 'success' : 'warning',
+        title: editingUser ? 'User Updated' : 'User Created',
+        message: mode === 'mysql'
+          ? `${saved.name} saved in ${saved.departmentName} (${saved.departmentId}).`
+          : 'Saved to local server storage only. MySQL is not connected.',
+      });
 
       setModalOpen(false);
       if (onCloseAddModal) onCloseAddModal();
       resetForm();
     } catch (err: any) {
+      setUsers(storage.getUsers(currentUser));
       setFormError(err.message || 'Failed to save user.');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -357,10 +371,23 @@ export const UserManagement: React.FC<UserManagementProps> = ({
     }
   };
 
-  const handleToggleStatus = (target: User) => {
+  const handleToggleStatus = async (target: User) => {
+    if (saving) return;
     const newStatus = target.status === 'active' ? 'inactive' : 'active';
-    const updated = storage.updateUser(target.id, { status: newStatus }, currentUser || undefined);
-    setUsers(users.map((u) => (u.id === updated.id ? updated : u)));
+    setSaving(true);
+    try {
+      const { mode } = await storage.updateUser(target.id, { status: newStatus }, currentUser || undefined);
+      setUsers(storage.getUsers(currentUser));
+      if (mode === 'local-store') {
+        showToast({ type: 'warning', title: 'Saved locally', message: 'MySQL is not connected.' });
+        return;
+      }
+    } catch (err: any) {
+      showToast({ type: 'error', title: 'Status update failed', message: err.message });
+      return;
+    } finally {
+      setSaving(false);
+    }
     if (target.role === 'faculty' && target.email) {
       sendFacultyPermissionEmail({
         facultyEmail: target.email,
@@ -412,12 +439,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
 
     const csvContent = [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
     const blob = new Blob([csvContent], { type: 'text/csv' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Institutional_Users_${new Date().toISOString().slice(0, 10)}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadPortalFile(blob, `Institutional_Users_${new Date().toISOString().slice(0, 10)}.csv`);
   };
 
   return (
@@ -766,6 +788,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                     <td className="py-3.5 px-4">
                       <p className="font-medium text-slate-800 dark:text-slate-200">
                         {u.departmentName}
+                        <span className="ml-1 text-[10px] font-mono text-slate-500">{u.departmentId}</span>
                       </p>
                       <p className="text-[10px] text-slate-400">
                         {u.program || (u.semester ? `Semester ${u.semester}` : '')}
@@ -774,6 +797,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
 
                     <td className="py-3.5 px-4">
                       <button
+                        disabled={saving}
                         onClick={() => handleToggleStatus(u)}
                         className={`px-2 py-0.5 rounded-full text-[10px] font-bold cursor-pointer transition-colors ${
                           u.status === 'active'
@@ -835,6 +859,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                 </div>
               </div>
               <button
+                disabled={saving}
                 onClick={() => {
                   setModalOpen(false);
                   if (onCloseAddModal) onCloseAddModal();
@@ -852,7 +877,8 @@ export const UserManagement: React.FC<UserManagementProps> = ({
               </div>
             )}
 
-            <form onSubmit={handleSaveUser} className="space-y-3.5 max-h-[70vh] overflow-y-auto pr-1">
+            <form onSubmit={handleSaveUser} className="space-y-3.5 max-h-[70dvh] overflow-y-auto pr-1">
+              <fieldset disabled={saving} className="space-y-3.5">
               <div>
                 <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
                   Institutional Role *
@@ -946,9 +972,12 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                   </label>
                   <select
                     value={departmentId}
-                    onChange={(e) => setDepartmentId(e.target.value)}
+                    required
+                    aria-label="Department"
+                    onChange={(e) => selectDepartment(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
                   >
+                    {!departments.some(d => d.id === departmentId) && <option value="">Select a department</option>}
                     {departments.map((d) => (
                       <option key={d.id} value={d.id}>
                         {d.name} ({d.code})
@@ -1006,7 +1035,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
               ) : (
                 <div>
                   <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
-                    Specialization / Research Field
+                    Program / Specialization
                   </label>
                   <input
                     type="text"
@@ -1015,6 +1044,17 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                     placeholder="e.g. Artificial Intelligence / Networks"
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
                   />
+                  {role === 'faculty' && (
+                    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                      Choose Department above to change the faculty assignment. Program is a separate field.
+                      {programDepartment && programDepartment.id !== departmentId && (
+                        <button type="button" className="ml-1 font-semibold text-purple-600 dark:text-purple-300 underline"
+                          onClick={() => selectDepartment(programDepartment.id)}>
+                          Assign to {programDepartment.name}
+                        </button>
+                      )}
+                    </p>
+                  )}
                 </div>
               )}
 
@@ -1046,10 +1086,11 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                   type="submit"
                   className="px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-semibold shadow-xs flex items-center gap-2"
                 >
-                  {editingUser ? 'Update Profile' : 'Create User'}
+                  {saving ? 'Saving…' : editingUser ? 'Update Profile' : 'Create User'}
                   <CheckCircle2 className="w-4 h-4" />
                 </button>
               </div>
+              </fieldset>
             </form>
           </div>
         </div>

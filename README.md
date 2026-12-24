@@ -53,3 +53,7 @@ npm run dev
 ```bash
 npm run build
 ```
+
+### Android APK
+
+Run `npm run mobile:build` before building Android so the APK contains the current portal screens. Open `android` in Android Studio with a JDK 21 or newer and Android SDK 37. Build the debug APK for testing or use the existing Scholaris release keystore in `android/keystore.properties` to build an update for installed copies.

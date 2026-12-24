@@ -11,6 +11,7 @@ import {
   EmailTemplate,
   FacultyInviteCodeRecord,
   FacultyInviteQuotaStatus,
+  PortalStatistics,
 } from '../types';
 import { secureRandomHex } from '../lib/security';
 import { isNativeMobileApp } from '../lib/mobile';
@@ -207,11 +208,12 @@ export function subscribeServerWaking(listener: ServerWakingListener): () => voi
 async function fetchWithTimeout(
   input: string,
   init: RequestInit = {},
-  timeoutMs = 12000
+  timeoutMs = 12000,
+  showSlowRequest = true
 ): Promise<Response> {
   let slowMarked = false;
   const slowTimer =
-    typeof window !== 'undefined'
+    showSlowRequest && typeof window !== 'undefined'
       ? window.setTimeout(() => {
           slowMarked = true;
           activeSlowRequests += 1;
@@ -235,10 +237,14 @@ async function fetchWithTimeout(
     }
   }
   const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (init.signal?.aborted) abort();
+  else init.signal?.addEventListener('abort', abort, { once: true });
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     return await fetch(input, { ...init, signal: controller.signal });
   } finally {
+    init.signal?.removeEventListener('abort', abort);
     clearTimeout(timer);
     clearSlow();
   }
@@ -248,6 +254,25 @@ export interface BootstrapResponse {
   authenticated: boolean;
   mode?: string;
   data: BootstrapPayload;
+}
+
+export async function fetchPortalStatistics(signal?: AbortSignal): Promise<PortalStatistics | null> {
+  try {
+    const response = await fetchWithTimeout(getApiUrl('/api/db/portal-statistics'), {
+      headers: { Accept: 'application/json' },
+      signal,
+      cache: 'no-store',
+    }, 8000, false);
+    if (!response.ok) return null;
+    const result = await safeJsonResponse<{ success: boolean; stats?: PortalStatistics }>(response);
+    if (!result?.success || !result.stats) return null;
+    const { totalStudents, totalFaculty, totalAssignments, totalCourses, totalSubmissions } = result.stats;
+    const counts = [totalStudents, totalFaculty, totalAssignments, totalCourses, totalSubmissions];
+    if (!counts.every(count => Number.isSafeInteger(count) && count >= 0)) return null;
+    return { totalStudents, totalFaculty, totalAssignments, totalCourses, totalSubmissions };
+  } catch {
+    return null;
+  }
 }
 
 export interface BootstrapFetchDetailedResult {
@@ -350,7 +375,7 @@ export async function fetchBootstrapFromApi(): Promise<BootstrapPayload | null> 
 /**
  * Verifies the stored server Bearer token against GET /api/db/auth/session.
  */
-export async function fetchServerSessionStatus(): Promise<{
+export async function fetchServerSessionStatus(options: { watch?: boolean; signal?: AbortSignal } = {}): Promise<{
   authenticated: boolean;
   unauthorized?: boolean;
   missingToken?: boolean;
@@ -360,12 +385,14 @@ export async function fetchServerSessionStatus(): Promise<{
   if (!token) return { authenticated: false, missingToken: true };
   try {
     const res = await fetchWithTimeout(
-      getApiUrl('/api/db/auth/session'),
+      getApiUrl(options.watch ? '/api/db/auth/session?watch=1' : '/api/db/auth/session'),
       {
         method: 'GET',
+        signal: options.signal,
         headers: getAuthHeaders({ Accept: 'application/json' }),
       },
-      8000
+      options.watch ? 15000 : 8000,
+      !options.watch
     );
     if (res.status === 401 || res.status === 403) {
       return { authenticated: false, unauthorized: true };
@@ -381,16 +408,26 @@ export async function fetchServerSessionStatus(): Promise<{
   }
 }
 
-async function postJsonToApi(
+interface WriteResult {
+  success: boolean;
+  error?: string;
+  mode?: 'mysql' | 'local-store';
+  institutionalId?: string;
+  headName?: string;
+  facultyId?: string;
+}
+
+async function writeJsonToApi(
   path: string,
   payload: unknown,
-  fallbackError: string
-): Promise<{ success: boolean; error?: string }> {
+  fallbackError: string,
+  method: 'POST' | 'PATCH' = 'POST'
+): Promise<WriteResult> {
   try {
     const res = await fetchWithTimeout(
       getApiUrl(`/api/db${path}`),
       {
-        method: 'POST',
+        method,
         headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(payload),
       },
@@ -403,7 +440,7 @@ async function postJsonToApi(
         error: json?.error || `Server sync failed (HTTP ${res.status})`,
       };
     }
-    return { success: true };
+    return json;
   } catch (err: any) {
     return {
       success: false,
@@ -412,13 +449,35 @@ async function postJsonToApi(
   }
 }
 
+export async function saveDirectoryRecord(
+  path: '/users' | '/departments',
+  payload: (Pick<User, 'id' | 'name' | 'email'> & Partial<User>) | Department
+) {
+  const token = getServerAuthToken();
+  if (!token) throw new Error('Please sign in again to save changes.');
+  const result = await writeJsonToApi(path, payload, 'Could not reach the server. Please retry.');
+  if (!result.success) throw new Error(result.error || 'The server could not confirm the save.');
+  if (token !== getServerAuthToken()) throw new Error('Session changed. Please refresh the directory.');
+  if (result.mode !== 'mysql' && result.mode !== 'local-store') {
+    throw new Error('The server did not confirm where the record was saved. Refresh the directory to verify.');
+  }
+  return result;
+}
+
+export async function resetDirectoryPassword(id: string, payload: { passwordHash: string } | { newPassword: string }) {
+  const result = await writeJsonToApi(
+    `/users/${encodeURIComponent(id)}/password`, payload, 'Could not reach the server.', 'PATCH'
+  );
+  if (!result.success) throw new Error(`Profile saved. Password reset failed. ${result.error || ''}`);
+}
+
 /**
  * Awaited submission sync to the backend database API.
  */
 export async function syncSubmissionToApi(
   submission: unknown
 ): Promise<{ success: boolean; error?: string }> {
-  return postJsonToApi('/submissions', submission, 'Network error syncing submission.');
+  return writeJsonToApi('/submissions', submission, 'Network error syncing submission.');
 }
 
 /**
@@ -427,7 +486,7 @@ export async function syncSubmissionToApi(
 export async function syncCourseToApi(
   course: unknown
 ): Promise<{ success: boolean; error?: string }> {
-  return postJsonToApi('/courses', course, 'Network error syncing course.');
+  return writeJsonToApi('/courses', course, 'Network error syncing course.');
 }
 
 /**
@@ -1240,6 +1299,20 @@ export async function completeAccountDeletionOnServer(
   }
 }
 
+interface LoginVerificationChallenge {
+  requiresTwoFactor?: boolean;
+  newLoginLocation?: boolean;
+  lockVerificationMethod?: boolean;
+  challengeId?: string;
+  twoFactorMethod?: string;
+  deliveredChannels?: string[];
+  maskedTarget?: string;
+  deliveryNote?: string;
+  smsFallbackUsed?: boolean;
+  cooldownSeconds?: number;
+  remainingResends?: number;
+}
+
 export async function verifyCredentialsWithServer(
   identifier: string,
   password: string,
@@ -1252,19 +1325,10 @@ export async function verifyCredentialsWithServer(
   botBlocked?: boolean;
   twoFactorDeliveryError?: boolean;
   networkError?: boolean;
-  requiresTwoFactor?: boolean;
-  challengeId?: string;
-  twoFactorMethod?: string;
-  deliveredChannels?: string[];
-  maskedTarget?: string;
-  deliveryNote?: string;
-  smsFallbackUsed?: boolean;
-  cooldownSeconds?: number;
-  remainingResends?: number;
   error?: string;
   user?: any;
   sessionToken?: string;
-} | null> {
+} & LoginVerificationChallenge | null> {
   const attemptVerify = async (): Promise<Response> =>
     fetchWithTimeout(
       getApiUrl('/api/db/auth/verify-credentials'),
@@ -1329,7 +1393,7 @@ export async function verifyCredentialsWithServer(
 export async function verifyLoginTwoFactor(params: {
   challengeId: string;
   code: string;
-}): Promise<{ valid: boolean; user?: any; sessionToken?: string; error?: string }> {
+}): Promise<{ valid: boolean; user?: any; sessionToken?: string; error?: string } & LoginVerificationChallenge> {
   try {
     const res = await fetch(getApiUrl('/api/db/auth/verify-login-2fa'), {
       method: 'POST',
