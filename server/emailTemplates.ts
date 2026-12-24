@@ -1160,3 +1160,99 @@ export function buildLoginTwoFactorEmail(params: {
 
   return { subject, html, text, category: "2FA Security", tone: "indigo" };
 }
+
+/* ============================================================================
+ * 15. NEW LOGIN LOCATION VERIFICATION (One-Click Discord Style)
+ * ============================================================================ */
+export function buildNewLoginLocationEmail(params: {
+  userName: string;
+  userEmail: string;
+  userRole: EmailRole | string;
+  ipAddress: string;
+  location?: string;
+  verifyUrl: string;
+  resetUrl: string;
+  supportUrl: string;
+  feedbackUrl: string;
+  portalOrigin: string;
+}): RenderedEmail {
+  const subject = "Verify Scholaris Login from New Location";
+  const safeName = escapeHtml(params.userName || params.userEmail.split("@")[0] || "Member");
+  const safeIp = escapeHtml(params.ipAddress || "Unknown IP");
+  const safeLocation = escapeHtml(params.location || "Unknown Location");
+  const logoUrl = `${params.portalOrigin.replace(/\/+$/, "")}/favicon.png`;
+
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="x-apple-disable-message-reformatting" />
+  <title>${subject}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f4f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#2e3338;-webkit-font-smoothing:antialiased;">
+  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background-color:#f4f5f7;padding:24px 12px;">
+    <tr>
+      <td align="center">
+        <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width:560px;">
+          <tr>
+            <td align="center" style="background-color:#f8f9fb;border-radius:10px 10px 0 0;padding:26px 24px 18px 24px;border:1px solid #eceef2;border-bottom:none;">
+              <img src="${escapeHtml(logoUrl)}" alt="Scholaris" width="36" height="36" style="display:inline-block;vertical-align:middle;border-radius:8px;" />
+              <span style="display:inline-block;vertical-align:middle;margin-left:10px;font-size:22px;font-weight:800;letter-spacing:-0.3px;color:#5427b4;">Scholaris</span>
+            </td>
+          </tr>
+          <tr>
+            <td style="background-color:#ffffff;padding:30px 32px 26px 32px;border:1px solid #eceef2;border-top:none;border-radius:0 0 10px 10px;">
+              <h2 style="margin:0 0 18px 0;font-size:20px;line-height:1.3;font-weight:700;color:#2e3338;">
+                Hey ${safeName},
+              </h2>
+              <p style="margin:0 0 18px 0;font-size:15px;line-height:1.6;color:#4f5660;">
+                Someone tried to log into your Scholaris account from a new location. If this is you, click the link below to authorize the log in.
+              </p>
+              <p style="margin:0 0 18px 0;font-size:15px;line-height:1.65;color:#4f5660;">
+                <strong style="color:#2e3338;">IP Address:</strong> ${safeIp}<br/>
+                <strong style="color:#2e3338;">Location:</strong> ${safeLocation}
+              </p>
+              <p style="margin:0 0 26px 0;font-size:15px;line-height:1.6;color:#4f5660;">
+                If this wasn't you, click here to <a href="${escapeHtml(params.resetUrl)}" style="color:#5865f2;text-decoration:none;font-weight:600;">reset your password and log out all devices</a>.
+              </p>
+              <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:0 0 28px 0;">
+                <tr>
+                  <td align="center">
+                    <a href="${escapeHtml(params.verifyUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;background-color:#5865f2;color:#ffffff;font-size:15px;font-weight:600;text-decoration:none;padding:13px 30px;border-radius:6px;">
+                      Verify Login
+                    </a>
+                  </td>
+                </tr>
+              </table>
+              <hr style="border:none;border-top:1px solid #e6e8ec;margin:0 0 18px 0;" />
+              <p style="margin:0;font-size:13.5px;line-height:1.6;color:#747f8d;">
+                Need help? <a href="${escapeHtml(params.supportUrl)}" style="color:#5865f2;text-decoration:none;font-weight:600;">Contact our support team</a> or open the Scholaris Academic Portal.<br/>
+                Want to give us feedback? Let us know what you think on our <a href="${escapeHtml(params.feedbackUrl)}" style="color:#5865f2;text-decoration:none;font-weight:600;">feedback site</a>.
+              </p>
+            </td>
+          </tr>
+          <tr>
+            <td align="center" style="padding:18px 16px 8px 16px;font-size:12px;line-height:1.6;color:#808690;">
+              Sent by Scholaris &bull; <a href="${escapeHtml(params.portalOrigin)}" style="color:#5865f2;text-decoration:none;">Academic Portal</a><br/>
+              Scholaris Coursework &amp; Assignment Submission System
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+
+  const text =
+    `Hey ${params.userName || params.userEmail},\n\n` +
+    `Someone tried to log into your Scholaris account from a new location. If this is you, open the link below to authorize the log in:\n\n` +
+    `IP Address: ${params.ipAddress}\n` +
+    `Location: ${params.location || "Unknown Location"}\n\n` +
+    `Verify Login: ${params.verifyUrl}\n\n` +
+    `If this wasn't you, reset your password here: ${params.resetUrl}\n\n` +
+    `Need help? Contact support: ${params.supportUrl}`;
+
+  return { subject, html, text, category: "Security", tone: "indigo" };
+}

@@ -175,6 +175,8 @@ export function apiFirewallMiddleware(
         req.path === "/api/db/feedback" ||
         req.path === "/api/db/portal-statistics" ||
         req.path === "/api/db/auth/session" ||
+        req.path === "/api/db/auth/verify-login-location" ||
+        req.path === "/api/db/auth/verify-login-location/status" ||
         req.path === "/api/db/visitor-logs" ||
         req.path === "/api/db/login-sessions" ||
         req.path === "/api/db/account-deletion-requests"))

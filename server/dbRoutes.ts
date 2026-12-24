@@ -35,6 +35,7 @@ import {
   buildLogoutAlertEmail,
   buildForgotPasswordEmail,
   buildLoginTwoFactorEmail,
+  buildNewLoginLocationEmail,
   buildAccountCreatedEmail,
   buildAccountDeletedEmail,
   buildDeletionRequestAdminEmail,
@@ -2094,6 +2095,9 @@ export function createDbRouter(): express.Router {
             localRes.departmentName || u.departmentName || "Computer Science Department"
           )
         : { sent: false };
+      if (localRes.isNew && typeof u.deviceToken === "string" && u.deviceToken.trim()) {
+        void recordTrustedDevice(userId, u.deviceToken.trim(), loginIp(req));
+      }
       return res.json({
         success: true,
         mode: "local-store",
@@ -2276,6 +2280,9 @@ export function createDbRouter(): express.Router {
           eventType: "registration",
         });
         void syncTwoFactorStatusRow(userId);
+        if (typeof u.deviceToken === "string" && u.deviceToken.trim()) {
+          void recordTrustedDevice(userId, u.deviceToken.trim(), loginIp(req));
+        }
         const token = createdSessionToken();
         const welcomeMail = await dispatchWelcomeForNewUser(finalInstitutionalId, resolvedDeptName);
         return res.json({
@@ -3796,13 +3803,140 @@ export function createDbRouter(): express.Router {
   });
 
   // Read completed sign-ins before the client can record the new session.
+  const TRUSTED_DEVICE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+
+  async function ensureTrustedDevicesTable() {
+    const db = getDbPool();
+    await db.query(`
+      CREATE TABLE IF NOT EXISTS user_trusted_devices (
+        id VARCHAR(64) PRIMARY KEY,
+        user_id VARCHAR(64) NOT NULL,
+        device_token VARCHAR(128) NOT NULL,
+        ip_address VARCHAR(45) NOT NULL,
+        verified_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        expires_at DATETIME NOT NULL,
+        UNIQUE KEY uq_utd_user_device (user_id, device_token),
+        INDEX idx_utd_user_id (user_id)
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
+    `);
+  }
+
+  async function recordTrustedDevice(userId: string, deviceToken: string, ipAddress: string): Promise<void> {
+    const cleanToken = String(deviceToken || "").trim();
+    const cleanIp = String(ipAddress || "").trim().replace(/^::ffff:/, "").toLowerCase();
+    if (!userId || (!cleanToken && !cleanIp)) return;
+    const nowIso = new Date().toISOString();
+    const expiresIso = new Date(Date.now() + TRUSTED_DEVICE_TTL_MS).toISOString();
+
+    const store = getLocalStore();
+    if (!Array.isArray(store.trustedDevices)) store.trustedDevices = [];
+    const existingIdx = store.trustedDevices.findIndex(
+      (d) => d.userId === userId && (cleanToken ? d.deviceToken === cleanToken : d.ipAddress === cleanIp)
+    );
+    const entry = {
+      id: existingIdx >= 0 ? store.trustedDevices[existingIdx].id : `dev-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
+      userId,
+      deviceToken: cleanToken,
+      ipAddress: cleanIp,
+      verifiedAt: nowIso,
+      expiresAt: expiresIso,
+    };
+    if (existingIdx >= 0) store.trustedDevices[existingIdx] = entry;
+    else store.trustedDevices.unshift(entry);
+    saveLocalStore();
+
+    if (cleanToken && (await isMysqlAvailable())) {
+      try {
+        await ensureTrustedDevicesTable();
+        await getDbPool().query(
+          `INSERT INTO user_trusted_devices (id, user_id, device_token, ip_address, verified_at, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON DUPLICATE KEY UPDATE ip_address = VALUES(ip_address), verified_at = VALUES(verified_at), expires_at = VALUES(expires_at)`,
+          [entry.id, userId, cleanToken, cleanIp, toMysqlDatetime(nowIso), toMysqlDatetime(expiresIso)]
+        );
+      } catch {}
+    }
+  }
+
+  async function isDeviceOrIpTrusted(
+    userId: string,
+    history: { ip_address: string; user_agent: string | null; login_at?: string | Date | null }[],
+    deviceToken: string,
+    currentIp: string
+  ): Promise<boolean> {
+    const cleanToken = String(deviceToken || "").trim();
+    const nowMs = Date.now();
+    const cutoffMs = nowMs - TRUSTED_DEVICE_TTL_MS;
+
+    let trustedRows: { deviceToken: string; ipAddress: string; expiresAt: number }[] = [];
+    const store = getLocalStore();
+    if (Array.isArray(store.trustedDevices)) {
+      trustedRows = store.trustedDevices
+        .filter((d) => d.userId === userId)
+        .map((d) => ({
+          deviceToken: String(d.deviceToken || ""),
+          ipAddress: String(d.ipAddress || "").toLowerCase(),
+          expiresAt: new Date(d.expiresAt).getTime() || 0,
+        }));
+    }
+
+    if (await isMysqlAvailable()) {
+      try {
+        await ensureTrustedDevicesTable();
+        const [rows]: any = await getDbPool().query(
+          "SELECT device_token, ip_address, expires_at FROM user_trusted_devices WHERE user_id = ? LIMIT 50",
+          [userId]
+        );
+        if (Array.isArray(rows) && rows.length > 0) {
+          trustedRows = rows.map((r: any) => ({
+            deviceToken: String(r.device_token || ""),
+            ipAddress: String(r.ip_address || "").toLowerCase(),
+            expiresAt: new Date(r.expires_at).getTime() || 0,
+          }));
+        }
+      } catch {}
+    }
+
+    const recentHistory = history.filter((record) => {
+      if (!record.login_at) return true;
+      const ts = new Date(record.login_at).getTime();
+      return !Number.isFinite(ts) || ts >= cutoffMs;
+    });
+
+    // Brand-new account with zero prior logins and zero prior trusted devices
+    if (history.length === 0 && trustedRows.length === 0) {
+      return true;
+    }
+
+    // Check explicit device verification within 30 days
+    if (cleanToken) {
+      const matchedDevice = trustedRows.find(
+        (d) => d.deviceToken && d.deviceToken === cleanToken && d.expiresAt > nowMs
+      );
+      if (matchedDevice) {
+        return true;
+      }
+      // If user explicitly supplies a fresh/unverified device token while having prior login history,
+      // wait: if they have an active recent login session from exact same IP + zero prior device tokens
+      // (e.g., transitioning existing users once after upgrade? Wait - switching accounts/reinstalling creates a new deviceToken, so require email verify!)
+      return false;
+    }
+
+    // Legacy / API / automated clients without deviceToken check 30-day IP familiarity
+    const trustedIps = trustedRows.filter((d) => d.expiresAt > nowMs).map((d) => d.ipAddress).filter(Boolean);
+    const knownIps = recentHistory
+      .map((record) => record.ip_address?.trim().replace(/^::ffff:/, "").toLowerCase())
+      .filter(Boolean);
+    return trustedIps.includes(currentIp) || knownIps.includes(currentIp);
+  }
+
   async function previousLogins(userId: string, email: string): Promise<
-    { ip_address: string; user_agent: string | null }[]
+    { ip_address: string; user_agent: string | null; login_at?: string | Date | null }[]
   > {
     if (await isMysqlAvailable()) {
       try {
         const [rows]: any = await getDbPool().query(
-          `SELECT ip_address, user_agent FROM user_login_sessions
+          `SELECT ip_address, user_agent, login_at FROM user_login_sessions
            WHERE user_id = ? OR LOWER(user_email) = LOWER(?)
            ORDER BY login_at DESC LIMIT 50`,
           [userId, email]
@@ -6012,6 +6146,40 @@ export function createDbRouter(): express.Router {
     resendCount: number;
   }
 
+  interface NewLocationPendingRecord {
+    challengeId: string;
+    verifyToken: string;
+    userId: string;
+    userSnapshot: any;
+    ipAddress: string;
+    location: string;
+    userAgent: string;
+    deviceToken: string;
+    expiresAt: number;
+    approved: boolean;
+    consumed: boolean;
+  }
+
+  const newLocationPendingStore = new Map<string, NewLocationPendingRecord>();
+
+  function resolveOriginUrls(req: express.Request): { apiOrigin: string; frontendOrigin: string } {
+    const fwdProto = String(req.headers["x-forwarded-proto"] || req.protocol || "https")
+      .split(",")[0]
+      .trim();
+    const fwdHost = String(req.headers["x-forwarded-host"] || req.get("host") || "")
+      .split(",")[0]
+      .trim();
+    const reqOrigin = fwdHost
+      ? `${fwdProto}://${fwdHost}`
+      : (process.env.RENDER_EXTERNAL_URL || process.env.SITE_URL || "https://online-assignment-submission-n17w.onrender.com");
+    const frontendOrigin = (process.env.SITE_URL || reqOrigin).replace(/\/+$/, "");
+    const basePrefix = String(req.baseUrl || "").replace(/\/+$/, "");
+    return {
+      apiOrigin: `${reqOrigin.replace(/\/+$/, "")}${basePrefix}`,
+      frontendOrigin,
+    };
+  }
+
   const loginTwoFactorStore = new Map<string, LoginTwoFactorRecord>();
   const telegramLinkTokens = new Map<
     string,
@@ -6921,16 +7089,25 @@ export function createDbRouter(): express.Router {
 
       const history = await previousLogins(safeUser.id, safeUser.email).catch(() => null);
       if (!history) return directoryUnavailable(res);
-      const knownIps = history.map((record) => record.ip_address?.trim().replace(/^::ffff:/, "").toLowerCase()).filter(Boolean);
-      const newLocation = knownIps.length > 0 && !knownIps.includes(loginIp(req));
+      const currentIp = loginIp(req);
+      const cleanDeviceToken = String(req.body?.deviceToken || "").trim();
+      const trustedNow = await isDeviceOrIpTrusted(safeUser.id, history, cleanDeviceToken, currentIp);
+      const newLocation = !trustedNow;
+
       if (!twoFactorEnabled && !newLocation) {
+        await recordTrustedDevice(safeUser.id, cleanDeviceToken, currentIp);
         const sessionToken = await issueLoginSession(req, safeUser, { history });
         return res.json({
           valid: true,
           requiresTwoFactor: false,
+          requiresEmailVerification: false,
           user: safeUser,
           sessionToken,
         });
+      }
+
+      if (newLocation && !twoFactorEnabled) {
+        return await startNewLocationEmailVerification(req, res, safeUser, cleanDeviceToken);
       }
 
       return await startLoginVerification(
@@ -6940,6 +7117,225 @@ export function createDbRouter(): express.Router {
     } catch (err: any) {
       return res.status(500).json({ valid: false, error: err?.message });
     }
+  });
+
+  async function startNewLocationEmailVerification(
+    req: express.Request,
+    res: express.Response,
+    safeUser: any,
+    deviceToken: string
+  ) {
+    const now = Date.now();
+    for (const [k, v] of newLocationPendingStore.entries()) {
+      if (v.consumed || now > v.expiresAt) newLocationPendingStore.delete(k);
+    }
+
+    const challengeId = `loc-${crypto.randomBytes(16).toString("hex")}`;
+    const verifyToken = crypto.randomBytes(24).toString("hex");
+    const telemetry = await getRequestTelemetry(req, req.body?.timezone);
+    const { apiOrigin, frontendOrigin } = resolveOriginUrls(req);
+    const deliveryEmail = String(safeUser.alternateEmail || safeUser.email || "").trim();
+
+    const verifyUrl = `${apiOrigin}/auth/verify-login-location?token=${encodeURIComponent(verifyToken)}`;
+    const resetUrl = `${frontendOrigin}/?view=forgot-password&email=${encodeURIComponent(deliveryEmail)}`;
+    const supportUrl = `${frontendOrigin}/?view=contact`;
+    const feedbackUrl = `${frontendOrigin}/?view=feedback`;
+
+    const mail = buildNewLoginLocationEmail({
+      userName: safeUser.name || deliveryEmail.split("@")[0] || "Member",
+      userEmail: deliveryEmail,
+      userRole: safeUser.role || "student",
+      ipAddress: telemetry.ipAddress,
+      location: telemetry.location,
+      verifyUrl,
+      resetUrl,
+      supportUrl,
+      feedbackUrl,
+      portalOrigin: frontendOrigin,
+    });
+
+    const mailRes = await sendHtmlEmail({
+      to: deliveryEmail,
+      subject: mail.subject,
+      text: mail.text,
+      html: mail.html,
+    });
+
+    if (!mailRes.sent) {
+      return res.status(502).json({
+        valid: false,
+        twoFactorDeliveryError: true,
+        error: "Could not send the login verification email. Please try again.",
+      });
+    }
+
+    newLocationPendingStore.set(challengeId, {
+      challengeId,
+      verifyToken,
+      userId: safeUser.id,
+      userSnapshot: safeUser,
+      ipAddress: loginIp(req) || telemetry.ipAddress,
+      location: telemetry.location || "Unknown Location",
+      userAgent: String(req.headers["user-agent"] || "Scholaris Client"),
+      deviceToken,
+      expiresAt: now + 15 * 60 * 1000,
+      approved: false,
+      consumed: false,
+    });
+
+    return res.json({
+      valid: true,
+      requiresTwoFactor: false,
+      requiresEmailVerification: true,
+      newLoginLocation: true,
+      challengeId,
+      maskedTarget: maskEmailAddress(deliveryEmail),
+      error: "New login location detected, please check your e-mail.",
+    });
+  }
+
+  router.get("/auth/verify-login-location", async (req, res) => {
+    const token = String(req.query.token || "").trim();
+    const record = Array.from(newLocationPendingStore.values()).find(
+      (r) => r.verifyToken === token
+    );
+
+    const renderPage = (title: string, subtitle: string, ok: boolean, actionHref = "/", webFallbackHref?: string) => `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${title} - Scholaris</title>
+</head>
+<body style="margin:0;padding:24px;background:#f4f5f7;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;">
+  <div style="max-width:460px;width:100%;background:#ffffff;border-radius:16px;padding:32px;border:1px solid #e2e8f0;text-align:center;box-shadow:0 8px 24px rgba(15,23,42,0.06);">
+    <div style="width:52px;height:52px;margin:0 auto 14px auto;border-radius:50%;background:${ok ? "#ecfdf5" : "#fef2f2"};color:${ok ? "#059669" : "#dc2626"};font-size:26px;line-height:52px;font-weight:bold;">
+      ${ok ? "&#10003;" : "!"}
+    </div>
+    <h1 style="margin:0 0 10px 0;font-size:22px;color:#0f172a;">${title}</h1>
+    <p style="margin:0 0 22px 0;font-size:14.5px;line-height:1.6;color:#475569;">${subtitle}</p>
+    <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+      <a href="${actionHref}" style="display:inline-block;background:#5865f2;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:12px 22px;border-radius:8px;">
+        ${webFallbackHref ? "Open Scholaris App" : "Return to Scholaris"}
+      </a>
+      ${webFallbackHref ? `<a href="${webFallbackHref}" style="display:inline-block;background:#f1f5f9;color:#0f172a;text-decoration:none;font-weight:600;font-size:14px;padding:12px 20px;border-radius:8px;">Open Web Portal</a>` : ""}
+    </div>
+  </div>
+</body>
+</html>`;
+
+    if (!record || record.consumed || Date.now() > record.expiresAt) {
+      res.status(400).setHeader("Content-Type", "text/html; charset=utf-8");
+      return res.send(
+        renderPage(
+          "Verification Link Expired",
+          "This Scholaris login verification link is invalid or has expired. Please return to the Sign In screen and try again.",
+          false
+        )
+      );
+    }
+
+    // Re-check account is still active before authorizing
+    try {
+      let current: any;
+      if (await isMysqlAvailable()) {
+        const [rows]: any = await getDbPool().query(
+          "SELECT email, role, status FROM users WHERE id = ? LIMIT 1",
+          [record.userId]
+        );
+        current = rows[0];
+      } else {
+        current = getLocalStore().users.find((u) => u.id === record.userId);
+      }
+      if (!current || current.status === "inactive" || current.email !== record.userSnapshot.email) {
+        newLocationPendingStore.delete(record.challengeId);
+        res.status(403).setHeader("Content-Type", "text/html; charset=utf-8");
+        return res.send(
+          renderPage("Account Unavailable", "This account is no longer permitted to sign in.", false)
+        );
+      }
+    } catch {
+      res.status(503).setHeader("Content-Type", "text/html; charset=utf-8");
+      return res.send(renderPage("Service Unavailable", "Please try again in a moment.", false));
+    }
+
+    record.approved = true;
+    await recordTrustedDevice(record.userId, record.deviceToken, record.ipAddress);
+
+    // Record this authorized location in login sessions so future IP checks recognize it
+    const store = getLocalStore();
+    store.loginSessions.unshift({
+      id: `locsess-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
+      user_id: record.userId,
+      user_name: record.userSnapshot.name,
+      user_email: record.userSnapshot.email,
+      user_role: record.userSnapshot.role,
+      ip_address: record.ipAddress,
+      location: record.location,
+      timezone: "UTC",
+      user_agent: record.userAgent,
+      login_at: new Date().toISOString(),
+      logout_at: null,
+      session_status: "active",
+    });
+    saveLocalStore();
+
+    if (await isMysqlAvailable()) {
+      try {
+        await ensureLoginSessionsTable();
+        await getDbPool().query(
+          `INSERT INTO user_login_sessions (
+            id, user_id, user_name, user_email, user_role,
+            ip_address, location, timezone, user_agent, login_at, session_status
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, 'UTC', ?, ?, 'active')`,
+          [
+            `locsess-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`,
+            record.userId,
+            record.userSnapshot.name,
+            record.userSnapshot.email,
+            record.userSnapshot.role,
+            record.ipAddress,
+            record.location,
+            record.userAgent,
+            toMysqlDatetime(new Date()),
+          ]
+        );
+      } catch {}
+    }
+
+    res.status(200).setHeader("Content-Type", "text/html; charset=utf-8");
+    const appDeepLink = `scholaris://verify-login?status=verified&challengeId=${encodeURIComponent(record.challengeId)}`;
+    const { frontendOrigin } = resolveOriginUrls(req);
+    return res.send(
+      renderPage(
+        "Login Location Verified!",
+        "You have authorized this sign-in for Scholaris. Switch back to the Scholaris app or browser tab — your account will open automatically.",
+        true,
+        appDeepLink,
+        frontendOrigin
+      )
+    );
+  });
+
+  router.get("/auth/verify-login-location/status", async (req, res) => {
+    const challengeId = String(req.query.challengeId || "").trim();
+    const record = newLocationPendingStore.get(challengeId);
+    if (!record || record.consumed || Date.now() > record.expiresAt) {
+      return res.status(404).json({ approved: false, valid: false, error: "Challenge expired or not found." });
+    }
+    if (!record.approved) {
+      return res.json({ approved: false, valid: false });
+    }
+
+    record.consumed = true;
+    newLocationPendingStore.delete(challengeId);
+    const sessionToken = await issueLoginSession(req, record.userSnapshot, { locationVerified: true });
+    return res.json({
+      approved: true,
+      valid: true,
+      user: record.userSnapshot,
+      sessionToken,
+    });
   });
 
   async function startLoginVerification(
@@ -7143,6 +7539,10 @@ export function createDbRouter(): express.Router {
       } catch {
         return res.status(502).json({ valid: false, error: "Could not send your Two-Step Verification code. Please sign in again." });
       }
+    }
+    const cleanDevToken = String(req.body?.deviceToken || "").trim();
+    if (cleanDevToken) {
+      await recordTrustedDevice(user.id, cleanDevToken, loginIp(req));
     }
     const sessionToken = await issueLoginSession(req, user, { locationVerified: record.reason !== "two-factor" });
     return res.json({

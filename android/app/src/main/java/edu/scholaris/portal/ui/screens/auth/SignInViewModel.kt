@@ -21,6 +21,9 @@ class SignInViewModel(private val authRepository: AuthRepository) : ViewModel() 
     var rememberMe by mutableStateOf(true)
     var isLoading by mutableStateOf(false)
     var errorMessage by mutableStateOf<String?>(null)
+    var newLocationError by mutableStateOf<String?>(null)
+    var pendingLocationChallengeId by mutableStateOf<String?>(null)
+    private var locationPollJob: Job? = null
 
     // 2FA & New Location Verification state
     var requiresTwoFactor by mutableStateOf(false)
@@ -84,6 +87,36 @@ class SignInViewModel(private val authRepository: AuthRepository) : ViewModel() 
         }
     }
 
+    fun onIdentifierChanged(newVal: String) {
+        identifier = newVal
+        if (newLocationError != null) {
+            newLocationError = null
+            pendingLocationChallengeId = null
+            locationPollJob?.cancel()
+        }
+    }
+
+    private fun startLocationPolling(challengeId: String, onSuccess: () -> Unit) {
+        locationPollJob?.cancel()
+        locationPollJob = viewModelScope.launch {
+            repeat(360) {
+                delay(2500)
+                val status = authRepository.checkLocationVerificationStatus(challengeId)
+                if (status.approved && status.valid) {
+                    newLocationError = null
+                    pendingLocationChallengeId = null
+                    errorMessage = null
+                    onSuccess()
+                    return@launch
+                }
+                if (status.error == "HTTP 404") {
+                    pendingLocationChallengeId = null
+                    return@launch
+                }
+            }
+        }
+    }
+
     fun signIn(onSuccess: () -> Unit) {
         val cleanId = identifier.trim()
         val cleanPass = passwordOrDob.trim()
@@ -109,6 +142,7 @@ class SignInViewModel(private val authRepository: AuthRepository) : ViewModel() 
         viewModelScope.launch {
             isLoading = true
             errorMessage = null
+            newLocationError = null
             val res = authRepository.login(
                 identifier = cleanId,
                 password = cleanPass,
@@ -125,7 +159,20 @@ class SignInViewModel(private val authRepository: AuthRepository) : ViewModel() 
                 return@launch
             }
 
+            // New login location without 2FA enabled: keep on Sign In screen with inline red alert (Discord style)
+            if (res.requiresEmailVerification && !res.requiresTwoFactor && !res.challengeId.isNullOrBlank()) {
+                showHumanChallenge = false
+                requiresTwoFactor = false
+                pendingLocationChallengeId = res.challengeId
+                newLocationError = "New login location detected, please check your e-mail."
+                startLocationPolling(res.challengeId, onSuccess)
+                return@launch
+            }
+
             if (res.requiresTwoFactor && !res.challengeId.isNullOrBlank()) {
+                locationPollJob?.cancel()
+                pendingLocationChallengeId = null
+                newLocationError = null
                 showHumanChallenge = false
                 humanChallengeAnswer = ""
                 requiresTwoFactor = true
@@ -140,6 +187,9 @@ class SignInViewModel(private val authRepository: AuthRepository) : ViewModel() 
                 lastAutoVerifiedCode = ""
                 startResendCooldown(res.cooldownSeconds)
             } else if (res.valid) {
+                locationPollJob?.cancel()
+                pendingLocationChallengeId = null
+                newLocationError = null
                 showHumanChallenge = false
                 onSuccess()
             } else {

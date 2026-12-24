@@ -4,6 +4,7 @@ import com.google.gson.Gson
 import edu.scholaris.portal.data.api.SessionStatusResponse
 import edu.scholaris.portal.data.api.UserDto
 import edu.scholaris.portal.data.api.VerifyCredentialsResponse
+import edu.scholaris.portal.data.api.VerifyLocationStatusResponse
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -59,5 +60,30 @@ class AuthRepositoryTest {
 
         assertTrue(response.requiresTwoFactor)
         assertEquals("chal-99", response.challengeId)
+    }
+
+    @Test
+    fun verifyCredentialsResponse_newLocationWithout2fa_usesInlineEmailVerification() {
+        val json = """
+            {
+              "valid": true,
+              "requiresTwoFactor": false,
+              "requiresEmailVerification": true,
+              "newLoginLocation": true,
+              "challengeId": "loc-abc123",
+              "error": "New login location detected, please check your e-mail."
+            }
+        """.trimIndent()
+        val parsed = Gson().fromJson(json, VerifyCredentialsResponse::class.java)
+        assertTrue(parsed.valid)
+        assertFalse(parsed.requiresTwoFactor)
+        assertTrue(parsed.requiresEmailVerification)
+        assertTrue(parsed.newLoginLocation)
+        assertEquals("New login location detected, please check your e-mail.", parsed.error)
+
+        val statusJson = """{"approved":true,"valid":true,"sessionToken":"tok-999"}"""
+        val status = Gson().fromJson(statusJson, VerifyLocationStatusResponse::class.java)
+        assertTrue(status.approved)
+        assertEquals("tok-999", status.sessionToken)
     }
 }

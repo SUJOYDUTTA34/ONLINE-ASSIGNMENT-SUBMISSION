@@ -142,6 +142,21 @@ export function getCourseDocumentUrl(doc: {
   return doc?.dataUrl || doc?.fileUrl || '';
 }
 
+export function getOrCreateClientDeviceToken(): string {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const key = 'scholaris_device_token';
+      let existing = window.localStorage.getItem(key);
+      if (!existing || existing.length < 8) {
+        existing = `web-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+        window.localStorage.setItem(key, existing);
+      }
+      return existing;
+    }
+  } catch {}
+  return '';
+}
+
 export async function registerUserOnServer(
   payload: Record<string, unknown>
 ): Promise<{
@@ -154,13 +169,17 @@ export async function registerUserOnServer(
   networkError?: boolean;
   error?: string;
 }> {
+  const deviceToken = getOrCreateClientDeviceToken();
   try {
     const res = await fetchWithTimeout(
       getApiUrl('/api/db/users'),
       {
         method: 'POST',
         headers: getAuthHeaders({ 'Content-Type': 'application/json' }),
-        body: JSON.stringify(payload),
+        body: JSON.stringify({
+          ...payload,
+          ...(deviceToken ? { deviceToken } : {}),
+        }),
       },
       30000
     );
@@ -1301,6 +1320,7 @@ export async function completeAccountDeletionOnServer(
 
 interface LoginVerificationChallenge {
   requiresTwoFactor?: boolean;
+  requiresEmailVerification?: boolean;
   newLoginLocation?: boolean;
   lockVerificationMethod?: boolean;
   challengeId?: string;
@@ -1311,6 +1331,29 @@ interface LoginVerificationChallenge {
   smsFallbackUsed?: boolean;
   cooldownSeconds?: number;
   remainingResends?: number;
+}
+
+export async function checkNewLocationStatus(challengeId: string): Promise<{
+  approved: boolean;
+  valid?: boolean;
+  expired?: boolean;
+  user?: any;
+  sessionToken?: string;
+}> {
+  try {
+    const res = await fetchWithTimeout(
+      getApiUrl(`/api/db/auth/verify-login-location/status?challengeId=${encodeURIComponent(challengeId)}`),
+      { method: 'GET', headers: { Accept: 'application/json' } },
+      12000
+    );
+    if (res.status === 404) {
+      return { approved: false, expired: true };
+    }
+    const json = await safeJsonResponse(res);
+    return json || { approved: false };
+  } catch {
+    return { approved: false };
+  }
 }
 
 export async function verifyCredentialsWithServer(
@@ -1329,6 +1372,7 @@ export async function verifyCredentialsWithServer(
   user?: any;
   sessionToken?: string;
 } & LoginVerificationChallenge | null> {
+  const deviceToken = getOrCreateClientDeviceToken();
   const attemptVerify = async (): Promise<Response> =>
     fetchWithTimeout(
       getApiUrl('/api/db/auth/verify-credentials'),
@@ -1339,6 +1383,7 @@ export async function verifyCredentialsWithServer(
           identifier,
           password,
           timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          ...(deviceToken ? { deviceToken } : {}),
           ...(preferredRole ? { preferredRole } : {}),
           ...(isMobileClient ? { clientPlatform: 'mobile' } : {}),
           ...(humanProof || {}),

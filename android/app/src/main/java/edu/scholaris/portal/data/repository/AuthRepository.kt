@@ -16,10 +16,12 @@ import edu.scholaris.portal.data.api.UserDto
 import edu.scholaris.portal.data.api.Verify2FaRequest
 import edu.scholaris.portal.data.api.VerifyCredentialsRequest
 import edu.scholaris.portal.data.api.VerifyCredentialsResponse
+import edu.scholaris.portal.data.api.VerifyLocationStatusResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.TimeZone
+import java.util.UUID
 
 class AuthRepository(context: Context) {
 
@@ -31,6 +33,15 @@ class AuthRepository(context: Context) {
     companion object {
         private const val KEY_SESSION_TOKEN = "scholaris_session_token"
         private const val KEY_USER_JSON = "scholaris_user_json"
+        private const val KEY_DEVICE_TOKEN = "scholaris_device_token"
+    }
+
+    fun getOrCreateDeviceToken(): String {
+        val existing = prefs.getString(KEY_DEVICE_TOKEN, null)
+        if (!existing.isNullOrBlank()) return existing
+        val generated = "and-${UUID.randomUUID()}"
+        prefs.edit().putString(KEY_DEVICE_TOKEN, generated).apply()
+        return generated
     }
 
     init {
@@ -94,13 +105,14 @@ class AuthRepository(context: Context) {
                     preferredRole = preferredRole,
                     challengeToken = challengeToken,
                     challengeAnswer = challengeAnswer,
-                    honeypot = honeypot
+                    honeypot = honeypot,
+                    deviceToken = getOrCreateDeviceToken()
                 )
             )
             if (response.isSuccessful) {
                 val body = response.body()
                     ?: VerifyCredentialsResponse(valid = false, error = "Empty server response")
-                if (body.valid && !body.requiresTwoFactor && body.user != null && !body.sessionToken.isNullOrBlank()) {
+                if (body.valid && !body.requiresTwoFactor && !body.requiresEmailVerification && body.user != null && !body.sessionToken.isNullOrBlank()) {
                     saveSession(body.user, body.sessionToken)
                 }
                 body
@@ -169,6 +181,24 @@ class AuthRepository(context: Context) {
                 }
             } catch (e: Exception) {
                 VerifyCredentialsResponse(valid = false, error = "Network error: ${e.message}")
+            }
+        }
+
+    suspend fun checkLocationVerificationStatus(challengeId: String): VerifyLocationStatusResponse =
+        withContext(Dispatchers.IO) {
+            try {
+                val response = api.checkLocationVerificationStatus(challengeId)
+                if (response.isSuccessful) {
+                    val body = response.body() ?: VerifyLocationStatusResponse()
+                    if (body.approved && body.valid && body.user != null && !body.sessionToken.isNullOrBlank()) {
+                        saveSession(body.user, body.sessionToken)
+                    }
+                    body
+                } else {
+                    VerifyLocationStatusResponse(approved = false, valid = false, error = "HTTP ${response.code()}")
+                }
+            } catch (_: Exception) {
+                VerifyLocationStatusResponse(approved = false, valid = false)
             }
         }
 
@@ -263,7 +293,12 @@ class AuthRepository(context: Context) {
         request: RegisterUserRequest
     ): RegisterUserResponse = withContext(Dispatchers.IO) {
         try {
-            val response = api.registerUser(request)
+            val enrichedRequest = if (request.deviceToken.isNullOrBlank()) {
+                request.copy(deviceToken = getOrCreateDeviceToken())
+            } else {
+                request
+            }
+            val response = api.registerUser(enrichedRequest)
             if (response.isSuccessful) {
                 val body = response.body()
                     ?: RegisterUserResponse(success = false, error = "Empty server response")

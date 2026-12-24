@@ -37,6 +37,11 @@ interface ScholarisApiService {
         @Body request: Resend2FaRequest
     ): Response<VerifyCredentialsResponse>
 
+    @GET("api/db/auth/verify-login-location/status")
+    suspend fun checkLocationVerificationStatus(
+        @Query("challengeId") challengeId: String
+    ): Response<VerifyLocationStatusResponse>
+
     @POST("api/db/auth/logout-event")
     suspend fun notifyLogout(
         @Body body: Map<String, String>

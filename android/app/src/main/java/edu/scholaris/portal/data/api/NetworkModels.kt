@@ -18,7 +18,8 @@ data class VerifyCredentialsRequest(
     val preferredRole: String? = null,
     val challengeToken: String? = null,
     val challengeAnswer: String? = null,
-    val honeypot: String? = null
+    val honeypot: String? = null,
+    val deviceToken: String? = null
 )
 
 data class VerifyCredentialsResponse(
@@ -37,7 +38,16 @@ data class VerifyCredentialsResponse(
     val remainingResends: Int = 2,
     val deliveredChannels: List<String> = emptyList(),
     val smsFallbackUsed: Boolean = false,
-    val botBlocked: Boolean = false
+    val botBlocked: Boolean = false,
+    val requiresEmailVerification: Boolean = false
+)
+
+data class VerifyLocationStatusResponse(
+    val approved: Boolean = false,
+    val valid: Boolean = false,
+    val user: UserDto? = null,
+    val sessionToken: String? = null,
+    val error: String? = null
 )
 
 data class SessionStatusResponse(
@@ -104,7 +114,8 @@ data class RegisterUserRequest(
     val bio: String? = null,
     val alternateEmail: String? = null,
     val avatar: String? = null,
-    val timezone: String = "UTC"
+    val timezone: String = "UTC",
+    val deviceToken: String? = null
 )
 
 data class RegisterUserResponse(

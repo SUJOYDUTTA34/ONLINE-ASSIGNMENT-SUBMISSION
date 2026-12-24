@@ -755,6 +755,7 @@ export {
   buildLogoutAlertEmail,
   buildForgotPasswordEmail,
   buildLoginTwoFactorEmail,
+  buildNewLoginLocationEmail,
   buildAccountCreatedEmail,
   buildAccountDeletedEmail,
   buildDeletionRequestAdminEmail,

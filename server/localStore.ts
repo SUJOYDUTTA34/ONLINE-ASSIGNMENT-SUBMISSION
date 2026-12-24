@@ -92,6 +92,15 @@ export interface LocalFacultyInviteRateLimit {
   lockedUntil: string | null;
 }
 
+export interface LocalTrustedDevice {
+  id: string;
+  userId: string;
+  deviceToken: string;
+  ipAddress: string;
+  verifiedAt: string;
+  expiresAt: string;
+}
+
 export interface LocalDbData {
   departments: any[];
   users: any[];
@@ -103,6 +112,7 @@ export interface LocalDbData {
   auditLogs: any[];
   emailTemplates: any[];
   loginSessions: LocalLoginSession[];
+  trustedDevices: LocalTrustedDevice[];
   accountDeletionRequests: LocalDeletionRequest[];
   deletedAccounts: LocalDeletedAccount[];
   visitorLogs: LocalVisitorLog[];
@@ -447,6 +457,7 @@ function getInitialSeedData(): LocalDbData {
       },
     ],
     loginSessions: [],
+    trustedDevices: [],
     accountDeletionRequests: [],
     deletedAccounts: [],
     visitorLogs: [],
@@ -485,6 +496,7 @@ export function getLocalStore(): LocalDbData {
         emailTemplates: Array.isArray(parsed.emailTemplates) ? parsed.emailTemplates : seed.emailTemplates,
         portalFeedback: Array.isArray(parsed.portalFeedback) ? parsed.portalFeedback : [],
         loginSessions: Array.isArray(parsed.loginSessions) ? parsed.loginSessions : [],
+        trustedDevices: Array.isArray(parsed.trustedDevices) ? parsed.trustedDevices : [],
         accountDeletionRequests: Array.isArray(parsed.accountDeletionRequests) ? parsed.accountDeletionRequests : [],
         deletedAccounts: Array.isArray(parsed.deletedAccounts) ? parsed.deletedAccounts : [],
         visitorLogs: Array.isArray(parsed.visitorLogs) ? parsed.visitorLogs : [],

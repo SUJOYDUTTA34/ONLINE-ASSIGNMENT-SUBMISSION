@@ -34,6 +34,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
@@ -193,13 +194,18 @@ fun SignInScreen(
                             val isStudent = viewModel.selectedTab == "student"
                             OutlinedTextField(
                                 value = viewModel.identifier,
-                                onValueChange = { viewModel.identifier = it },
+                                onValueChange = { viewModel.onIdentifierChanged(it) },
                                 label = {
                                     Text(if (isStudent) "Student ID, Email, or +91 Phone" else "Faculty / Admin ID, Email, or Phone")
                                 },
                                 leadingIcon = {
-                                    Icon(Icons.Default.Person, contentDescription = null, tint = ScholarisPrimary)
+                                    Icon(
+                                        Icons.Default.Person,
+                                        contentDescription = null,
+                                        tint = if (viewModel.newLocationError != null) ScholarisError else ScholarisPrimary
+                                    )
                                 },
+                                isError = !viewModel.newLocationError.isNullOrBlank(),
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(
                                     keyboardType = KeyboardType.Email,
@@ -212,6 +218,33 @@ fun SignInScreen(
                                 colors = authFieldColors(),
                                 modifier = Modifier.fillMaxWidth()
                             )
+
+                            AnimatedVisibility(
+                                visible = !viewModel.newLocationError.isNullOrBlank(),
+                                enter = fadeIn(),
+                                exit = fadeOut()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 6.dp, start = 2.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Error,
+                                        contentDescription = null,
+                                        tint = ScholarisError,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = viewModel.newLocationError.orEmpty(),
+                                        color = ScholarisError,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
 
                             Spacer(modifier = Modifier.height(14.dp))
 
