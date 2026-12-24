@@ -270,24 +270,23 @@ export const FeedbackHubView: React.FC = () => {
 
   return (
     <div id="feedback-hub-view" className="space-y-6">
-      {/* Header Banner */}
+      {/* Clean White Header (Day) / High-Contrast Dark Header (Night) */}
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
-        className="rounded-2xl p-6 bg-gradient-to-r from-indigo-950 via-slate-900 to-cyan-950 text-white shadow-lg border border-indigo-500/20 relative overflow-hidden"
+        className="rounded-2xl p-6 bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs border border-slate-200 dark:border-slate-800 relative overflow-hidden"
       >
-        <div className="absolute -right-12 -top-12 w-64 h-64 bg-cyan-500/15 rounded-full blur-3xl pointer-events-none" />
         <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-[11px] font-bold mb-2.5">
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold mb-2.5">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
               Real-Time Academic Feedback Stream
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black tracking-tight flex items-center gap-2.5">
-              <MessageSquare className="w-7 h-7 text-cyan-300" />
-              <span>Faculty & Course Feedback Hub</span>
+            <h1 className="text-2xl sm:text-3xl font-black tracking-tight flex items-center gap-2.5 text-slate-900 dark:text-white">
+              <MessageSquare className="w-7 h-7 text-blue-600 dark:text-cyan-400" />
+              <span>Faculty &amp; Course Feedback Hub</span>
             </h1>
-            <p className="text-xs sm:text-sm text-slate-300 mt-1 max-w-2xl">
+            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1 max-w-2xl">
               {isPrivileged
                 ? 'Review live student course feedback, reply directly in real time, and publish guidance notes.'
                 : 'Share live ratings and feedback for your faculty & courses, and track instructor responses and graded remarks in real time.'}
@@ -295,9 +294,9 @@ export const FeedbackHubView: React.FC = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <div className="px-3.5 py-2 rounded-xl bg-white/10 border border-white/10 text-xs">
-              <span className="text-slate-300 block text-[10px]">Last Synced</span>
-              <span className="font-mono font-semibold text-white">
+            <div className="px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs">
+              <span className="text-slate-500 dark:text-slate-300 block text-[10px]">Last Synced</span>
+              <span className="font-mono font-semibold text-slate-900 dark:text-white">
                 {formatTimeAgo(lastSyncedAt)}
               </span>
             </div>
@@ -306,7 +305,7 @@ export const FeedbackHubView: React.FC = () => {
               type="button"
               disabled={refreshing}
               onClick={() => void syncLiveFeedback(true)}
-              className="px-4 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold text-xs flex items-center gap-2 shadow-md cursor-pointer disabled:opacity-60 transition-colors"
+              className="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 dark:bg-cyan-500 dark:hover:bg-cyan-400 text-white dark:text-slate-950 font-bold text-xs flex items-center gap-2 shadow-sm cursor-pointer disabled:opacity-60 transition-colors"
             >
               <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
               <span>{refreshing ? 'Syncing...' : 'Refresh Live'}</span>
@@ -600,7 +599,7 @@ export const FeedbackHubView: React.FC = () => {
                     <p className="text-xs text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-800/60 p-3 rounded-xl border border-slate-100 dark:border-slate-800 italic">
                       &ldquo;{sub.grade?.feedback || 'Reviewed.'}&rdquo;
                     </p>
-                    <div className="flex items-center justify-between text-[11px] text-slate-400">
+                    <div className="flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300">
                       <span className="flex items-center gap-1">
                         <Award className="w-3.5 h-3.5 text-amber-500" />
                         Evaluated by {sub.grade?.facultyName || 'Faculty'}
@@ -717,7 +716,7 @@ export const FeedbackHubView: React.FC = () => {
                         </div>
                       )}
 
-                      <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-400">
+                      <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-300">
                         <span className="flex items-center gap-1">
                           <Clock className="w-3 h-3" />
                           {formatTimeAgo(fb.createdAt)}
@@ -754,7 +753,7 @@ export const FeedbackHubView: React.FC = () => {
                                 setReplyTargetId(null);
                                 setReplyDraft('');
                               }}
-                              className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-medium cursor-pointer"
+                              className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium cursor-pointer"
                             >
                               Cancel
                             </button>

@@ -769,24 +769,24 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
             <AndroidDownloadLink placement="hero" />
           </motion.div>
 
-          {/* Dynamic Live Activity & Submission Preview (Distinct Executive Midnight-Teal Showcase Theme) */}
+          {/* Dynamic Live Activity & Submission Preview (Clean White Day Mode + High-Contrast Dark Mode) */}
           <motion.div
             initial={{ opacity: 0, y: 30 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.45, duration: 0.6 }}
             className="mt-14 max-w-5xl mx-auto"
           >
-            <div className="relative rounded-3xl p-[1.5px] bg-gradient-to-br from-cyan-400/50 via-indigo-500/40 to-emerald-400/50 shadow-[0_24px_70px_-15px_rgba(15,23,42,0.45)]">
-              <div className="rounded-[22px] overflow-hidden bg-slate-950 text-slate-100 border border-white/10">
-                {/* Atmospheric Command Header with Real-Time Sync Indicator */}
-                <div className="px-4 sm:px-5 py-3.5 bg-gradient-to-r from-slate-900 via-[#0d1b36] to-slate-900 border-b border-white/10 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="relative rounded-3xl p-[1.5px] bg-gradient-to-br from-blue-200 via-indigo-200 to-emerald-200 dark:from-slate-700 dark:via-indigo-900/60 dark:to-slate-700 shadow-2xl shadow-slate-900/10 dark:shadow-slate-950/60">
+              <div className="rounded-[22px] overflow-hidden bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 border border-slate-200/80 dark:border-slate-700">
+                {/* Command Header with Real-Time Sync Indicator */}
+                <div className="px-4 sm:px-5 py-3.5 bg-slate-50 dark:bg-slate-800/90 border-b border-slate-200 dark:border-slate-700 flex flex-col md:flex-row md:items-center justify-between gap-3">
                   <div className="flex items-center justify-between md:justify-start gap-2.5">
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-400/30 text-emerald-300 text-[10px] font-bold uppercase tracking-wider shrink-0">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/70 border border-emerald-200 dark:border-emerald-700 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold uppercase tracking-wider shrink-0">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400 animate-pulse" />
                         Live
                       </span>
-                      <span className="text-[11px] sm:text-xs text-cyan-200/80 font-mono truncate">
+                      <span className="text-[11px] sm:text-xs text-slate-600 dark:text-slate-300 font-mono truncate">
                         portal.campus.edu/live-activity-preview
                       </span>
                     </div>
@@ -796,27 +796,33 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                       onClick={() => void refreshLivePreview()}
                       disabled={liveSyncing}
                       title="Refresh live activity now"
-                      className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-cyan-300 cursor-pointer disabled:opacity-50 shrink-0"
+                      className="p-1.5 rounded-lg bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-200 dark:border-slate-600 text-slate-700 dark:text-cyan-300 cursor-pointer disabled:opacity-50 shrink-0"
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${liveSyncing ? 'animate-spin' : ''}`} />
                     </button>
                   </div>
 
-                  {/* Distinct Pill Segmented Tab Switcher */}
-                  <div className="grid grid-cols-3 sm:flex items-center gap-1.5 bg-slate-900/90 p-1.5 rounded-2xl border border-white/10">
+                  {/* Pill Segmented Tab Switcher */}
+                  <div className="grid grid-cols-3 sm:flex items-center gap-1.5 bg-slate-100 dark:bg-slate-900 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-700">
                     <button
                       id="live-tab-courses"
                       type="button"
                       onClick={() => handleSelectLiveTab('courses')}
                       className={`px-2.5 sm:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${
                         liveTab === 'courses'
-                          ? 'bg-gradient-to-r from-cyan-500 to-blue-600 text-white shadow-md shadow-cyan-500/25'
-                          : 'text-slate-300 hover:text-white hover:bg-white/5'
+                          ? 'bg-blue-600 text-white shadow-sm'
+                          : 'text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800'
                       }`}
                     >
                       <BookOpen className="w-3.5 h-3.5 shrink-0" />
                       <span>Courses</span>
-                      <span className="px-1.5 py-0.5 rounded-full bg-black/25 text-[10px] font-bold">
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                          liveTab === 'courses'
+                            ? 'bg-white/20 text-white'
+                            : 'bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                        }`}
+                      >
                         {coursesList.length}
                       </span>
                     </button>
@@ -826,13 +832,19 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                       onClick={() => handleSelectLiveTab('submissions')}
                       className={`px-2.5 sm:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${
                         liveTab === 'submissions'
-                          ? 'bg-gradient-to-r from-emerald-500 to-teal-600 text-white shadow-md shadow-emerald-500/25'
-                          : 'text-slate-300 hover:text-white hover:bg-white/5'
+                          ? 'bg-emerald-600 text-white shadow-sm'
+                          : 'text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800'
                       }`}
                     >
                       <Receipt className="w-3.5 h-3.5 shrink-0" />
                       <span>Submissions</span>
-                      <span className="px-1.5 py-0.5 rounded-full bg-black/25 text-[10px] font-bold">
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                          liveTab === 'submissions'
+                            ? 'bg-white/20 text-white'
+                            : 'bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                        }`}
+                      >
                         {stats.totalSubmissions}
                       </span>
                     </button>
@@ -842,13 +854,19 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                       onClick={() => handleSelectLiveTab('feedback')}
                       className={`px-2.5 sm:px-3.5 py-2 rounded-xl text-[11px] sm:text-xs font-semibold transition-all cursor-pointer flex items-center justify-center gap-1.5 whitespace-nowrap ${
                         liveTab === 'feedback'
-                          ? 'bg-gradient-to-r from-violet-500 to-fuchsia-600 text-white shadow-md shadow-violet-500/25'
-                          : 'text-slate-300 hover:text-white hover:bg-white/5'
+                          ? 'bg-indigo-600 text-white shadow-sm'
+                          : 'text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800'
                       }`}
                     >
                       <MessageSquare className="w-3.5 h-3.5 shrink-0" />
                       <span>Feedback</span>
-                      <span className="px-1.5 py-0.5 rounded-full bg-black/25 text-[10px] font-bold">
+                      <span
+                        className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                          liveTab === 'feedback'
+                            ? 'bg-white/20 text-white'
+                            : 'bg-slate-200/80 dark:bg-slate-800 text-slate-700 dark:text-slate-200'
+                        }`}
+                      >
                         {feedbackList.length}
                       </span>
                     </button>
@@ -856,45 +874,45 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                 </div>
 
                 {/* Tab Content Area */}
-                <div className="p-4 sm:p-6 bg-gradient-to-b from-slate-950 via-[#080f1f] to-slate-950 min-h-[260px]">
+                <div className="p-4 sm:p-6 bg-slate-50/70 dark:bg-slate-950 min-h-[260px]">
                   {liveTab === 'courses' && (
                     <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                       {coursesList.map((course) => (
                         <div
                           key={course.id}
-                          className="p-4 rounded-2xl bg-slate-900/80 border border-white/10 hover:border-cyan-400/40 shadow-sm flex flex-col justify-between transition-colors"
+                          className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-blue-400 dark:hover:border-cyan-400 shadow-xs flex flex-col justify-between transition-colors"
                         >
                           <div>
                             <div className="flex items-center justify-between gap-2 mb-2">
-                              <span className="text-xs font-bold text-cyan-300 font-mono px-2 py-0.5 rounded-md bg-cyan-500/10 border border-cyan-400/20">
+                              <span className="text-xs font-bold text-blue-700 dark:text-cyan-300 font-mono px-2 py-0.5 rounded-md bg-blue-50 dark:bg-cyan-950/60 border border-blue-200 dark:border-cyan-700/60">
                                 {course.courseCode || course.code}
                               </span>
-                              <span className="text-[10px] bg-indigo-500/20 text-indigo-200 px-2 py-0.5 rounded-full font-semibold border border-indigo-400/20">
+                              <span className="text-[10px] bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-200 px-2 py-0.5 rounded-full font-semibold border border-indigo-200 dark:border-indigo-700/60">
                                 {course.credits} Credits
                               </span>
                             </div>
-                            <h4 className="text-sm font-bold text-white line-clamp-1">
+                            <h4 className="text-sm font-bold text-slate-900 dark:text-white line-clamp-1">
                               {course.courseName || course.title}
                             </h4>
-                            <p className="text-[11px] text-slate-400 mt-0.5">
+                            <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 font-medium">
                               {course.departmentName || 'Academic Department'}
                             </p>
-                            <p className="text-xs text-slate-300/85 mt-2 line-clamp-2 leading-relaxed">
+                            <p className="text-xs text-slate-700 dark:text-slate-200 mt-2 line-clamp-2 leading-relaxed">
                               {course.description}
                             </p>
                           </div>
-                          <div className="mt-4 pt-3 border-t border-white/10 flex items-center justify-between text-xs">
-                            <span className="text-slate-400 font-medium truncate">
-                              Instructor: <strong className="text-slate-200">{course.facultyName || 'TBA'}</strong>
+                          <div className="mt-4 pt-3 border-t border-slate-200/80 dark:border-slate-700 flex items-center justify-between text-xs">
+                            <span className="text-slate-600 dark:text-slate-300 font-medium truncate">
+                              Instructor: <strong className="text-slate-900 dark:text-white">{course.facultyName || 'TBA'}</strong>
                             </span>
-                            <span className="font-semibold text-cyan-300 shrink-0 ml-2">
+                            <span className="font-bold text-blue-700 dark:text-cyan-300 shrink-0 ml-2">
                               Sem {course.semester || 1}
                             </span>
                           </div>
                         </div>
                       ))}
                       {coursesList.length === 0 && (
-                        <div className="col-span-3 text-center py-10 text-slate-400 text-sm">
+                        <div className="col-span-3 text-center py-10 text-slate-600 dark:text-slate-300 text-sm">
                           No courses added yet. Courses assigned by faculty appear here in real time!
                         </div>
                       )}
@@ -903,13 +921,13 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
 
                   {liveTab === 'submissions' && (
                     <div className="space-y-4">
-                      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-400/20 text-xs">
-                        <span className="text-emerald-200 font-semibold flex items-center gap-2">
-                          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                          Total Submissions Logged: <strong className="text-white font-mono">{stats.totalSubmissions}</strong>
+                      <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-xs">
+                        <span className="text-emerald-800 dark:text-emerald-200 font-semibold flex items-center gap-2">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                          Total Submissions Logged: <strong className="text-slate-900 dark:text-white font-mono">{stats.totalSubmissions}</strong>
                         </span>
-                        <span className="text-[11px] text-emerald-300/80">
-                          Privacy Mode: Subject ID & Receipt ID only (Zero Student PII)
+                        <span className="text-[11px] text-emerald-700 dark:text-emerald-300 font-medium">
+                          Privacy Mode: Subject ID &amp; Receipt ID only (Zero Student PII)
                         </span>
                       </div>
 
@@ -917,37 +935,37 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                         {submissionsList.slice(0, 6).map((sub) => (
                           <div
                             key={sub.id}
-                            className="p-4 rounded-2xl bg-slate-900/80 border border-white/10 hover:border-emerald-400/40 shadow-sm flex flex-col justify-between gap-3 transition-colors"
+                            className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-emerald-400 dark:hover:border-emerald-500 shadow-xs flex flex-col justify-between gap-3 transition-colors"
                           >
                             <div>
                               <div className="flex items-center justify-between gap-2 mb-2.5">
-                                <span className="text-xs font-bold font-mono text-emerald-300 px-2 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-400/25">
+                                <span className="text-xs font-bold font-mono text-emerald-700 dark:text-emerald-300 px-2 py-0.5 rounded-md bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-700/60">
                                   {sub.courseCode}
                                 </span>
-                                <span className="text-[11px] font-mono font-bold text-amber-200 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-400/25 truncate max-w-[140px]">
+                                <span className="text-[11px] font-mono font-bold text-amber-800 dark:text-amber-200 px-2 py-0.5 rounded-md bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-700/60 truncate max-w-[140px]">
                                   #{sub.receiptId}
                                 </span>
                               </div>
-                              <p className="text-[11px] text-cyan-300 font-semibold truncate">
+                              <p className="text-[11px] text-blue-700 dark:text-cyan-300 font-semibold truncate">
                                 {sub.courseName}
                               </p>
-                              <h4 className="text-sm font-bold text-white line-clamp-1 mt-0.5">
+                              <h4 className="text-sm font-bold text-slate-900 dark:text-white line-clamp-1 mt-0.5">
                                 {sub.assignmentTitle}
                               </h4>
                             </div>
 
-                            <div className="pt-2.5 border-t border-white/10 flex items-center justify-between gap-2 text-[11px]">
-                              <span className="text-slate-300 flex items-center gap-1 truncate">
-                                <Clock className="w-3 h-3 text-slate-400 shrink-0" />
+                            <div className="pt-2.5 border-t border-slate-200/80 dark:border-slate-700 flex items-center justify-between gap-2 text-[11px]">
+                              <span className="text-slate-600 dark:text-slate-300 flex items-center gap-1 truncate">
+                                <Clock className="w-3 h-3 text-slate-500 dark:text-slate-300 shrink-0" />
                                 <span className="truncate">{formatLiveTimestamp(sub.submittedAt)}</span>
                               </span>
                               <span
                                 className={`px-2 py-0.5 rounded-full font-bold uppercase text-[10px] shrink-0 ${
                                   sub.status === 'graded'
-                                    ? 'bg-emerald-500/20 text-emerald-300'
+                                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300'
                                     : sub.status === 'late'
-                                    ? 'bg-rose-500/20 text-rose-300'
-                                    : 'bg-blue-500/20 text-blue-300'
+                                    ? 'bg-rose-100 text-rose-800 dark:bg-rose-950/70 dark:text-rose-300'
+                                    : 'bg-blue-100 text-blue-800 dark:bg-blue-950/70 dark:text-blue-300'
                                 }`}
                               >
                                 {sub.status}
@@ -956,7 +974,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                           </div>
                         ))}
                         {submissionsList.length === 0 && (
-                          <div className="col-span-3 text-center py-10 text-slate-400 text-sm">
+                          <div className="col-span-3 text-center py-10 text-slate-600 dark:text-slate-300 text-sm">
                             No submissions recorded yet. As soon as a student submits coursework, its Subject ID, Receipt ID, and timestamp appear here live!
                           </div>
                         )}
@@ -967,10 +985,10 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                   {liveTab === 'feedback' && (
                     <div className="space-y-4">
                       {/* Action Header + Quick Toggle to Give Feedback */}
-                      <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-violet-500/10 border border-violet-400/25">
-                        <div className="text-xs text-violet-100">
-                          <span className="font-bold">Live Faculty & Student Feedback</span>
-                          <span className="text-violet-300/80 ml-2">({feedbackList.length} total entries)</span>
+                      <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-200 dark:border-indigo-800">
+                        <div className="text-xs text-slate-900 dark:text-slate-100">
+                          <span className="font-bold">Live Faculty &amp; Student Feedback</span>
+                          <span className="text-slate-600 dark:text-slate-300 ml-2">({feedbackList.length} total entries)</span>
                         </div>
                         <button
                           id="landing-give-feedback-btn"
@@ -979,7 +997,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                             setFeedbackFormOpen((prev) => !prev);
                             setFbStatus(null);
                           }}
-                          className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-violet-500 to-fuchsia-600 hover:from-violet-400 hover:to-fuchsia-500 text-white text-xs font-bold shadow-md flex items-center gap-1.5 cursor-pointer transition-all"
+                          className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm flex items-center gap-1.5 cursor-pointer transition-colors"
                         >
                           {feedbackFormOpen ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
                           <span>{feedbackFormOpen ? 'Close Form' : 'Give Feedback'}</span>
@@ -990,8 +1008,8 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                         <div
                           className={`p-3 rounded-xl text-xs font-medium border ${
                             fbStatus.type === 'success'
-                              ? 'bg-emerald-500/15 border-emerald-400/30 text-emerald-200'
-                              : 'bg-rose-500/15 border-rose-400/30 text-rose-200'
+                              ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-700 text-emerald-800 dark:text-emerald-200'
+                              : 'bg-rose-50 dark:bg-rose-950/60 border-rose-200 dark:border-rose-700 text-rose-800 dark:text-rose-200'
                           }`}
                         >
                           {fbStatus.text}
@@ -1002,12 +1020,12 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                         <form
                           id="landing-feedback-form"
                           onSubmit={handlePublicFeedbackSubmit}
-                          className="p-4 rounded-2xl bg-slate-900/95 border border-violet-400/30 space-y-3 text-left"
+                          className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 space-y-3 text-left shadow-xs"
                         >
                           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                             {!isAuthenticated && (
                               <div>
-                                <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                                <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-200 mb-1">
                                   Your Name (Optional)
                                 </label>
                                 <input
@@ -1015,19 +1033,19 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                                   value={fbAuthorName}
                                   onChange={(e) => setFbAuthorName(e.target.value)}
                                   placeholder="e.g. Campus Visitor"
-                                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-800 border border-white/10 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500"
+                                  className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                                 />
                               </div>
                             )}
 
                             <div>
-                              <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                              <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-200 mb-1">
                                 Subject / Course
                               </label>
                               <select
                                 value={fbCourseId}
                                 onChange={(e) => setFbCourseId(e.target.value)}
-                                className="w-full px-3 py-2 text-xs rounded-xl bg-slate-800 border border-white/10 text-white focus:outline-none focus:ring-2 focus:ring-violet-500"
+                                className="w-full px-3 py-2 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                               >
                                 <option value="GENERAL">General Portal / Faculty</option>
                                 {coursesList.map((c) => (
@@ -1039,7 +1057,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                             </div>
 
                             <div>
-                              <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                              <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-200 mb-1">
                                 Rating ({fbRating}/5 ★)
                               </label>
                               <div className="flex items-center gap-1 py-1">
@@ -1048,14 +1066,14 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                                     key={star}
                                     type="button"
                                     onClick={() => setFbRating(star)}
-                                    className="p-1 rounded-lg hover:bg-white/10 cursor-pointer"
+                                    className="p-1 rounded-lg hover:bg-amber-50 dark:hover:bg-slate-800 cursor-pointer"
                                     aria-label={`Rate ${star}`}
                                   >
                                     <Star
                                       className={`w-5 h-5 ${
                                         star <= fbRating
                                           ? 'fill-amber-400 text-amber-400'
-                                          : 'text-slate-600'
+                                          : 'text-slate-300 dark:text-slate-600'
                                       }`}
                                     />
                                   </button>
@@ -1065,7 +1083,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                           </div>
 
                           <div>
-                            <label className="block text-[11px] font-semibold text-slate-300 mb-1">
+                            <label className="block text-[11px] font-semibold text-slate-700 dark:text-slate-200 mb-1">
                               Category
                             </label>
                             <div className="flex flex-wrap gap-1.5">
@@ -1081,10 +1099,10 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                                   key={cat.id}
                                   type="button"
                                   onClick={() => setFbCategory(cat.id)}
-                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer ${
+                                  className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors ${
                                     fbCategory === cat.id
-                                      ? 'bg-violet-600 border-violet-500 text-white'
-                                      : 'bg-slate-800 border-white/10 text-slate-300 hover:bg-slate-700'
+                                      ? 'bg-indigo-600 border-indigo-600 text-white'
+                                      : 'bg-slate-50 dark:bg-slate-800 border-slate-300 dark:border-slate-600 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
                                   }`}
                                 >
                                   {cat.label}
@@ -1100,13 +1118,13 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                               value={fbMessage}
                               onChange={(e) => setFbMessage(e.target.value)}
                               placeholder="Write your feedback for faculty or the portal..."
-                              className="w-full p-2.5 text-xs rounded-xl bg-slate-800 border border-white/10 text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500"
+                              className="w-full p-2.5 text-xs rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-600 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                               required
                             />
                           </div>
 
                           {!isAuthenticated && (
-                            <div className="bg-slate-800/70 rounded-xl p-2 border border-white/10">
+                            <div className="bg-slate-50 dark:bg-slate-800/80 rounded-xl p-2 border border-slate-200 dark:border-slate-700">
                               <HumanVerificationBox
                                 compact
                                 resetTrigger={fbResetTrigger}
@@ -1116,19 +1134,19 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                           )}
 
                           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                            <label className="flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
+                            <label className="flex items-center gap-2 text-[11px] text-slate-700 dark:text-slate-200 cursor-pointer">
                               <input
                                 type="checkbox"
                                 checked={fbAnonymous}
                                 onChange={(e) => setFbAnonymous(e.target.checked)}
-                                className="rounded text-violet-500"
+                                className="rounded text-indigo-600"
                               />
                               <span>Post anonymously</span>
                             </label>
                             <button
                               type="submit"
                               disabled={fbSubmitting}
-                              className="px-4 py-2 rounded-xl bg-gradient-to-r from-violet-500 to-fuchsia-600 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                              className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                             >
                               <Send className="w-3.5 h-3.5" />
                               <span>{fbSubmitting ? 'Publishing...' : 'Submit Feedback Live'}</span>
@@ -1142,36 +1160,36 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                         {feedbackList.slice(0, 4).map((fb) => (
                           <div
                             key={fb.id}
-                            className="p-4 rounded-2xl bg-slate-900/80 border border-white/10 hover:border-violet-400/40 shadow-sm flex flex-col justify-between gap-2.5 transition-colors"
+                            className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-indigo-400 dark:hover:border-indigo-500 shadow-xs flex flex-col justify-between gap-2.5 transition-colors"
                           >
                             <div>
                               <div className="flex items-center justify-between gap-2 mb-2">
                                 <div className="flex items-center gap-2 min-w-0">
-                                  <span className="text-[11px] font-bold text-violet-300 px-2 py-0.5 rounded-md bg-violet-500/15 border border-violet-400/25 truncate">
+                                  <span className="text-[11px] font-bold text-indigo-700 dark:text-indigo-200 px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-700/60 truncate">
                                     {fb.courseCode || 'General'}
                                   </span>
-                                  <span className="text-xs font-semibold text-white truncate">
+                                  <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
                                     {fb.authorName}
                                   </span>
                                 </div>
-                                <span className="text-xs font-bold text-amber-300 flex items-center gap-1 shrink-0">
+                                <span className="text-xs font-bold text-amber-600 dark:text-amber-300 flex items-center gap-1 shrink-0">
                                   <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
                                   {fb.rating}/5
                                 </span>
                               </div>
-                              <p className="text-xs text-slate-200 italic bg-black/25 p-3 rounded-xl border border-white/10 leading-relaxed">
+                              <p className="text-xs text-slate-800 dark:text-slate-100 italic bg-slate-50 dark:bg-slate-800/80 p-3 rounded-xl border border-slate-200/80 dark:border-slate-700 leading-relaxed">
                                 &ldquo;{fb.message}&rdquo;
                               </p>
                               {fb.facultyReply && (
-                                <div className="mt-2 p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-400/20 text-[11px] text-emerald-200">
-                                  <strong className="text-emerald-300">Reply ({fb.repliedByName || 'Faculty'}):</strong>{' '}
+                                <div className="mt-2 p-2.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-[11px] text-emerald-900 dark:text-emerald-200">
+                                  <strong className="text-emerald-800 dark:text-emerald-300">Reply ({fb.repliedByName || 'Faculty'}):</strong>{' '}
                                   {fb.facultyReply}
                                 </div>
                               )}
                             </div>
-                            <div className="pt-2 border-t border-white/10 flex items-center justify-between text-[11px] text-slate-400">
+                            <div className="pt-2 border-t border-slate-200/80 dark:border-slate-700 flex items-center justify-between text-[11px] text-slate-600 dark:text-slate-300">
                               <span className="flex items-center gap-1 truncate">
-                                <UserCheck className="w-3 h-3 text-cyan-400 shrink-0" />
+                                <UserCheck className="w-3 h-3 text-blue-600 dark:text-cyan-400 shrink-0" />
                                 {fb.facultyName ? `For ${fb.facultyName}` : 'Campus Feedback'}
                               </span>
                               <span className="shrink-0">{formatLiveTimestamp(fb.createdAt)}</span>
@@ -1179,8 +1197,8 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                           </div>
                         ))}
                         {feedbackList.length === 0 && (
-                          <div className="col-span-2 text-center py-8 text-slate-400 text-sm">
-                            No faculty feedback published yet. Click <strong className="text-violet-300">Give Feedback</strong> above to post the first review!
+                          <div className="col-span-2 text-center py-8 text-slate-600 dark:text-slate-300 text-sm">
+                            No faculty feedback published yet. Click <strong className="text-indigo-700 dark:text-indigo-300">Give Feedback</strong> above to post the first review!
                           </div>
                         )}
                       </div>
