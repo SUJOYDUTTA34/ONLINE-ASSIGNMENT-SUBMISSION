@@ -8,7 +8,7 @@ import { StatusBar, Style } from '@capacitor/status-bar';
 
 export const ANDROID_APK_DOWNLOAD_URL =
   ((import.meta as any).env?.VITE_ANDROID_APK_URL || '').trim() ||
-  'https://online-assignment-submission-n17w.onrender.com/downloads/Scholaris.apk';
+  'https://raw.githubusercontent.com/SUJOYDUTTA34/ONLINE-ASSIGNMENT-SUBMISSION/main/public/downloads/Scholaris.apk';
 
 export const ONBOARDING_SEEN_KEY = 'scholaris_onboarding_seen_v1';
 
