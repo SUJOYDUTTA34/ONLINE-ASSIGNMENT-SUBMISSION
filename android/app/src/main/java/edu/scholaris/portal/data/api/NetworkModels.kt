@@ -22,6 +22,7 @@ data class VerifyCredentialsResponse(
 )
 
 data class SessionStatusResponse(
+    @SerializedName(value = "authenticated", alternate = ["success"])
     val authenticated: Boolean = false,
     val user: UserDto? = null,
     val error: String? = null

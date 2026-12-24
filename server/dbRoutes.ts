@@ -654,9 +654,56 @@ export function createDbRouter(): express.Router {
     return res.json({ success: true, ...status });
   });
 
-  // Session inspection endpoint (verifies Bearer session token)
-  router.get("/auth/session", requireAuth, (req, res) => {
-    return res.json({ success: true, user: req.authUser });
+  router.get("/auth/session", requireAuth, async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    const session = req.authUser!;
+    try {
+      let profile;
+      if (await isMysqlAvailable()) {
+        const [rows]: any = await getDbPool().query(
+          `SELECT u.id, u.name, u.email, u.role, u.status, u.avatar_url AS avatarUrl,
+                  u.department_id AS departmentId, d.name AS departmentName,
+                  u.student_id_number AS studentIdNumber, u.phone, u.joined_date AS joinedDate,
+                  u.two_factor_enabled AS twoFactorEnabled, u.two_factor_method AS twoFactorMethod
+           FROM users u LEFT JOIN departments d ON d.id = u.department_id
+           WHERE u.id = ? LIMIT 1`,
+          [session.id]
+        );
+        profile = rows[0];
+      } else {
+        if (hasMysqlConfig()) return directoryUnavailable(res);
+        profile = getLocalStore().users.find(user => user.id === session.id);
+      }
+
+      if (!profile || profile.status === "inactive" || profile.role !== session.role) {
+        return res.status(401).json({
+          success: false, authenticated: false, error: "Authentication required. Please sign in again.",
+        });
+      }
+
+      // Installed Android apps save this response as their current profile.
+      return res.json({
+        success: true,
+        authenticated: true,
+        user: {
+          ...session,
+          name: profile.name,
+          email: profile.email,
+          status: profile.status,
+          avatarUrl: profile.avatarUrl,
+          departmentId: profile.departmentId,
+          departmentName: profile.departmentName,
+          studentIdNumber: profile.studentIdNumber,
+          employeeIdNumber: profile.employeeIdNumber ?? (profile.role !== "student" ? profile.studentIdNumber : undefined),
+          phone: profile.phone,
+          joinedDate: profile.joinedDate,
+          twoFactorEnabled: Boolean(profile.twoFactorEnabled),
+          twoFactorMethod: normalizeTwoFactorMethodString(profile.twoFactorMethod),
+        },
+      });
+    } catch {
+      return directoryUnavailable(res);
+    }
   });
 
   function scopeBootstrapPayload(payload: any, authUser?: AuthSessionUser) {

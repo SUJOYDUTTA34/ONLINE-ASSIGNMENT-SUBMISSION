@@ -27,8 +27,7 @@ class AuthRepository(context: Context) {
     }
 
     suspend fun checkSessionWithServer(): Boolean = withContext(Dispatchers.IO) {
-        val token = getSessionToken()
-        if (token.isNull_or_blank()) return@withContext false
+        if (getSessionToken().isNullOrBlank()) return@withContext false
 
         try {
             val response = ApiClient.apiService.checkAuthSession()
@@ -38,7 +37,6 @@ class AuthRepository(context: Context) {
                     logout()
                     false
                 } else {
-                    saveSession(body.user, token!!)
                     true
                 }
             } else if (response.code() == 401 || response.code() == 403 || response.code() == 404) {

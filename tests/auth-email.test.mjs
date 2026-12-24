@@ -107,6 +107,36 @@ function mobileLogin(email) {
   return post('/auth/verify-credentials', { identifier: email, password, clientPlatform: 'mobile' });
 }
 
+test('Android session checks keep active users signed in and reject inactive accounts', async () => {
+  const id = 'session-poll';
+  const email = id + '@example.org';
+  await register(id, { studentIdNumber: 'STU-2026-7901' });
+  const { sessionToken } = await mobileLogin(email);
+  assert.ok(sessionToken);
+  const headers = { authorization: `Bearer ${sessionToken}` };
+
+  const response = await localFetch(base + '/auth/session', { headers });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  const { success, authenticated, user } = await response.json();
+  assert.equal(success, true);
+  assert.equal(authenticated, true);
+  assert.equal(user.id, id);
+  assert.equal(user.studentIdNumber, 'STU-2026-7901');
+  assert.equal(user.passwordHash, undefined);
+
+  process.env.DB_HOST = 'unavailable.invalid';
+  try {
+    assert.equal((await localFetch(base + '/auth/session', { headers })).status, 503);
+  } finally {
+    process.env.DB_HOST = '';
+  }
+
+  store.users.find(account => account.id === id).status = 'inactive';
+  assert.equal((await localFetch(base + '/auth/session', { headers })).status, 401);
+  assert.equal((await localFetch(base + '/auth/session')).status, 401);
+});
+
 test('registration rejects a real duplicate and distinguishes a recovery address', async () => {
   await register('existing', { alternateEmail: 'recovery-address@example.org' });
   for (const [email, reason] of [
