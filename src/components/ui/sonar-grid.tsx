@@ -104,6 +104,22 @@ export const SonarGrid: React.FC<SonarGridProps> = ({
       offscreenCtx.fill();
     };
 
+    const isDarkMode = () =>
+      document.documentElement.classList.contains('dark');
+
+    let idleTimeoutId: number | null = null;
+    let isDisposed = false;
+
+    const scheduleRender = () => {
+      if (isDisposed || animationFrameRef.current !== null) return;
+      if (!isVisible || document.visibilityState === 'hidden' || width === 0 || height === 0) return;
+      if (idleTimeoutId !== null) {
+        window.clearTimeout(idleTimeoutId);
+        idleTimeoutId = null;
+      }
+      animationFrameRef.current = requestAnimationFrame(render);
+    };
+
     const resize = () => {
       if (!container || !canvas) return;
       const bRect = container.getBoundingClientRect();
@@ -117,7 +133,8 @@ export const SonarGrid: React.FC<SonarGridProps> = ({
       canvas.style.height = `${height}px`;
 
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      rebuildStaticGrid(document.documentElement.classList.contains('dark'));
+      rebuildStaticGrid(isDarkMode());
+      scheduleRender();
     };
 
     const resizeObserver = new ResizeObserver(() => {
@@ -130,6 +147,12 @@ export const SonarGrid: React.FC<SonarGridProps> = ({
         ? new IntersectionObserver(
             (entries) => {
               isVisible = entries[0]?.isIntersecting ?? true;
+              if (isVisible) {
+                scheduleRender();
+              } else if (idleTimeoutId !== null) {
+                window.clearTimeout(idleTimeoutId);
+                idleTimeoutId = null;
+              }
             },
             { threshold: 0.01 }
           )
@@ -149,6 +172,7 @@ export const SonarGrid: React.FC<SonarGridProps> = ({
         opacity: 1,
         color: ringColor || 'rgba(37, 99, 235, ',
       });
+      scheduleRender();
     };
 
     const handleClick = (e: MouseEvent) => {
@@ -171,20 +195,23 @@ export const SonarGrid: React.FC<SonarGridProps> = ({
       }
     };
 
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible' && isVisible) {
+        scheduleRender();
+      }
+    };
+
     if (enableClick) {
       container.addEventListener('click', handleClick);
     }
     if (enableHover) {
       container.addEventListener('mousemove', handleMouseMove);
     }
+    document.addEventListener('visibilitychange', handleVisibility);
 
-    let idleTimeoutId: number | null = null;
-    const isDarkMode = () =>
-      document.documentElement.classList.contains('dark');
-
-    const render = () => {
-      if (!ctx || width === 0 || height === 0 || !isVisible || document.visibilityState === 'hidden') {
-        animationFrameRef.current = requestAnimationFrame(render);
+    function render() {
+      animationFrameRef.current = null;
+      if (isDisposed || !ctx || width === 0 || height === 0 || !isVisible || document.visibilityState === 'hidden') {
         return;
       }
 
@@ -194,7 +221,6 @@ export const SonarGrid: React.FC<SonarGridProps> = ({
       }
 
       ctx.clearRect(0, 0, width, height);
-      // Draw cached static dot grid in a single blit
       if (offscreenCanvas.width > 0 && offscreenCanvas.height > 0) {
         ctx.drawImage(offscreenCanvas, 0, 0, width, height);
       }
@@ -210,7 +236,15 @@ export const SonarGrid: React.FC<SonarGridProps> = ({
       ) {
         const randomX = width * (0.2 + Math.random() * 0.6);
         const randomY = height * (0.2 + Math.random() * 0.6);
-        addRing(randomX, randomY);
+        ringsRef.current.push({
+          x: randomX,
+          y: randomY,
+          radius: 0,
+          maxRadius: Math.max(width, height) * 0.65 || maxRadius,
+          speed: speed,
+          opacity: 1,
+          color: activeRingBaseColor,
+        });
         lastAmbientTimeRef.current = now;
       }
 
@@ -227,11 +261,12 @@ export const SonarGrid: React.FC<SonarGridProps> = ({
         }
       }
 
-      // Only illuminate dots within active rings' bounding boxes
+      // Batch illuminated dots into 3 opacity buckets for low GPU draw overhead
       if (rings.length > 0) {
         const maxCols = Math.ceil(width / spacing);
         const maxRows = Math.ceil(height / spacing);
         const ringThickness = 36;
+        const buckets: Array<Array<[number, number, number]>> = [[], [], []];
 
         for (const ring of rings) {
           const outer = ring.radius + ringThickness;
@@ -250,15 +285,27 @@ export const SonarGrid: React.FC<SonarGridProps> = ({
               const distFromRingEdge = Math.abs(dist - ring.radius);
               if (distFromRingEdge < ringThickness) {
                 const intensity = (1 - distFromRingEdge / ringThickness) * ring.opacity;
-                if (intensity > 0.05) {
-                  ctx.beginPath();
-                  ctx.arc(dotX, dotY, dotSize + intensity * 1.8, 0, Math.PI * 2);
-                  ctx.fillStyle = `${activeRingBaseColor}${Math.min(0.9, 0.15 + intensity * 0.75)})`;
-                  ctx.fill();
+                if (intensity > 0.08) {
+                  const bucketIdx = intensity > 0.55 ? 2 : intensity > 0.28 ? 1 : 0;
+                  buckets[bucketIdx].push([dotX, dotY, dotSize + intensity * 1.6]);
                 }
               }
             }
           }
+        }
+
+        const bucketAlphas = [0.25, 0.5, 0.8];
+        for (let b = 0; b < 3; b++) {
+          const pts = buckets[b];
+          if (pts.length === 0) continue;
+          ctx.beginPath();
+          for (let p = 0; p < pts.length; p++) {
+            const [x, y, rad] = pts[p];
+            ctx.moveTo(x + rad, y);
+            ctx.arc(x, y, rad, 0, Math.PI * 2);
+          }
+          ctx.fillStyle = `${activeRingBaseColor}${bucketAlphas[b]})`;
+          ctx.fill();
         }
       }
 
@@ -270,7 +317,6 @@ export const SonarGrid: React.FC<SonarGridProps> = ({
         ctx.strokeStyle = `${activeRingBaseColor}${ring.opacity * 0.35})`;
         ctx.stroke();
 
-        // Secondary subtle trailing echo
         if (ring.radius > 20) {
           ctx.beginPath();
           ctx.arc(ring.x, ring.y, Math.max(0, ring.radius - 18), 0, Math.PI * 2);
@@ -280,21 +326,25 @@ export const SonarGrid: React.FC<SonarGridProps> = ({
         }
       }
 
-      // Pause extra frame math cleanly when idle with zero active rings
       if (rings.length === 0) {
-        idleTimeoutId = window.setTimeout(() => {
-          idleTimeoutId = null;
-          animationFrameRef.current = requestAnimationFrame(render);
-        }, 120);
+        if (!prefersReducedMotion && ambientInterval > 0) {
+          const elapsed = Date.now() - lastAmbientTimeRef.current;
+          const waitMs = Math.max(120, ambientInterval - elapsed + 20);
+          idleTimeoutId = window.setTimeout(() => {
+            idleTimeoutId = null;
+            scheduleRender();
+          }, waitMs);
+        }
         return;
       }
 
       animationFrameRef.current = requestAnimationFrame(render);
-    };
+    }
 
-    animationFrameRef.current = requestAnimationFrame(render);
+    scheduleRender();
 
     return () => {
+      isDisposed = true;
       if (idleTimeoutId !== null) {
         window.clearTimeout(idleTimeoutId);
       }
@@ -303,6 +353,7 @@ export const SonarGrid: React.FC<SonarGridProps> = ({
       }
       resizeObserver.disconnect();
       if (intersectionObserver) intersectionObserver.disconnect();
+      document.removeEventListener('visibilitychange', handleVisibility);
       if (enableClick) {
         container.removeEventListener('click', handleClick);
       }

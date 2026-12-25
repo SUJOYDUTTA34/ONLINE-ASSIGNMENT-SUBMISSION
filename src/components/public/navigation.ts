@@ -46,7 +46,17 @@ export function findResource(pathname: string) {
   return resources.find(page => page.path === path);
 }
 
+export function isSectionHash(hash: string): boolean {
+  const normalized = hash.startsWith('#') ? hash.slice(1) : hash;
+  return sections.some(section => section.id === normalized);
+}
+
+export function shouldResetHomeScroll(pathname: string, hash: string): boolean {
+  if (findResource(pathname)) return true;
+  return !isSectionHash(hash);
+}
+
 export function isPublicDestination() {
   return !!findResource(window.location.pathname) ||
-    sections.some(section => window.location.hash === '#' + section.id);
+    isSectionHash(window.location.hash);
 }

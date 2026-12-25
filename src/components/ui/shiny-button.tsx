@@ -57,7 +57,7 @@ export const ShinyButton = React.forwardRef<HTMLButtonElement, ShinyButtonProps>
         'bg-blue-600 hover:bg-blue-700 text-white border border-blue-500/80 shadow-md shadow-blue-600/25 dark:shadow-blue-900/40',
       dark: 'bg-[#18181b] hover:bg-black text-white dark:bg-white dark:text-[#18181b] dark:hover:bg-neutral-100 border border-neutral-800 dark:border-neutral-200 shadow-md shadow-neutral-950/20 dark:shadow-white/10',
       outline:
-        'bg-white/90 hover:bg-white dark:bg-slate-900/90 dark:hover:bg-slate-900 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 shadow-xs hover:border-slate-400 dark:hover:border-slate-600 backdrop-blur-xs',
+        'bg-white hover:bg-slate-50 dark:bg-slate-900 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 shadow-xs hover:border-slate-400 dark:hover:border-slate-600',
       secondary:
         'bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 shadow-xs',
       emerald:
@@ -86,18 +86,10 @@ export const ShinyButton = React.forwardRef<HTMLButtonElement, ShinyButtonProps>
         )}
         {...props}
       >
-        {/* Animated Shimmer Wave Effect */}
+        {/* GPU Hover Shimmer Wave (zero idle animation frames during scroll) */}
         {!disableShimmer && (
-          <motion.span
-            className="absolute inset-0 block pointer-events-none -z-0 -skew-x-12"
-            initial={{ x: '-150%' }}
-            animate={{ x: '150%' }}
-            transition={{
-              repeat: Infinity,
-              repeatDelay: 2.2,
-              duration: shimmerDuration,
-              ease: [0.4, 0, 0.2, 1],
-            }}
+          <span
+            className="absolute inset-0 block pointer-events-none -z-0 -skew-x-12 -translate-x-full group-hover:translate-x-[220%] transition-transform duration-700 ease-out"
             style={{
               background: `linear-gradient(90deg, transparent 0%, ${defaultShimmer} 50%, transparent 100%)`,
             }}

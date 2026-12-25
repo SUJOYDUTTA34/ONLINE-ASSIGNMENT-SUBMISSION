@@ -708,3 +708,23 @@ test('APK download endpoints stream Scholaris.apk directly without redirecting t
     fetchMock.mock.restore();
   }
 });
+
+test('home page refresh resets scroll position to hero top instead of staying mid-page', async () => {
+  const { shouldResetHomeScroll, isSectionHash } = await import('../src/components/public/navigation.ts');
+
+  assert.equal(shouldResetHomeScroll('/', ''), true);
+  assert.equal(shouldResetHomeScroll('/', '#unknown-fragment'), true);
+  assert.equal(shouldResetHomeScroll('/course-enrolment', ''), true);
+
+  assert.equal(isSectionHash('#features'), true);
+  assert.equal(isSectionHash('#how-it-works'), true);
+  assert.equal(isSectionHash('#contact-authority'), true);
+  assert.equal(isSectionHash('#about'), true);
+  assert.equal(shouldResetHomeScroll('/', '#about'), false);
+  assert.equal(shouldResetHomeScroll('/', '#contact-authority'), false);
+
+  const indexHtml = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const mainTsx = readFileSync(new URL('../src/main.tsx', import.meta.url), 'utf8');
+  assert.match(indexHtml, /scrollRestoration\s*=\s*['"]manual['"]/);
+  assert.match(mainTsx, /scrollRestoration\s*=\s*['"]manual['"]/);
+});
