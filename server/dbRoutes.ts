@@ -3106,15 +3106,15 @@ export function createDbRouter(): express.Router {
           `INSERT IGNORE INTO assignments (
             id, course_id, faculty_id, title, description, instructions, max_marks,
             published_at, due_at, allow_late_submission, late_penalty_percent_per_day,
-            allow_resubmission, max_resubmissions, allowed_file_types, max_file_size_mb, status, created_at
-          ) VALUES (?, ?, ?, ?, ?, ?, 100, NOW(), DATE_ADD(NOW(), INTERVAL 30 DAY), 1, 5, 1, 5, ?, 100, 'published', NOW())`,
+            allowed_resubmission, max_resubmissions, allowed_file_types, max_file_size_mb, status, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, 100, NOW(), DATE_ADD(NOW(), INTERVAL 30 DAY), 1, 5, 1, 5, ?, 1, 'published', NOW())`,
           [
             s.assignmentId,
             resolvedCourseId,
             resolvedFacId,
             safeAsgTitle.slice(0, 255),
             `Coursework & assignment submission for ${s.courseName || s.courseCode || "Course"}.`,
-            "Upload your completed coursework document or archive up to 100 MB.",
+            "Upload your completed coursework document or archive (60 KB – 1 MB).",
             JSON.stringify(["all", "pdf", "docx", "zip", "xlsx", "pptx"]),
           ]
         );

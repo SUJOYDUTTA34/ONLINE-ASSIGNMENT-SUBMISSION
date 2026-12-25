@@ -167,7 +167,7 @@ export function sanitizeClientFileName(rawName: string): string {
  */
 export function validateUploadedFile(
   file: { originalname: string; buffer: Buffer; size: number; mimetype?: string },
-  options?: { maxFileSizeMb?: number; allowedTypes?: string[] }
+  options?: { minFileSizeKb?: number; maxFileSizeMb?: number; allowedTypes?: string[] }
 ): { valid: boolean; sanitizedName: string; extension: string; mimeType: string; error?: string } {
   const sanitizedName = sanitizeClientFileName(file.originalname);
   const parts = sanitizedName.split(".");
@@ -248,16 +248,28 @@ export function validateUploadedFile(
     };
   }
 
-  // Enforce Maximum File Size
+  // Enforce Minimum & Maximum File Size
+  const minKb = options?.minFileSizeKb && options.minFileSizeKb > 0 ? options.minFileSizeKb : 0;
   const maxMb = options?.maxFileSizeMb || 100;
-  const maxBytes = maxMb * 1024 * 1024;
-  if (file.size > maxBytes) {
+  if (minKb > 0 && file.size < minKb * 1024) {
     return {
       valid: false,
       sanitizedName,
       extension: ext,
       mimeType: clientMime || "application/octet-stream",
-      error: `File size (${(file.size / (1024 * 1024)).toFixed(2)} MB) exceeds maximum limit of ${maxMb} MB.`,
+      error: `File size (${(file.size / 1024).toFixed(1)} KB) is below the minimum limit of ${minKb} KB (allowed: ${minKb} KB – ${maxMb} MB).`,
+    };
+  }
+
+  const maxBytes = maxMb * 1024 * 1024;
+  if (file.size > maxBytes) {
+    const rangeHint = minKb > 0 ? ` (allowed: ${minKb} KB – ${maxMb} MB)` : "";
+    return {
+      valid: false,
+      sanitizedName,
+      extension: ext,
+      mimeType: clientMime || "application/octet-stream",
+      error: `File size (${(file.size / (1024 * 1024)).toFixed(2)} MB) exceeds maximum limit of ${maxMb} MB${rangeHint}.`,
     };
   }
 
@@ -360,7 +372,7 @@ export async function storeSecureFile(
   user: FileMetadataUser,
   assignment: FileMetadataAssignment,
   submission: FileMetadataSubmission,
-  options?: { maxFileSizeMb?: number; allowedTypes?: string[] }
+  options?: { minFileSizeKb?: number; maxFileSizeMb?: number; allowedTypes?: string[] }
 ): Promise<{ success: boolean; metadata?: FileUploadMetadata; error?: string }> {
   // Ensure private storage exists
   initSecureStorage();

@@ -76,13 +76,13 @@ export const SelectAssignmentModal: React.FC<SelectAssignmentModalProps> = ({
       facultyName: course.facultyName || 'Course Instructor',
       title: `${course.code || course.courseCode} — Coursework & Assignment Submission`,
       description: `Submit assignments, project files, or coursework exercises for ${course.title || course.courseName}.`,
-      instructions: 'Upload your completed coursework document or zip archive up to 100 MB.',
+      instructions: 'Upload your completed coursework document or zip archive (60 KB – 1 MB).',
       publishedAt: new Date().toISOString(),
       createdAt: new Date().toISOString(),
       dueAt: dueDate.toISOString(),
       maxMarks: 100,
       allowedFileTypes: ['all', 'pdf', 'docx', 'zip', 'xlsx', 'pptx'],
-      maxFileSizeMb: 100,
+      maxFileSizeMb: 1,
       allowLateSubmission: true,
       latePenaltyPercentPerDay: 5,
       allowResubmission: true,
@@ -284,7 +284,7 @@ export const SelectAssignmentModal: React.FC<SelectAssignmentModalProps> = ({
                         <span>•</span>
                         <span>Max Marks: {asg.maxMarks}</span>
                         <span>•</span>
-                        <span>Max Size: {asg.maxFileSizeMb || 100} MB</span>
+                        <span>Size: 60 KB – 1 MB</span>
                         <span>•</span>
                         <span className="text-indigo-600 dark:text-indigo-400 font-semibold">
                           Evaluator: {storage.getAssignedFacultyForCourseOrAssignment(asg.courseId, asg.id).primaryName}

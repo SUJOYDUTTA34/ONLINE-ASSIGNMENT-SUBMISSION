@@ -100,7 +100,11 @@ export function apiFirewallMiddleware(
 ) {
   // Hardened HTTP security headers
   res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("X-Frame-Options", "DENY");
+  const isApkDownload =
+    req.path === "/downloads/Scholaris.apk" || req.path === "/api/downloads/Scholaris.apk";
+  if (!isApkDownload) {
+    res.setHeader("X-Frame-Options", "DENY");
+  }
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   res.setHeader("Permissions-Policy", "geolocation=(self), microphone=(), camera=()");
   res.setHeader("X-Permitted-Cross-Domain-Policies", "none");

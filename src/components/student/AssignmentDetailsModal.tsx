@@ -108,10 +108,10 @@ export const AssignmentDetailsModal: React.FC<AssignmentDetailsModalProps> = ({
             </div>
 
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700">
-              <span className="text-slate-400 block mb-1">Max File Size</span>
+              <span className="text-slate-400 block mb-1">Upload Size Limit</span>
               <div className="flex items-center gap-1.5 font-bold text-xs text-slate-900 dark:text-white">
                 <ShieldCheck className="w-4 h-4 text-amber-500" />
-                {assignment.maxFileSizeMb} MB
+                60 KB – 1 MB
               </div>
             </div>
           </div>

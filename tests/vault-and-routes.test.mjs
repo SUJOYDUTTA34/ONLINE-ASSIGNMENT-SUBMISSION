@@ -31,6 +31,7 @@ before(async () => {
   } = await import('../server/fileSecurity.ts'));
 
   const { createDbRouter } = await import('../server/dbRoutes.ts');
+  const { createStudentSubmissionRouter } = await import('../server/submissionUpload.ts');
   const authMod = await import('../server/authSession.ts');
   const attachAuthSession = authMod.attachAuthSession;
   issueSessionToken = authMod.issueSessionToken;
@@ -40,7 +41,7 @@ before(async () => {
   store = (await import('../server/localStore.ts')).getLocalStore();
 
   const app = express();
-  app.use(express.json(), attachAuthSession, createDbRouter());
+  app.use(express.json(), attachAuthSession, createStudentSubmissionRouter(), createDbRouter());
   server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   base = `http://127.0.0.1:${server.address().port}`;
@@ -506,4 +507,204 @@ test('live-activity exposes non-PII courses, submissions with receiptId/courseCo
 
   const delOwn = await api(`/feedback/${stuFbId}`, { method: 'DELETE', token: stuToken });
   assert.equal(delOwn.status, 200);
+});
+
+test('student file upload validation enforces 60 KB minimum and 1 MB maximum on both client and server helpers', async () => {
+  const { validateUploadedFile: validateClientFile } = await import('../src/lib/security.ts');
+  const makePdfBuffer = (byteLength) => {
+    const buf = Buffer.alloc(byteLength, 0x20);
+    buf.write('%PDF-1.4\n', 0, 'utf8');
+    return buf;
+  };
+
+  // Too small (< 60 KB)
+  const smallBuf = makePdfBuffer(30 * 1024);
+  const serverSmall = validateUploadedFile(
+    { originalname: 'tiny.pdf', buffer: smallBuf, size: smallBuf.length, mimetype: 'application/pdf' },
+    { minFileSizeKb: 60, maxFileSizeMb: 1, allowedTypes: ['all'] }
+  );
+  assert.equal(serverSmall.valid, false);
+  assert.match(serverSmall.error, /minimum limit of 60 KB/i);
+
+  const clientSmall = validateClientFile(
+    { name: 'tiny.pdf', size: smallBuf.length, type: 'application/pdf' },
+    ['all'],
+    1,
+    60
+  );
+  assert.equal(clientSmall.valid, false);
+  assert.match(clientSmall.error, /minimum limit of 60 KB/i);
+
+  // Within range (60 KB boundary, mid-range 250 KB, 1 MB boundary)
+  for (const validBytes of [60 * 1024, 250 * 1024, 1024 * 1024]) {
+    const buf = makePdfBuffer(validBytes);
+    const serverOk = validateUploadedFile(
+      { originalname: 'valid.pdf', buffer: buf, size: buf.length, mimetype: 'application/pdf' },
+      { minFileSizeKb: 60, maxFileSizeMb: 1, allowedTypes: ['pdf'] }
+    );
+    assert.equal(serverOk.valid, true, `Expected ${validBytes} bytes valid on server: ${serverOk.error}`);
+
+    const clientOk = validateClientFile(
+      { name: 'valid.pdf', size: validBytes, type: 'application/pdf' },
+      ['pdf'],
+      1,
+      60
+    );
+    assert.equal(clientOk.valid, true, `Expected ${validBytes} bytes valid on client: ${clientOk.error}`);
+  }
+
+  // Too large (> 1 MB, e.g. 2.15 MB)
+  const oversizedBytes = Math.round(2.15 * 1024 * 1024);
+  const oversizedBuf = makePdfBuffer(oversizedBytes);
+  const serverLarge = validateUploadedFile(
+    { originalname: 'sw.pdf', buffer: oversizedBuf, size: oversizedBuf.length, mimetype: 'application/pdf' },
+    { minFileSizeKb: 60, maxFileSizeMb: 1, allowedTypes: ['all'] }
+  );
+  assert.equal(serverLarge.valid, false);
+  assert.match(serverLarge.error, /exceeds maximum limit of 1 MB/i);
+
+  const clientLarge = validateClientFile(
+    { name: 'sw.pdf', size: oversizedBytes, type: 'application/pdf' },
+    ['all'],
+    1,
+    60
+  );
+  assert.equal(clientLarge.valid, false);
+  assert.match(clientLarge.error, /exceeds maximum permitted limit of 1 MB/i);
+
+  // Real HTTP multipart FormData endpoint verification for /api/assignments/:id/submit
+  const stuToken = issueSessionToken({
+    id: 'stu-upload-http',
+    name: 'Upload Tester',
+    email: 'upload.tester@example.org',
+    role: 'student',
+  });
+  const uploadForm = async (form) => {
+    const res = await fetch(`${base}/api/assignments/asg-http-1/submit`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${stuToken}` },
+      body: form,
+    });
+    return { status: res.status, json: await res.json() };
+  };
+
+  // 1. Valid 120 KB PDF upload -> 201 Created
+  const validForm = new FormData();
+  validForm.append('assignmentFile', new Blob([makePdfBuffer(120 * 1024)], { type: 'application/pdf' }), 'valid_120kb.pdf');
+  validForm.append('allowedTypes', JSON.stringify(['all']));
+  const okSingle = await uploadForm(validForm);
+  assert.equal(okSingle.status, 201, okSingle.json?.message);
+  assert.equal(okSingle.json.success, true);
+  assert.equal((await deleteSecureFile(okSingle.json.fileKey)).success, true);
+
+  // 2. Legacy dual fields (assignmentFile + file) -> 201 Created without "Too many files"
+  const dualForm = new FormData();
+  const validBlob = new Blob([makePdfBuffer(120 * 1024)], { type: 'application/pdf' });
+  dualForm.append('assignmentFile', validBlob, 'legacy_dual.pdf');
+  dualForm.append('file', validBlob, 'legacy_dual.pdf');
+  dualForm.append('allowedTypes', JSON.stringify(['pdf']));
+  const okDual = await uploadForm(dualForm);
+  assert.equal(okDual.status, 201, okDual.json?.message);
+  assert.equal((await deleteSecureFile(okDual.json.fileKey)).success, true);
+
+  // 3. Undersized 30 KB PDF upload -> 400 below 60 KB limit
+  const smallForm = new FormData();
+  smallForm.append('assignmentFile', new Blob([smallBuf], { type: 'application/pdf' }), 'tiny_30kb.pdf');
+  const errSmall = await uploadForm(smallForm);
+  assert.equal(errSmall.status, 400);
+  assert.match(errSmall.json.message, /minimum limit of 60 KB/i);
+
+  // 4. Oversized 2.15 MB PDF upload -> 413 exceeds 1 MB limit
+  const bigForm = new FormData();
+  bigForm.append('assignmentFile', new Blob([oversizedBuf], { type: 'application/pdf' }), 'sw.pdf');
+  const errBig = await uploadForm(bigForm);
+  assert.equal(errBig.status, 413);
+  assert.match(errBig.json.message, /exceeds maximum limit of 1 MB/i);
+
+  // 5. Import via URL link manifest -> 201 Created even when under 60 KB
+  const urlForm = new FormData();
+  urlForm.append('submissionSource', 'url');
+  urlForm.append(
+    'assignmentFile',
+    new Blob(['SCHOLARIS ONLINE PROJECT SUBMISSION\nProject Link: https://github.com/test/repo\n'], { type: 'text/plain' }),
+    'cs_301_project_link.txt'
+  );
+  const okUrl = await uploadForm(urlForm);
+  assert.equal(okUrl.status, 201, okUrl.json?.message);
+  assert.equal((await deleteSecureFile(okUrl.json.fileKey)).success, true);
+});
+
+test('APK download endpoints stream Scholaris.apk directly without redirecting to GitHub', async () => {
+  const { createApkDownloadRouter } = await import('../server/apkDownload.ts');
+  const workerMod = await import('../worker.ts');
+  const apkPayload = Buffer.from('PK\x03\x04mock-signed-scholaris-apk-bytes', 'binary');
+
+  const upstreamFetch = async (_url, init) =>
+    new Response(init?.method === 'HEAD' ? null : apkPayload, {
+      status: init?.headers?.Range ? 206 : 200,
+      headers: {
+        'content-length': String(apkPayload.length),
+        'accept-ranges': 'bytes',
+      },
+    });
+
+  // 1. Express /downloads/Scholaris.apk and /api/downloads/Scholaris.apk stream on 200 OK (zero redirect)
+  const apkApp = express();
+  apkApp.use(createApkDownloadRouter({ fetchImpl: upstreamFetch, localFallbackPaths: [] }));
+  const apkServer = apkApp.listen(0, '127.0.0.1');
+  await once(apkServer, 'listening');
+  const apkBase = `http://127.0.0.1:${apkServer.address().port}`;
+
+  try {
+    for (const pathname of ['/downloads/Scholaris.apk', '/api/downloads/Scholaris.apk']) {
+      const res = await fetch(`${apkBase}${pathname}`, { redirect: 'manual' });
+      assert.equal(res.status, 200, `Expected 200 OK for ${pathname}, got ${res.status}`);
+      assert.equal(res.headers.get('location'), null);
+      assert.equal(res.headers.get('content-type'), 'application/vnd.android.package-archive');
+      assert.equal(res.headers.get('content-disposition'), 'attachment; filename="Scholaris.apk"');
+      const body = Buffer.from(await res.arrayBuffer());
+      assert.deepEqual(body, apkPayload);
+
+      const headRes = await fetch(`${apkBase}${pathname}`, { method: 'HEAD', redirect: 'manual' });
+      assert.equal(headRes.status, 200);
+      assert.equal(headRes.headers.get('content-length'), String(apkPayload.length));
+    }
+  } finally {
+    await new Promise((resolve) => apkServer.close(resolve));
+  }
+
+  // 2. Cloudflare worker.ts streams same-origin /downloads/Scholaris.apk on 200 OK without redirecting
+  const fetchMock = mock.method(globalThis, 'fetch', upstreamFetch);
+  let assetCalled = false;
+  const fakeEnv = {
+    ASSETS: {
+      fetch: async (req) => {
+        assetCalled = true;
+        return new Response(`asset:${new URL(req.url).pathname}`, { status: 200 });
+      },
+    },
+  };
+
+  try {
+    const workerRes = await workerMod.default.fetch(
+      new Request('https://online-assignment-submission.sujoydutta830.workers.dev/downloads/Scholaris.apk'),
+      fakeEnv
+    );
+    assert.equal(workerRes.status, 200);
+    assert.equal(workerRes.headers.get('location'), null);
+    assert.equal(workerRes.headers.get('content-type'), 'application/vnd.android.package-archive');
+    assert.equal(workerRes.headers.get('content-disposition'), 'attachment; filename="Scholaris.apk"');
+    assert.equal(assetCalled, false);
+    const streamed = Buffer.from(await workerRes.arrayBuffer());
+    assert.deepEqual(streamed, apkPayload);
+
+    const staticRes = await workerMod.default.fetch(
+      new Request('https://online-assignment-submission.sujoydutta830.workers.dev/'),
+      fakeEnv
+    );
+    assert.equal(assetCalled, true);
+    assert.equal(await staticRes.text(), 'asset:/');
+  } finally {
+    fetchMock.mock.restore();
+  }
 });

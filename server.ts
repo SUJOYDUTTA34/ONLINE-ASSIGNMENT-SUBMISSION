@@ -6,7 +6,7 @@ import { createServer as createViteServer } from "vite";
 import nodemailer from "nodemailer";
 import multer from "multer";
 import fs from "fs";
-import { LATEST_ANDROID_APK } from "./src/lib/androidRelease";
+import { createApkDownloadRouter } from "./server/apkDownload";
 import {
   initSecureStorage,
   storeSecureFile,
@@ -18,6 +18,7 @@ import {
 } from "./server/fileSecurity";
 import { testDbConnection } from "./server/db";
 import { createDbRouter } from "./server/dbRoutes";
+import { createStudentSubmissionRouter } from "./server/submissionUpload";
 import { createEmailRouter } from "./server/emailRoutes";
 import { sendHtmlEmail, isEmailConfigured, getEmailProviderName } from "./server/emailService";
 import { apiFirewallMiddleware } from "./server/securityFirewall";
@@ -119,12 +120,12 @@ async function startServer() {
     res.json({ message: "Email sent successfully", provider: result.provider });
   });
 
-  // Configure multer memory storage with 100MB max cap
+  // Configure multer memory storage with 100MB max cap for faculty/admin materials
   const storageUpload = multer.memoryStorage();
   const upload = multer({
     storage: storageUpload,
     limits: {
-      fileSize: 100 * 1024 * 1024, // 100 MB limit
+      fileSize: 100 * 1024 * 1024, // 100 MB limit for faculty/admin uploads
       files: 1,
     },
   });
@@ -143,127 +144,7 @@ async function startServer() {
   // =========================================================================
 
   // 1. Secure Assignment Submission File Upload: POST /api/assignments/:assignmentId/submit
-  app.post(
-    "/api/assignments/:assignmentId/submit",
-    requireAuth,
-    (req, res, next) => {
-      upload.single("assignmentFile")(req as any, res as any, (err: any) => {
-        if (err instanceof multer.MulterError) {
-          if (err.code === "LIMIT_FILE_SIZE") {
-            return res.status(413).json({
-              success: false,
-              message: "File size exceeds the permitted server limit (max 100 MB).",
-            });
-          }
-          return res.status(400).json({
-            success: false,
-            message: `File upload error: ${err.message}`,
-          });
-        } else if (err) {
-          return res.status(400).json({
-            success: false,
-            message: `Upload initialization failed: ${err.message}`,
-          });
-        }
-        next();
-      });
-    },
-    async (req, res) => {
-      try {
-        if (!req.file) {
-          return res.status(400).json({
-            success: false,
-            message: "No coursework file was provided in the upload request.",
-          });
-        }
-
-        const assignmentId = req.params.assignmentId;
-        const body = req.body || {};
-
-        const authUser = req.authUser!;
-        // Extract identity strictly from verified server session token
-        const userMeta = {
-          id: authUser.id,
-          name: authUser.name || body.userName || "Student",
-          email: authUser.email || body.userEmail || "",
-          role: authUser.role,
-          studentIdNumber: body.studentIdNumber || "",
-        };
-
-        const assignmentMeta = {
-          id: assignmentId,
-          title: body.assignmentTitle || "",
-          courseId: body.courseId || "",
-          courseCode: body.courseCode || "",
-          courseName: body.courseName || "",
-        };
-
-        const submissionMeta = {
-          id: body.submissionId || `sub-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`,
-          receiptId:
-            body.receiptId ||
-            `REC-${Date.now().toString(36).toUpperCase()}-${crypto.randomBytes(2).toString("hex").toUpperCase()}`,
-          version: Number(body.version) || 1,
-        };
-
-        const maxFileSizeMb = Number(body.maxFileSizeMb) || 100;
-        let allowedTypes: string[] | undefined = undefined;
-        if (body.allowedTypes) {
-          try {
-            allowedTypes = Array.isArray(body.allowedTypes)
-              ? body.allowedTypes
-              : JSON.parse(body.allowedTypes);
-          } catch {
-            allowedTypes = String(body.allowedTypes).split(",").map((s) => s.trim());
-          }
-        }
-
-        // Store file in private vault with comprehensive validation
-        const result = await storeSecureFile(
-          {
-            originalname: req.file.originalname,
-            buffer: req.file.buffer,
-            size: req.file.size,
-            mimetype: req.file.mimetype,
-          },
-          userMeta,
-          assignmentMeta,
-          submissionMeta,
-          { maxFileSizeMb, allowedTypes }
-        );
-
-        if (!result.success || !result.metadata) {
-          return res.status(400).json({
-            success: false,
-            message: result.error || "File security validation failed.",
-          });
-        }
-
-        const metadata = result.metadata;
-
-        return res.status(201).json({
-          success: true,
-          message: "Coursework file verified and securely stored in private vault.",
-          fileKey: metadata.fileKey,
-          storedFilename: metadata.fileKey,
-          filename: metadata.originalFilename,
-          fileSize: metadata.fileSizeFormatted,
-          mimeType: metadata.mimeType,
-          submissionId: metadata.submission.id,
-          receiptId: metadata.submission.receiptId,
-          sha256Hash: metadata.sha256Hash,
-          uploadTime: metadata.uploadTime,
-          metadata,
-        });
-      } catch (error) {
-        console.error("[FileSecurity] Error during submission processing:", error);
-        return res.status(500).json({
-          success: false,
-          message: "Internal error processing file upload. Please try again.",
-        });
-      }
-    }
-  );
+  app.use(createStudentSubmissionRouter());
 
   // 2. Course Materials & General File Upload: POST /api/files/upload
   app.post(
@@ -488,18 +369,15 @@ async function startServer() {
     });
   });
 
+  // Stream Android APK directly on 200 OK (no 302 redirect to GitHub)
+  app.use(createApkDownloadRouter());
+
   // Catch-all 404 handler for undefined /api/* routes
   app.all("/api/*", (req, res) => {
     return res.status(404).json({
       success: false,
       error: `API route ${req.method} ${req.originalUrl} not found.`,
     });
-  });
-
-  // Keep old bookmarks working without serving a bundled or debug APK.
-  app.get("/downloads/Scholaris.apk", (_req, res) => {
-    res.setHeader("Cache-Control", "no-store");
-    return res.redirect(302, process.env.FALLBACK_ANDROID_APK_URL || LATEST_ANDROID_APK);
   });
 
   // Vite middleware for development

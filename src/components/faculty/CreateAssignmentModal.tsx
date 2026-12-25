@@ -71,7 +71,7 @@ export const CreateAssignmentModal: React.FC<CreateAssignmentModalProps> = ({
     initialAssignment?.allowedFileTypes || ['all', 'pdf', 'docx', 'zip']
   );
 
-  const [maxFileSizeMb, setMaxFileSizeMb] = useState(initialAssignment?.maxFileSizeMb || 25);
+  const [maxFileSizeMb, setMaxFileSizeMb] = useState(Math.min(1, initialAssignment?.maxFileSizeMb || 1));
 
   // Late Policy
   const [allowLateSubmission, setAllowLateSubmission] = useState(
@@ -451,18 +451,14 @@ export const CreateAssignmentModal: React.FC<CreateAssignmentModalProps> = ({
 
             <div className="pt-2">
               <label className="block text-slate-500 dark:text-slate-400 mb-1">
-                Maximum File Size Limit:
+                File Size Limit (Student Uploads):
               </label>
               <select
                 value={maxFileSizeMb}
                 onChange={(e) => setMaxFileSizeMb(Number(e.target.value))}
-                className="w-full sm:w-48 px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
+                className="w-full sm:w-56 px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
               >
-                <option value={5}>5 MB (Text/Code)</option>
-                <option value={10}>10 MB (Documents)</option>
-                <option value={25}>25 MB (Standard)</option>
-                <option value={50}>50 MB (Media / Large Zips)</option>
-                <option value={100}>100 MB (Enterprise)</option>
+                <option value={1}>60 KB – 1 MB (Standard)</option>
               </select>
             </div>
           </div>

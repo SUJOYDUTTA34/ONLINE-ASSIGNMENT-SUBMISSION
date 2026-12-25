@@ -1,4 +1,5 @@
-import { Download, Smartphone } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Download, Loader2, Smartphone } from 'lucide-react';
 import { ANDROID_APK_DOWNLOAD_URL, isNativeMobileApp, openExternalUrl } from '../../lib/mobile';
 
 interface AndroidDownloadLinkProps {
@@ -8,17 +9,30 @@ interface AndroidDownloadLinkProps {
 
 export function AndroidDownloadLink({ placement, onDownload }: AndroidDownloadLinkProps) {
   const inHero = placement === 'hero';
+  const [downloading, setDownloading] = useState(false);
+
+  useEffect(() => {
+    if (!downloading) return;
+    const timer = window.setTimeout(() => setDownloading(false), 3500);
+    return () => window.clearTimeout(timer);
+  }, [downloading]);
+
+  const resolvedDownloadUrl =
+    ANDROID_APK_DOWNLOAD_URL.startsWith('/') && isNativeMobileApp()
+      ? `https://online-assignment-submission.sujoydutta830.workers.dev${ANDROID_APK_DOWNLOAD_URL}`
+      : ANDROID_APK_DOWNLOAD_URL;
 
   return (
     <a
       id={inHero ? 'hero-download-android-apk-btn' : 'mobile-nav-download-apk-btn'}
-      href={ANDROID_APK_DOWNLOAD_URL}
+      href={resolvedDownloadUrl}
       download="Scholaris.apk"
       onClick={(event) => {
+        setDownloading(true);
         if (isNativeMobileApp()) {
           // Let the browser handle the APK download outside the app's WebView.
           event.preventDefault();
-          void openExternalUrl(event.currentTarget.href);
+          void openExternalUrl(resolvedDownloadUrl);
         }
         onDownload?.();
       }}
@@ -29,8 +43,15 @@ export function AndroidDownloadLink({ placement, onDownload }: AndroidDownloadLi
       }`}
     >
       {!inHero && <Smartphone aria-hidden="true" className="size-3.5 shrink-0 text-emerald-400" />}
-      <span>Download Android App</span>
-      <Download aria-hidden="true" className={inHero ? 'size-3.5 shrink-0' : 'size-3 shrink-0 text-slate-300'} />
+      <span>{downloading ? 'Starting Download…' : 'Download Android App'}</span>
+      {downloading ? (
+        <Loader2
+          aria-hidden="true"
+          className={`${inHero ? 'size-3.5 shrink-0' : 'size-3 shrink-0 text-slate-300'} animate-spin`}
+        />
+      ) : (
+        <Download aria-hidden="true" className={inHero ? 'size-3.5 shrink-0' : 'size-3 shrink-0 text-slate-300'} />
+      )}
     </a>
   );
 }

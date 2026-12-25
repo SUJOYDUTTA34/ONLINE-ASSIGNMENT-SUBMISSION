@@ -614,7 +614,8 @@ export function sanitizeFileName(fileName: string): string {
 export function validateUploadedFile(
   file: { name: string; size: number; type?: string },
   allowedTypes: string[],
-  maxSizeMb: number
+  maxSizeMb: number,
+  minSizeKb = 0
 ): { valid: boolean; sanitizedName: string; error?: string } {
   const sanitizedName = sanitizeFileName(file.name);
   const ext = sanitizedName.split('.').pop()?.toLowerCase() || '';
@@ -646,13 +647,23 @@ export function validateUploadedFile(
     };
   }
 
-  // 3. Size validation
-  const maxBytes = maxSizeMb * 1024 * 1024;
-  if (file.size > maxBytes) {
+  // 3. Size validation (optional minimum KB + maximum MB)
+  const minBytes = minSizeKb > 0 ? minSizeKb * 1024 : 0;
+  if (minBytes > 0 && file.size < minBytes) {
     return {
       valid: false,
       sanitizedName,
-      error: `File size (${(file.size / (1024 * 1024)).toFixed(2)} MB) exceeds maximum permitted limit of ${maxSizeMb} MB.`,
+      error: `File size (${(file.size / 1024).toFixed(1)} KB) is below the minimum limit of ${minSizeKb} KB (allowed: ${minSizeKb} KB – ${maxSizeMb} MB).`,
+    };
+  }
+
+  const maxBytes = maxSizeMb * 1024 * 1024;
+  if (file.size > maxBytes) {
+    const rangeHint = minSizeKb > 0 ? ` (allowed: ${minSizeKb} KB – ${maxSizeMb} MB)` : '';
+    return {
+      valid: false,
+      sanitizedName,
+      error: `File size (${(file.size / (1024 * 1024)).toFixed(2)} MB) exceeds maximum permitted limit of ${maxSizeMb} MB${rangeHint}.`,
     };
   }
 

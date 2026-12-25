@@ -47,6 +47,17 @@ import {
   ScanText,
 } from 'lucide-react';
 
+const STUDENT_MIN_FILE_SIZE_KB = 60;
+const STUDENT_MAX_FILE_SIZE_MB = 1;
+
+function formatBytesForUi(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 KB';
+  if (bytes < 1024 * 1024) {
+    return `${(bytes / 1024).toFixed(bytes < 10 * 1024 ? 1 : 0)} KB`;
+  }
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 interface SubmitAssignmentModalProps {
   assignment: Assignment | null;
   isOpen: boolean;
@@ -183,7 +194,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
   }, [pastSubmissions, searchQuery]);
 
   // Validation
-  const validateFile = (selectedFile: File): boolean => {
+  const validateFile = (selectedFile: File, enforceSizeRange = true): boolean => {
     setError(null);
     if (!selectedFile) {
       setError('Please select an assignment file.');
@@ -193,9 +204,12 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
       setError('File is empty or corrupted. Please select a valid document.');
       return false;
     }
-    const maxMb = assignment?.maxFileSizeMb || 100;
+    const maxMb = enforceSizeRange
+      ? Math.min(STUDENT_MAX_FILE_SIZE_MB, assignment?.maxFileSizeMb || STUDENT_MAX_FILE_SIZE_MB)
+      : assignment?.maxFileSizeMb || STUDENT_MAX_FILE_SIZE_MB;
+    const minKb = enforceSizeRange ? STUDENT_MIN_FILE_SIZE_KB : 0;
     const allowedTypes = assignment?.allowedFileTypes || [];
-    const validation = validateUploadedFile(selectedFile, allowedTypes, maxMb);
+    const validation = validateUploadedFile(selectedFile, allowedTypes, maxMb, minKb);
     if (!validation.valid) {
       setError(validation.error || 'Selected file failed security validation.');
       return false;
@@ -203,8 +217,8 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
     return true;
   };
 
-  const handleFileSelect = (selected: File) => {
-    if (validateFile(selected)) {
+  const handleFileSelect = (selected: File, enforceSizeRange = true) => {
+    if (validateFile(selected, enforceSizeRange)) {
       setFile(selected);
       setSelectedExistingId(null);
       if (selected.size <= 120 * 1024) {
@@ -299,6 +313,9 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
         setError('Please select an assignment file to submit.');
         return;
       }
+      if (activeTab === 'upload' && !validateFile(file, true)) {
+        return;
+      }
     }
 
     if (isLate && !assignment.allowLateSubmission) {
@@ -354,7 +371,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
 
       const formData = new FormData();
       formData.append('assignmentFile', effectiveFile);
-      formData.append('file', effectiveFile);
+      formData.append('submissionSource', activeTab);
       formData.append('assignmentId', assignment.id);
       formData.append('userId', user.id);
       formData.append('studentId', user.id);
@@ -367,7 +384,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
       formData.append('courseId', assignment.courseId);
       formData.append('courseCode', assignment.courseCode);
       formData.append('courseName', assignment.courseName);
-      formData.append('maxFileSizeMb', String(assignment.maxFileSizeMb || 100));
+      formData.append('maxFileSizeMb', String(STUDENT_MAX_FILE_SIZE_MB));
       formData.append('allowedTypes', JSON.stringify(assignment.allowedFileTypes || []));
 
       targetProgressRef.current = 42;
@@ -458,7 +475,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
           fileMetadata: serverMetadata,
           fileSize:
             serverMetadata?.fileSizeFormatted ||
-            `${(effectiveFile.size / (1024 * 1024)).toFixed(2)} MB`,
+            formatBytesForUi(effectiveFile.size),
           fileType:
             serverMetadata?.mimeType ||
             effectiveFile.type ||
@@ -497,7 +514,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
         name: effectiveFile.name,
         size:
           serverMetadata?.fileSizeFormatted ||
-          `${(effectiveFile.size / (1024 * 1024)).toFixed(2)} MB`,
+          formatBytesForUi(effectiveFile.size),
         id: submission.receiptId || submission.id,
         fileKey: storedFilename,
         mimeType: serverMetadata?.mimeType || effectiveFile.type,
@@ -586,7 +603,8 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
   const canAttachScannedText = isNativeMobileApp() && validateUploadedFile(
     { name: 'scanned-coursework.txt', size: 1, type: 'text/plain' },
     assignment.allowedFileTypes || [],
-    assignment.maxFileSizeMb || 100,
+    STUDENT_MAX_FILE_SIZE_MB,
+    0,
   ).valid;
 
   const assignedEvaluator = storage.getAssignedFacultyForCourseOrAssignment(
@@ -600,7 +618,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
         <DocumentScanner
           onClose={() => setScannerOpen(false)}
           onAttach={(text) => {
-            handleFileSelect(new File([text], 'scanned-coursework.txt', { type: 'text/plain' }));
+            handleFileSelect(new File([text], 'scanned-coursework.txt', { type: 'text/plain' }), false);
             setScannerOpen(false);
           }}
         />
@@ -616,7 +634,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
 
       <div
         id="submit-assignment-modal-backdrop"
-        className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-xs overflow-y-auto"
+        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-2 sm:p-4 bg-black/70 backdrop-blur-xs"
       >
         <div
           className="fixed inset-0"
@@ -628,12 +646,12 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
 
         <Card
           id="submit-assignment-dialog"
-          className="relative z-10 w-full max-w-xl max-h-[calc(100dvh-var(--app-safe-top)-var(--app-safe-bottom)-1.5rem)] overflow-y-auto rounded-3xl shadow-2xl border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950"
+          className="relative z-10 w-full max-w-xl max-h-[calc(100dvh-var(--app-safe-top)-var(--app-safe-bottom)-1rem)] flex flex-col overflow-hidden rounded-2xl sm:rounded-3xl shadow-2xl border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-950"
         >
-          <CardContent className="p-4 sm:p-6 lg:p-8 h-full overflow-y-auto">
+          <CardContent className="flex flex-col flex-1 min-h-0 p-0">
             {/* Success State */}
             {isSuccess && submittedFile ? (
-              <div className="text-center space-y-5 py-2">
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 lg:p-8 text-center space-y-5">
                 <div className="w-14 h-14 bg-emerald-100 dark:bg-emerald-950/80 text-emerald-600 dark:text-emerald-400 rounded-2xl flex items-center justify-center mx-auto shadow-inner">
                   <CheckCircle2 className="w-8 h-8" />
                 </div>
@@ -802,7 +820,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
               </div>
             ) : isUploading ? (
               /* Loading State */
-              <div className="py-10 text-center space-y-5">
+              <div className="flex-1 min-h-0 overflow-y-auto p-6 sm:p-10 text-center space-y-5 flex flex-col items-center justify-center">
                 <div className="w-14 h-14 border-3 border-neutral-900 dark:border-white border-t-transparent rounded-full animate-spin mx-auto" />
                 <div className="space-y-1">
                   <p className="text-base font-semibold text-neutral-900 dark:text-neutral-100">
@@ -825,10 +843,10 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
               </div>
             ) : (
               /* Main Submission Form in 21st.dev Theme */
-              <form onSubmit={handleInitialSubmitClick}>
-                {/* Header Row */}
-                <div className="flex items-start justify-between mb-5 sm:mb-6">
-                  <div className="flex gap-3 sm:gap-4 flex-1">
+              <form onSubmit={handleInitialSubmitClick} className="flex flex-col flex-1 min-h-0">
+                {/* Pinned Header Row */}
+                <div className="flex items-start justify-between gap-3 px-4 pt-4 pb-3 sm:px-6 sm:pt-5 sm:pb-4 border-b border-neutral-100 dark:border-neutral-800 shrink-0">
+                  <div className="flex gap-3 sm:gap-4 flex-1 min-w-0">
                     <div className="w-10 h-10 sm:w-12 sm:h-12 bg-neutral-900 dark:bg-neutral-800 text-white rounded-2xl flex items-center justify-center shrink-0 shadow-xs">
                       <UploadCloud className="w-5 h-5 sm:w-6 sm:h-6" />
                     </div>
@@ -844,7 +862,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
                           Max: {assignment.maxMarks} Points
                         </span>
                       </div>
-                      <h1 className="text-base sm:text-lg font-semibold text-neutral-900 dark:text-neutral-100 truncate">
+                      <h1 className="text-sm sm:text-lg font-semibold text-neutral-900 dark:text-neutral-100 truncate">
                         {assignment.title}
                       </h1>
                       <p className="text-neutral-600 dark:text-neutral-400 text-xs sm:text-sm leading-relaxed font-normal mt-0.5 line-clamp-2">
@@ -854,16 +872,20 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
                     </div>
                   </div>
                   <Button
+                    type="button"
                     variant="ghost"
                     size="icon"
                     onClick={onClose}
                     disabled={isUploading}
-                    className="text-neutral-400 hover:text-neutral-600 dark:text-neutral-500 dark:hover:text-neutral-300 -mt-2 -mr-2 shrink-0"
+                    aria-label="Close submission dialog"
+                    className="text-neutral-400 hover:text-neutral-600 dark:text-neutral-500 dark:hover:text-neutral-300 -mt-1 -mr-1 shrink-0 min-h-10 min-w-10"
                   >
                     <X className="w-5 h-5" />
                   </Button>
                 </div>
 
+                {/* Single Scrollable Body */}
+                <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 space-y-4">
                 {/* Tabs */}
                 <Tabs
                   value={activeTab}
@@ -871,7 +893,6 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
                     setActiveTab(v as any);
                     setError(null);
                   }}
-                  className="mb-5 sm:mb-6"
                 >
                   <TabsList className="grid w-full grid-cols-3 rounded-xl p-1 bg-neutral-100 dark:bg-neutral-800">
                     <TabsTrigger
@@ -914,26 +935,26 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
                         onDragLeave={handleDragLeave}
                         onDrop={handleDrop}
                         onClick={() => fileInputRef.current?.click()}
-                        className={`border-2 border-dashed rounded-2xl p-6 sm:p-8 text-center transition-all cursor-pointer ${
+                        className={`border-2 border-dashed rounded-2xl p-4 sm:p-7 text-center transition-all cursor-pointer ${
                           isDragging
                             ? 'border-blue-500 bg-blue-50/50 dark:bg-blue-950/20 scale-[1.01]'
                             : 'border-neutral-200 dark:border-neutral-700 hover:border-neutral-400 dark:hover:border-neutral-600 bg-neutral-50/50 dark:bg-neutral-900/40'
                         }`}
                       >
-                        <div className="w-12 h-12 bg-neutral-100 dark:bg-neutral-800 rounded-full flex items-center justify-center mx-auto mb-3 text-neutral-600 dark:text-neutral-300">
+                        <div className="w-11 h-11 bg-neutral-100 dark:bg-neutral-800 rounded-full flex items-center justify-center mx-auto mb-2.5 text-neutral-600 dark:text-neutral-300">
                           <Upload className="w-5 h-5" />
                         </div>
-                        <p className="text-sm font-medium text-neutral-800 dark:text-neutral-200 mb-1">
-                          Choose a coursework file or drag & drop here
+                        <p className="text-xs sm:text-sm font-medium text-neutral-800 dark:text-neutral-200 mb-1">
+                          Choose a coursework file or drag &amp; drop
                         </p>
-                        <p className="text-xs text-neutral-500 dark:text-neutral-400 mb-3">
-                          PDF, DOCX, ZIP, PPT, code, images up to 100MB
+                        <p className="text-[11px] sm:text-xs text-neutral-500 dark:text-neutral-400 mb-3">
+                          PDF, DOCX, ZIP, PPT, code, images • Limit: 60 KB – 1 MB
                         </p>
                         <Button
                           type="button"
                           variant="outline"
                           size="sm"
-                          className="rounded-xl text-xs font-semibold"
+                          className="rounded-xl text-xs font-semibold min-h-9"
                         >
                           Browse Files
                         </Button>
@@ -949,7 +970,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
                               {file.name}
                             </p>
                             <p className="text-[11px] text-neutral-500 dark:text-neutral-400">
-                              {(file.size / (1024 * 1024)).toFixed(2)} MB • Ready to submit
+                              {formatBytesForUi(file.size)} • Ready to submit
                             </p>
                           </div>
                         </div>
@@ -961,9 +982,11 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
                             setFile(null);
                             setFileDataUrl(null);
                             setSelectedExistingId(null);
+                            if (fileInputRef.current) fileInputRef.current.value = '';
                           }}
-                          className="text-neutral-400 hover:text-red-500 rounded-lg shrink-0"
+                          className="text-neutral-400 hover:text-red-500 rounded-lg shrink-0 min-h-10 min-w-10"
                           title="Remove file"
+                          aria-label="Remove selected file"
                         >
                           <Trash2 className="w-4 h-4" />
                         </Button>
@@ -993,7 +1016,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
                       <Label className="text-[11px] text-neutral-500 dark:text-neutral-400 mb-1.5 block">
                         Platform / Format
                       </Label>
-                      <div className="grid grid-cols-4 gap-2">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                         {[
                           { id: 'github', label: 'GitHub' },
                           { id: 'gdrive', label: 'Google Drive' },
@@ -1080,7 +1103,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
                 </Tabs>
 
                 {/* Submission Configuration Controls */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 mb-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
                   <div className="space-y-1.5">
                     <Label className="text-xs font-medium text-neutral-700 dark:text-neutral-300">
                       Submission Mode
@@ -1121,109 +1144,113 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
 
                 {/* Deadline Notice Pill */}
                 <div
-                  className={`p-3 rounded-xl border text-xs flex items-center justify-between gap-2 mb-4 ${
+                  className={`p-3 rounded-xl border text-xs flex items-center justify-between gap-2.5 ${
                     isLate
                       ? 'bg-amber-50 dark:bg-amber-950/30 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-300'
                       : 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800 text-emerald-900 dark:text-emerald-300'
                   }`}
                 >
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
                     {isLate ? (
                       <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
                     ) : (
                       <Clock className="w-4 h-4 text-emerald-600 shrink-0" />
                     )}
-                    <span className="font-medium text-xs">
+                    <span className="font-medium text-xs leading-snug">
                       {isLate
                         ? `Late by ${lateDays} day(s) (Penalty: -${penaltyPercent}%)`
-                        : `On-time submission window active (Due: ${new Date(
+                        : `On-time window active (Due: ${new Date(
                             assignment.dueAt
                           ).toLocaleDateString()})`}
                     </span>
                   </div>
-                  <span className="text-[10px] font-semibold uppercase tracking-wider opacity-80">
+                  <span className="shrink-0 whitespace-nowrap px-2 py-0.5 rounded-full bg-white/70 dark:bg-black/25 text-[10px] font-bold uppercase tracking-wider">
                     {isLate ? 'Late Notice' : 'On-Time'}
                   </span>
                 </div>
 
                 {/* Comments / Notes */}
-                <div className="space-y-1.5 mb-4">
-                  <Label className="text-xs font-medium text-neutral-700 dark:text-neutral-300">
+                <div className="space-y-1.5">
+                  <Label htmlFor="submission-comments" className="text-xs font-medium text-neutral-700 dark:text-neutral-300">
                     Notes / Explanation for Faculty (Optional)
                   </Label>
-                  <Input
+                  <textarea
+                    id="submission-comments"
+                    rows={2}
                     value={comments}
                     onChange={(e) => setComments(e.target.value)}
-                    placeholder="Provide any additional comments or notes regarding your submission..."
-                    className="rounded-xl h-10 text-xs"
+                    placeholder="Add optional notes or comments for your instructor..."
+                    className="w-full px-3 py-2 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-transparent text-sm sm:text-xs text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-400 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 resize-y"
                   />
                 </div>
 
                 {/* Pre-Submit Assigned Reviewing Faculty Banner */}
                 <div
                   id="assigned-evaluator-preview"
-                  className="mb-5 p-3.5 rounded-xl bg-blue-50/80 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-900/60 flex items-center justify-between gap-3"
+                  className="p-3.5 rounded-xl bg-blue-50/80 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-900/60 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
+                    <div className="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
                       <GraduationCap className="w-4 h-4" />
                     </div>
                     <div className="min-w-0">
                       <span className="block text-[10px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">
-                        Assigned Evaluator (Who Will Review This Submission)
+                        Assigned Evaluator (Reviewer)
                       </span>
-                      <p className="text-xs font-bold text-neutral-900 dark:text-white truncate">
+                      <p className="text-xs sm:text-sm font-bold text-neutral-900 dark:text-white truncate">
                         {assignedEvaluator.names.join(', ') || assignedEvaluator.primaryName}
                       </p>
                     </div>
                   </div>
                   <Badge
                     variant="outline"
-                    className="text-[10px] font-semibold bg-white dark:bg-neutral-900 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 shrink-0"
+                    className="self-start sm:self-auto text-[10px] font-semibold bg-white dark:bg-neutral-900 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 shrink-0"
                   >
                     {assignedEvaluator.departmentName || assignment.courseCode}
                   </Badge>
                 </div>
+                </div>
 
-                {/* Error Banner */}
-                {error && (
-                  <div className="mb-4 p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300 text-xs flex items-center gap-2">
-                    <AlertTriangle className="w-4 h-4 shrink-0" />
-                    <span className="font-medium">{error}</span>
-                  </div>
-                )}
+                {/* Pinned Error Banner & Footer Controls */}
+                <div className="px-4 py-3 sm:px-6 sm:py-4 border-t border-neutral-100 dark:border-neutral-800 bg-white dark:bg-neutral-950 shrink-0 space-y-2.5">
+                  {error && (
+                    <div role="alert" className="p-2.5 sm:p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300 text-xs flex items-start gap-2">
+                      <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <span className="font-medium leading-snug">{error}</span>
+                    </div>
+                  )}
 
-                {/* Footer Controls */}
-                <div className="flex items-center justify-between pt-4 border-t border-neutral-100 dark:border-neutral-800">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={handleReset}
-                    disabled={isUploading || (!file && !urlInput && !comments)}
-                    className="rounded-xl text-xs text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
-                    Reset
-                  </Button>
-
-                  <div className="flex items-center gap-2 sm:gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <Button
                       type="button"
-                      variant="outline"
-                      onClick={onClose}
-                      disabled={isUploading}
-                      className="rounded-xl text-xs font-medium"
+                      variant="ghost"
+                      onClick={handleReset}
+                      disabled={isUploading || (!file && !urlInput && !comments && !error)}
+                      className="rounded-xl text-xs text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 min-h-10 px-2.5"
                     >
-                      Cancel
+                      <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
+                      Reset
                     </Button>
-                    <Button
-                      id="modal-final-submit-btn"
-                      type="submit"
-                      disabled={isUploading || (!file && !urlInput)}
-                      className="rounded-xl bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 hover:bg-neutral-800 dark:hover:bg-neutral-100 text-xs font-semibold px-5 min-h-[40px] shadow-sm"
-                    >
-                      Submit Assignment
-                    </Button>
+
+                    <div className="flex items-center gap-2 sm:gap-3">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        onClick={onClose}
+                        disabled={isUploading}
+                        className="rounded-xl text-xs font-medium min-h-10"
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        id="modal-final-submit-btn"
+                        type="submit"
+                        disabled={isUploading || (!file && !urlInput)}
+                        className="rounded-xl bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 hover:bg-neutral-800 dark:hover:bg-neutral-100 text-xs font-semibold px-4 sm:px-5 min-h-10 shadow-sm"
+                      >
+                        Submit Assignment
+                      </Button>
+                    </div>
                   </div>
                 </div>
               </form>
@@ -1236,9 +1263,9 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
       {showConfirmDialog && (
         <div
           id="submission-confirmation-modal"
-          className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/80 backdrop-blur-xs"
+          className="fixed inset-0 z-60 flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-xs"
         >
-          <Card className="relative w-full max-w-md rounded-3xl bg-white dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 shadow-2xl p-6">
+          <Card className="relative w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl sm:rounded-3xl bg-white dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 shadow-2xl p-5 sm:p-6">
             <h3 className="text-base font-semibold text-neutral-900 dark:text-neutral-100 mb-2">
               Confirm Assignment Submission
             </h3>
@@ -1260,7 +1287,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
                 type="button"
                 variant="outline"
                 onClick={() => setShowConfirmDialog(false)}
-                className="rounded-xl text-xs font-medium"
+                className="rounded-xl text-xs font-medium min-h-10"
               >
                 Cancel
               </Button>
@@ -1268,7 +1295,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
                 id="confirm-submit-dialog-btn"
                 type="button"
                 onClick={executeFinalSubmission}
-                className="rounded-xl bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 hover:bg-neutral-800 dark:hover:bg-neutral-100 text-xs font-semibold px-4"
+                className="rounded-xl bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 hover:bg-neutral-800 dark:hover:bg-neutral-100 text-xs font-semibold px-4 min-h-10"
               >
                 Confirm & Submit
               </Button>
