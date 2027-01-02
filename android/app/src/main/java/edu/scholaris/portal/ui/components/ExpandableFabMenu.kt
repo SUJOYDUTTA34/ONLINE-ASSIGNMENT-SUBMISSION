@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.UploadFile
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,10 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import edu.scholaris.portal.ui.animation.bounceClick
-import edu.scholaris.portal.ui.theme.ScholarisBorder
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
-import edu.scholaris.portal.ui.theme.ScholarisSurface
-import edu.scholaris.portal.ui.theme.ScholarisTextPrimary
 
 @Composable
 fun ExpandableFabMenu(
@@ -127,15 +125,15 @@ fun FabMenuItem(
     ) {
         Surface(
             shape = RoundedCornerShape(8.dp),
-            color = ScholarisSurface,
-            border = androidx.compose.foundation.BorderStroke(1.dp, ScholarisBorder),
+            color = MaterialTheme.colorScheme.surface,
+            border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             shadowElevation = 2.dp
         ) {
             Text(
                 text = label,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = ScholarisTextPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
             )
         }

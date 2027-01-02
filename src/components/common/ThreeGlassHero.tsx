@@ -28,8 +28,8 @@ export const ThreeGlassHero: React.FC<ThreeGlassHeroProps> = ({
   totalSubmissions = 0,
   totalCourses = 0,
   dayProgress = 0,
-  title = 'Scholaris Vault 3D',
-  subtitle = 'SHA-256 Timestamped',
+  title = 'Scholaris Vault',
+  subtitle = 'Timestamp verified',
   badgeLabel = 'Live',
   primaryMetricLabel = 'Verified Submissions',
   primaryMetricValue,
@@ -53,7 +53,7 @@ export const ThreeGlassHero: React.FC<ThreeGlassHeroProps> = ({
       ? primaryMetricValue
       : totalSubmissions > 0
       ? totalSubmissions.toLocaleString()
-      : 'Active Portal';
+      : 'Status: Active';
 
   const resolvedSecondaryValue =
     secondaryMetricValue !== undefined
@@ -354,7 +354,7 @@ export const ThreeGlassHero: React.FC<ThreeGlassHeroProps> = ({
               <p className="text-xs text-[#D8CCFF]">{subtitle}</p>
             </div>
           </div>
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#D9480F] text-white text-xs font-bold shadow-sm">
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#C93B04] text-white text-xs font-bold shadow-sm">
             <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
             {badgeLabel}
           </span>

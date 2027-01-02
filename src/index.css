@@ -13,7 +13,7 @@
   --color-dusk-night: #0B091E;
   --color-violet: #5427B4;
   --color-violet-bright: #874FFF;
-  --color-orange-cta: #D9480F;
+  --color-orange-cta: #C93B04;
 }
 
 :root {
@@ -24,8 +24,8 @@
   --brand-violet: #5427B4;
   --brand-violet-accent: #874FFF;
   --brand-violet-deep: #241054;
-  --brand-orange: #D9480F;
-  --brand-orange-hover: #C2410C;
+  --brand-orange: #C93B04;
+  --brand-orange-hover: #A83002;
   --brand-orange-glow: #F97316;
 
   /* Semantic UI Color Tokens (Light Theme default) */

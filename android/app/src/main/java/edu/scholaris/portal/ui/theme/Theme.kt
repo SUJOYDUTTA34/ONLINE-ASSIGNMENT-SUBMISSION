@@ -1,6 +1,7 @@
 package edu.scholaris.portal.ui.theme
 
 import android.app.Activity
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -8,7 +9,6 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
@@ -29,15 +29,17 @@ private val LightColorScheme = lightColorScheme(
     onSurfaceVariant = ScholarisTextSecondary,
     outline = ScholarisBorder,
     outlineVariant = ScholarisCardBorder,
-    error = ScholarisError
+    error = ScholarisError,
+    errorContainer = ScholarisOverdueBadge,
+    onErrorContainer = ScholarisOverdueText
 )
 
 private val DarkColorScheme = darkColorScheme(
-    primary = ScholarisVioletGlow,
-    onPrimary = Color.White,
+    primary = ScholarisDarkPrimaryTint,
+    onPrimary = ScholarisDarkBackground,
     primaryContainer = ScholarisDarkSurfaceVariant,
     onPrimaryContainer = ScholarisDarkTextPrimary,
-    secondary = ScholarisDeepViolet,
+    secondary = ScholarisVioletGlow,
     onSecondary = Color.White,
     tertiary = ScholarisOrangeCta,
     onTertiary = Color.White,
@@ -49,7 +51,9 @@ private val DarkColorScheme = darkColorScheme(
     onSurfaceVariant = ScholarisDarkTextSecondary,
     outline = ScholarisDarkBorder,
     outlineVariant = ScholarisDarkCardBorder,
-    error = Color(0xFFFB7185)
+    error = ScholarisDarkOverdueText,
+    errorContainer = ScholarisDarkOverdueBadge,
+    onErrorContainer = ScholarisDarkOverdueText
 )
 
 @Composable
@@ -61,12 +65,14 @@ fun ScholarisTheme(
     val view = LocalView.current
     if (!view.isInEditMode) {
         SideEffect {
-            val window = (view.context as Activity).window
-            val barColor = if (darkTheme) ScholarisDarkBackground else ScholarisBackground
-            window.statusBarColor = barColor.toArgb()
-            window.navigationBarColor = barColor.toArgb()
-            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !darkTheme
-            WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !darkTheme
+            val activity = view.context as? Activity ?: return@SideEffect
+            val window = activity.window
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            controller.isAppearanceLightStatusBars = !darkTheme
+            controller.isAppearanceLightNavigationBars = !darkTheme
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                window.isNavigationBarContrastEnforced = false
+            }
         }
     }
 
@@ -77,3 +83,22 @@ fun ScholarisTheme(
         content = content
     )
 }
+
+@Composable
+fun isScholarisDarkTheme(): Boolean =
+    MaterialTheme.colorScheme.background == ScholarisDarkBackground
+
+@Composable
+fun scholarisSuccessBadgeColors(): Pair<Color, Color> =
+    if (isScholarisDarkTheme()) ScholarisDarkSuccessBadge to ScholarisDarkSuccessText
+    else ScholarisSuccess to ScholarisSuccessDark
+
+@Composable
+fun scholarisPendingBadgeColors(): Pair<Color, Color> =
+    if (isScholarisDarkTheme()) ScholarisDarkPendingBadge to ScholarisDarkPendingText
+    else ScholarisPendingBadge to ScholarisPendingText
+
+@Composable
+fun scholarisOverdueBadgeColors(): Pair<Color, Color> =
+    if (isScholarisDarkTheme()) ScholarisDarkOverdueBadge to ScholarisDarkOverdueText
+    else ScholarisOverdueBadge to ScholarisOverdueText

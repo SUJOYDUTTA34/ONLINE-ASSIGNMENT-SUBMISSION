@@ -71,17 +71,9 @@ import edu.scholaris.portal.ui.animation.ScholarisShinyButton
 import edu.scholaris.portal.ui.animation.StaggeredEntrance
 import edu.scholaris.portal.ui.components.PasswordStrengthMeter
 import edu.scholaris.portal.ui.screens.auth.authFieldColors
-import edu.scholaris.portal.ui.theme.ScholarisBackground
-import edu.scholaris.portal.ui.theme.ScholarisBorder
-import edu.scholaris.portal.ui.theme.ScholarisCardBorder
 import edu.scholaris.portal.ui.theme.ScholarisError
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
-import edu.scholaris.portal.ui.theme.ScholarisSuccess
-import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
-import edu.scholaris.portal.ui.theme.ScholarisSurface
-import edu.scholaris.portal.ui.theme.ScholarisSurfaceVariant
-import edu.scholaris.portal.ui.theme.ScholarisTextPrimary
-import edu.scholaris.portal.ui.theme.ScholarisTextSecondary
+import edu.scholaris.portal.ui.theme.scholarisSuccessBadgeColors
 import edu.scholaris.portal.ui.update.AppUpdateViewModel
 import edu.scholaris.portal.ui.update.UpdateSettings
 import edu.scholaris.portal.util.NativePortalHelpers
@@ -151,7 +143,7 @@ fun SettingsScreen(
                 )
             },
             dismissButton = { TextButton(onClick = { showConfirmDeleteDialog = false }) { Text("Cancel") } },
-            containerColor = ScholarisSurface
+            containerColor = MaterialTheme.colorScheme.surface
         )
     }
 
@@ -184,19 +176,20 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            val (succBg, succFg) = scholarisSuccessBadgeColors()
             UpdateSettings(updates)
             if (!statusBanner.isNullOrBlank()) {
-                Surface(shape = RoundedCornerShape(12.dp), color = ScholarisSuccess.copy(alpha = 0.7f), modifier = Modifier.fillMaxWidth()) {
+                Surface(shape = RoundedCornerShape(12.dp), color = succBg, modifier = Modifier.fillMaxWidth()) {
                     Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = ScholarisSuccessDark, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = succFg, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(statusBanner.orEmpty(), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = ScholarisSuccessDark)
+                        Text(statusBanner.orEmpty(), fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = succFg)
                     }
                 }
             }
             if (!errorBanner.isNullOrBlank()) {
-                Surface(shape = RoundedCornerShape(12.dp), color = ScholarisError.copy(alpha = 0.1f), modifier = Modifier.fillMaxWidth()) {
-                    Text(errorBanner.orEmpty(), fontSize = 12.sp, color = ScholarisError, modifier = Modifier.padding(12.dp))
+                Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                    Text(errorBanner.orEmpty(), fontSize = 12.sp, color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.padding(12.dp))
                 }
             }
 
@@ -204,8 +197,8 @@ fun SettingsScreen(
             StaggeredEntrance(index = 0) {
                 Card(
                     shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
-                    border = BorderStroke(1.dp, ScholarisCardBorder),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -215,9 +208,9 @@ fun SettingsScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Security, contentDescription = null, tint = ScholarisPrimary)
+                                Icon(Icons.Default.Security, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Two-Factor Authentication", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = ScholarisTextPrimary)
+                                Text("Two-Factor Authentication", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
                             }
                             Switch(
                                 checked = twoFactorEnabled,
@@ -270,21 +263,22 @@ fun SettingsScreen(
             StaggeredEntrance(index = 1) {
                 Card(
                     shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
-                    border = BorderStroke(1.dp, ScholarisCardBorder),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Send, contentDescription = null, tint = ScholarisPrimary)
+                            Icon(Icons.Default.Send, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Telegram Alert & OTP Link", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = ScholarisTextPrimary)
+                            Text("Telegram Alert & OTP Link", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
                         }
                         if (user?.telegramConnected == true || !user?.telegramChatId.isNullOrBlank()) {
-                            Text("Connected: @${user?.telegramUsername ?: "ScholarisTelegramUser"}", fontSize = 13.sp, color = ScholarisSuccessDark, fontWeight = FontWeight.SemiBold)
+                            Text("Connected: @${user?.telegramUsername ?: "ScholarisTelegramUser"}", fontSize = 13.sp, color = succFg, fontWeight = FontWeight.SemiBold)
                             ScholarisAnimatedOutlinedButton(
                                 text = "Disconnect Telegram",
-                                contentColor = ScholarisError,
+                                contentColor = MaterialTheme.colorScheme.error,
+                                borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.45f),
                                 onClick = {
                                     val uid = user?.id ?: return@ScholarisAnimatedOutlinedButton
                                     scope.launch {
@@ -311,9 +305,9 @@ fun SettingsScreen(
                                 }
                             )
                             telegramCode?.let { code ->
-                                Surface(shape = RoundedCornerShape(10.dp), color = ScholarisSurfaceVariant, border = BorderStroke(1.dp, ScholarisBorder)) {
+                                Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
                                     Column(modifier = Modifier.padding(12.dp)) {
-                                        Text("Verification Command: /verify $code", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = ScholarisPrimary)
+                                        Text("Verification Command: /verify $code", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                                         telegramBotUrl?.let { url ->
                                             TextButton(onClick = { NativePortalHelpers.openExternalUrl(context, url) }) {
                                                 Text("Open Telegram Bot")
@@ -362,21 +356,21 @@ fun SettingsScreen(
             StaggeredEntrance(index = 2) {
                 Card(
                     shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
-                    border = BorderStroke(1.dp, ScholarisCardBorder),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Key, contentDescription = null, tint = ScholarisPrimary)
+                            Icon(Icons.Default.Key, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Change Account Password", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = ScholarisTextPrimary)
+                            Text("Change Account Password", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
                         }
                         OutlinedTextField(
                             value = currentPassword,
                             onValueChange = { currentPassword = it },
                             label = { Text("Current Password") },
-                            leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, tint = ScholarisPrimary) },
+                            leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                             visualTransformation = PasswordVisualTransformation(),
                             singleLine = true,
                             colors = authFieldColors(),
@@ -425,12 +419,12 @@ fun SettingsScreen(
             StaggeredEntrance(index = 3) {
                 Card(
                     shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
-                    border = BorderStroke(1.dp, ScholarisCardBorder),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("Academic Data & Active Sessions", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = ScholarisTextPrimary)
+                        Text("Academic Data & Active Sessions", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
                         ScholarisAnimatedOutlinedButton(
                             text = "Export My Portal Data (JSON)",
                             onClick = {
@@ -444,14 +438,14 @@ fun SettingsScreen(
                                 statusBanner = "Export prepared for sharing/saving."
                             },
                             modifier = Modifier.fillMaxWidth(),
-                            leadingIcon = { Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp), tint = ScholarisPrimary) }
+                            leadingIcon = { Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary) }
                         )
                         loginSessions.take(4).forEach { s ->
-                            Surface(shape = RoundedCornerShape(10.dp), color = ScholarisSurfaceVariant, modifier = Modifier.fillMaxWidth()) {
+                            Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
                                 Text(
                                     text = "${s.deviceInfo ?: "Session"} • ${s.location ?: "Unknown"} (${s.loginAt?.take(10) ?: ""})",
                                     fontSize = 11.sp,
-                                    color = ScholarisTextSecondary,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.padding(10.dp)
                                 )
                             }
@@ -466,19 +460,19 @@ fun SettingsScreen(
                     val existingReq = deletionRequests.firstOrNull { it.status == "pending" || it.status == "approved" }
                     Card(
                         shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f)),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f)),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.DeleteForever, contentDescription = null, tint = ScholarisError)
+                                Icon(Icons.Default.DeleteForever, contentDescription = null, tint = MaterialTheme.colorScheme.error)
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Account Deletion Request", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = ScholarisError)
+                                Text("Account Deletion Request", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.error)
                             }
                             when {
                                 existingReq?.status == "approved" -> {
-                                    Text("Your account deletion request has been approved by Admin.", fontSize = 12.sp, color = ScholarisTextPrimary)
+                                    Text("Your account deletion request has been approved by Admin.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
                                     ScholarisShinyButton(
                                         text = "Confirm Permanent Deletion",
                                         containerColors = listOf(ScholarisError, Color(0xFF991B1B)),
@@ -486,7 +480,7 @@ fun SettingsScreen(
                                     )
                                 }
                                 existingReq?.status == "pending" -> {
-                                    Text("Your deletion request is currently pending Administrator review (Submitted ${existingReq.requestedAt.take(10)}).", fontSize = 12.sp, color = ScholarisTextSecondary)
+                                    Text("Your deletion request is currently pending Administrator review (Submitted ${existingReq.requestedAt.take(10)}).", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 else -> {
                                     OutlinedTextField(
@@ -498,8 +492,8 @@ fun SettingsScreen(
                                     )
                                     ScholarisAnimatedOutlinedButton(
                                         text = "Submit Deletion Request",
-                                        contentColor = ScholarisError,
-                                        borderColor = ScholarisError.copy(alpha = 0.45f),
+                                        contentColor = MaterialTheme.colorScheme.error,
+                                        borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.45f),
                                         onClick = {
                                             val u = user ?: return@ScholarisAnimatedOutlinedButton
                                             scope.launch {

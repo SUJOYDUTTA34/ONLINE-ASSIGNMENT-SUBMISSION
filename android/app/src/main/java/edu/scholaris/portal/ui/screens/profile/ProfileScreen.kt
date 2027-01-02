@@ -68,20 +68,10 @@ import edu.scholaris.portal.ui.components.ScholarisAvatar
 import edu.scholaris.portal.ui.components.ScholarisDatePickerDialog
 import edu.scholaris.portal.ui.screens.auth.authFieldColors
 import edu.scholaris.portal.ui.screens.dashboard.DashboardViewModel
-import edu.scholaris.portal.ui.theme.ScholarisAccent
-import edu.scholaris.portal.ui.theme.ScholarisCardBorder
-import edu.scholaris.portal.ui.theme.ScholarisError
 import edu.scholaris.portal.ui.theme.ScholarisMinTouchTarget
-import edu.scholaris.portal.ui.theme.ScholarisPrimary
 import edu.scholaris.portal.ui.theme.ScholarisSpace16
 import edu.scholaris.portal.ui.theme.ScholarisSpace24
-import edu.scholaris.portal.ui.theme.ScholarisSpace8
-import edu.scholaris.portal.ui.theme.ScholarisSuccess
-import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
-import edu.scholaris.portal.ui.theme.ScholarisSurface
-import edu.scholaris.portal.ui.theme.ScholarisSurfaceVariant
-import edu.scholaris.portal.ui.theme.ScholarisTextPrimary
-import edu.scholaris.portal.ui.theme.ScholarisTextSecondary
+import edu.scholaris.portal.ui.theme.scholarisSuccessBadgeColors
 import edu.scholaris.portal.util.NativePortalHelpers
 
 @Composable
@@ -177,32 +167,33 @@ fun ProfileScreen(
                         text = user?.name ?: "Scholaris Member",
                         fontSize = 21.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = ScholarisTextPrimary,
+                        color = MaterialTheme.colorScheme.onSurface,
                         textAlign = TextAlign.Center
                     )
                     Text(
                         text = user?.email ?: "",
                         fontSize = 13.sp,
-                        color = ScholarisTextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
 
                     Spacer(modifier = Modifier.height(10.dp))
+                    val (succBg, succFg) = scholarisSuccessBadgeColors()
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Surface(shape = RoundedCornerShape(10.dp), color = ScholarisSurfaceVariant) {
+                        Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
                             Text(
                                 text = (user?.role ?: "student").uppercase(),
-                                color = ScholarisPrimary,
+                                color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.sp,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                             )
                         }
                         if (user?.twoFactorEnabled == true) {
-                            Surface(shape = RoundedCornerShape(10.dp), color = ScholarisSuccess) {
+                            Surface(shape = RoundedCornerShape(10.dp), color = succBg) {
                                 Text(
                                     text = "2FA ACTIVE",
-                                    color = ScholarisSuccessDark,
+                                    color = succFg,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 11.sp,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -217,13 +208,13 @@ fun ProfileScreen(
                             text = if (isEditing) "Cancel Edit" else "Edit Profile",
                             onClick = { isEditing = !isEditing },
                             modifier = Modifier.weight(1f),
-                            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp), tint = ScholarisPrimary) }
+                            leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary) }
                         )
                         ScholarisAnimatedOutlinedButton(
                             text = "Settings & 2FA",
                             onClick = onOpenSettings,
                             modifier = Modifier.weight(1f),
-                            leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(16.dp), tint = ScholarisPrimary) }
+                            leadingIcon = { Icon(Icons.Default.Settings, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary) }
                         )
                     }
                 }
@@ -233,12 +224,12 @@ fun ProfileScreen(
         AnimatedVisibility(visible = isEditing && viewModel != null) {
             Card(
                 shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
-                border = BorderStroke(1.dp, ScholarisPrimary.copy(alpha = 0.35f)),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Edit Academic Profile", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = ScholarisTextPrimary)
+                    Text("Edit Academic Profile", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
 
                     OutlinedTextField(
                         value = nameDraft,
@@ -272,7 +263,7 @@ fun ProfileScreen(
                         label = { Text("Date of Birth (YYYY-MM-DD)") },
                         trailingIcon = {
                             IconButton(onClick = { showDobPicker = true }) {
-                                Icon(Icons.Default.CalendarMonth, contentDescription = "Pick DOB", tint = ScholarisAccent)
+                                Icon(Icons.Default.CalendarMonth, contentDescription = "Pick DOB", tint = MaterialTheme.colorScheme.primary)
                             }
                         },
                         colors = authFieldColors(),
@@ -335,39 +326,40 @@ fun ProfileScreen(
 
         // Institutional Details Card
         StaggeredEntrance(index = 1) {
+            val dividerColor = MaterialTheme.colorScheme.outlineVariant
             Card(
                 shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
-                border = BorderStroke(1.dp, ScholarisCardBorder),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Institutional Records", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = ScholarisTextPrimary)
+                    Text("Institutional Records", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
 
                     ProfileDetailRow(
                         icon = Icons.Default.Badge,
                         label = if (user?.role == "student") "Student ID" else "Employee ID",
                         value = user?.studentIdNumber ?: user?.employeeIdNumber ?: user?.id ?: "Assigned"
                     )
-                    HorizontalDivider(color = ScholarisSurfaceVariant)
+                    HorizontalDivider(color = dividerColor)
                     ProfileDetailRow(
                         icon = Icons.Default.School,
                         label = "Department",
                         value = user?.departmentName ?: user?.departmentId ?: "Computer Science Department"
                     )
-                    HorizontalDivider(color = ScholarisSurfaceVariant)
+                    HorizontalDivider(color = dividerColor)
                     ProfileDetailRow(
                         icon = Icons.Default.Phone,
                         label = "Mobile Number",
                         value = user?.phone ?: "Not added"
                     )
-                    HorizontalDivider(color = ScholarisSurfaceVariant)
+                    HorizontalDivider(color = dividerColor)
                     ProfileDetailRow(
                         icon = Icons.Default.Email,
                         label = "Recovery Email",
                         value = user?.alternateEmail ?: "Not added"
                     )
-                    HorizontalDivider(color = ScholarisSurfaceVariant)
+                    HorizontalDivider(color = dividerColor)
                     ProfileDetailRow(
                         icon = Icons.Default.CalendarMonth,
                         label = if (user?.role == "student") "Birth Date & Semester" else "Birth Date & Role",
@@ -376,7 +368,7 @@ fun ProfileScreen(
                             if (user?.role == "student") "Semester ${user.semester ?: 1}" else user?.designation
                         ).joinToString(" • ").ifBlank { "Update in Edit Profile" }
                     )
-                    HorizontalDivider(color = ScholarisSurfaceVariant)
+                    HorizontalDivider(color = dividerColor)
                     ProfileDetailRow(
                         icon = Icons.Default.Security,
                         label = "Two-Step Verification",
@@ -387,7 +379,7 @@ fun ProfileScreen(
                         }
                     )
                     user?.bio?.takeIf { it.isNotBlank() }?.let { bioText ->
-                        HorizontalDivider(color = ScholarisSurfaceVariant)
+                        HorizontalDivider(color = dividerColor)
                         ProfileDetailRow(icon = Icons.Default.Person, label = "Bio", value = bioText)
                     }
                 }
@@ -399,11 +391,11 @@ fun ProfileScreen(
             ScholarisAnimatedOutlinedButton(
                 text = "Sign Out of Scholaris",
                 onClick = onSignOut,
-                borderColor = ScholarisError.copy(alpha = 0.45f),
-                contentColor = ScholarisError,
-                containerColor = Color(0xFFFFF5F5),
+                borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.45f),
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                containerColor = MaterialTheme.colorScheme.errorContainer,
                 modifier = Modifier.fillMaxWidth(),
-                leadingIcon = { Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null, tint = ScholarisError, modifier = Modifier.size(18.dp)) }
+                leadingIcon = { Icon(Icons.AutoMirrored.Filled.ExitToApp, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.size(18.dp)) }
             )
         }
 
@@ -418,11 +410,11 @@ private fun ProfileDetailRow(
     value: String
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, contentDescription = null, tint = ScholarisPrimary, modifier = Modifier.size(20.dp))
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
         Spacer(modifier = Modifier.width(12.dp))
         Column {
-            Text(label, fontSize = 11.sp, color = ScholarisTextSecondary)
-            Text(value, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = ScholarisTextPrimary)
+            Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(value, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
         }
     }
 }

@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -58,7 +59,6 @@ import edu.scholaris.portal.ui.screens.profile.ProfileScreen
 import edu.scholaris.portal.ui.screens.settings.SettingsScreen
 import edu.scholaris.portal.ui.screens.splash.SplashScreen
 import edu.scholaris.portal.ui.screens.tasks.TasksScreen
-import edu.scholaris.portal.ui.theme.ScholarisBackground
 import edu.scholaris.portal.ui.theme.ScholarisError
 import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
 import edu.scholaris.portal.ui.update.AppUpdateViewModel
@@ -250,7 +250,7 @@ private fun MainPortalHost(
     }
 
     Scaffold(
-        containerColor = ScholarisBackground,
+        containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = {
             SnackbarHost(hostState = snackbarHostState) { data ->
                 Surface(

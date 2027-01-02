@@ -65,10 +65,19 @@ export function PortalStatistics() {
     };
   }, [isOnline]);
 
-  let status = 'Loading portal totals…';
-  if (!isOnline) status = counts ? 'Offline · Showing last confirmed totals' : 'Connect to the internet to see portal totals';
-  else if (refreshFailed) status = counts ? 'Refresh unavailable · Showing last confirmed totals' : 'Portal totals unavailable · Retrying automatically';
-  else if (counts) status = `Connected · Refreshes every ${REFRESH_MS / 1000} seconds`;
+  // Hide standalone statistics until live platform volume grows beyond seed/staging counts.
+  const hasSubstantialVolume =
+    counts !== null &&
+    counts.totalStudents >= 25 &&
+    counts.totalSubmissions >= 50;
+
+  if (!hasSubstantialVolume) {
+    return null;
+  }
+
+  let status = `Connected · Refreshes every ${REFRESH_MS / 1000} seconds`;
+  if (!isOnline) status = 'Offline · Showing last confirmed totals';
+  else if (refreshFailed) status = 'Refresh unavailable · Showing last confirmed totals';
 
   const dotClass = !isOnline
     ? 'bg-slate-400'

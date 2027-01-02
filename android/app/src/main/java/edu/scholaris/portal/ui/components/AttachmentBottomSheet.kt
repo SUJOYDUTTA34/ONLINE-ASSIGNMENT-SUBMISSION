@@ -26,10 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import edu.scholaris.portal.ui.theme.ScholarisPrimary
-import edu.scholaris.portal.ui.theme.ScholarisSurface
-import edu.scholaris.portal.ui.theme.ScholarisTextPrimary
-import edu.scholaris.portal.ui.theme.ScholarisTextSecondary
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -79,7 +75,7 @@ fun AttachmentBottomSheet(
                 Icon(
                     Icons.Default.Folder,
                     contentDescription = null,
-                    tint = ScholarisPrimary,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(24.dp)
                 )
                 Spacer(modifier = Modifier.width(16.dp))
@@ -88,12 +84,12 @@ fun AttachmentBottomSheet(
                         text = "Choose from System Storage",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = ScholarisTextPrimary
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = "PDF, DOCX, ZIP or images (Max 100 MB)",
                         fontSize = 12.sp,
-                        color = ScholarisTextSecondary
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -112,7 +108,7 @@ fun AttachmentBottomSheet(
                 Icon(
                     Icons.Default.DocumentScanner,
                     contentDescription = null,
-                    tint = ScholarisPrimary,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(24.dp)
                 )
                 Spacer(modifier = Modifier.width(16.dp))
@@ -121,12 +117,12 @@ fun AttachmentBottomSheet(
                         text = "OCR Document Text Scanner",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = ScholarisTextPrimary
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = "Scan handwritten or printed text automatically",
                         fontSize = 12.sp,
-                        color = ScholarisTextSecondary
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -145,7 +141,7 @@ fun AttachmentBottomSheet(
                 Icon(
                     Icons.Default.CameraAlt,
                     contentDescription = null,
-                    tint = ScholarisPrimary,
+                    tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(24.dp)
                 )
                 Spacer(modifier = Modifier.width(16.dp))
@@ -154,12 +150,12 @@ fun AttachmentBottomSheet(
                         text = "Capture Photo",
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = ScholarisTextPrimary
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = "Take picture with device camera",
                         fontSize = 12.sp,
-                        color = ScholarisTextSecondary
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }

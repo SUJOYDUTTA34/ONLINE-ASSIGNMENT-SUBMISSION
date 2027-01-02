@@ -26,6 +26,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -46,13 +47,7 @@ import androidx.compose.ui.unit.sp
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import edu.scholaris.portal.ui.theme.ScholarisBorder
-import edu.scholaris.portal.ui.theme.ScholarisError
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
-import edu.scholaris.portal.ui.theme.ScholarisSuccess
-import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
-import edu.scholaris.portal.ui.theme.ScholarisTextPrimary
-import edu.scholaris.portal.ui.theme.ScholarisTextSecondary
 
 @Composable
 fun OcrScannerDialog(
@@ -94,11 +89,12 @@ fun OcrScannerDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surface,
         icon = {
             Icon(
                 Icons.Default.DocumentScanner,
                 contentDescription = null,
-                tint = ScholarisPrimary,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(36.dp)
             )
         },
@@ -106,7 +102,8 @@ fun OcrScannerDialog(
             Text(
                 text = "OCR Document Text Scanner",
                 fontWeight = FontWeight.Bold,
-                fontSize = 18.sp
+                fontSize = 18.sp,
+                color = MaterialTheme.colorScheme.onSurface
             )
         },
         text = {
@@ -118,7 +115,7 @@ fun OcrScannerDialog(
                 Text(
                     text = "Select a handwritten or printed coursework document image to scan and extract text instantly.",
                     fontSize = 13.sp,
-                    color = ScholarisTextSecondary
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -128,9 +125,9 @@ fun OcrScannerDialog(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Icon(Icons.Default.CameraAlt, contentDescription = null, tint = ScholarisPrimary)
+                    Icon(Icons.Default.CameraAlt, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Select Document Image to Scan", color = ScholarisPrimary, fontWeight = FontWeight.Bold)
+                    Text("Select Document Image to Scan", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                 }
 
                 if (isScanning) {
@@ -140,29 +137,34 @@ fun OcrScannerDialog(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         CircularProgressIndicator(
-                            color = ScholarisPrimary,
+                            color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(20.dp),
                             strokeWidth = 2.dp
                         )
                         Spacer(modifier = Modifier.width(10.dp))
-                        Text("Running ML Kit Text Recognition...", fontSize = 13.sp, color = ScholarisPrimary, fontWeight = FontWeight.SemiBold)
+                        Text("Running ML Kit Text Recognition...", fontSize = 13.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                     }
                 }
 
                 errorMessage?.let { err ->
                     Spacer(modifier = Modifier.height(12.dp))
-                    Text(text = err, color = ScholarisError, fontSize = 12.sp)
+                    Text(text = err, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                 }
 
                 if (extractedText.isNotBlank()) {
                     Spacer(modifier = Modifier.height(16.dp))
-                    Text(text = "Extracted Coursework Text:", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = ScholarisTextPrimary)
+                    Text(text = "Extracted Coursework Text:", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                     Spacer(modifier = Modifier.height(6.dp))
 
                     OutlinedTextField(
                         value = extractedText,
                         onValueChange = { extractedText = it },
-                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = ScholarisPrimary, unfocusedBorderColor = ScholarisBorder),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = MaterialTheme.colorScheme.primary,
+                            unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                            focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                            unfocusedTextColor = MaterialTheme.colorScheme.onSurface
+                        ),
                         shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -178,7 +180,7 @@ fun OcrScannerDialog(
                         onTextExtracted(extractedText)
                         onDismiss()
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = ScholarisPrimary)
+                    colors = ButtonDefaults.buttonColors(containerColor = ScholarisPrimary, contentColor = Color.White)
                 ) {
                     Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
@@ -188,7 +190,7 @@ fun OcrScannerDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel", color = ScholarisTextSecondary)
+                Text("Cancel", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     )

@@ -64,22 +64,12 @@ import edu.scholaris.portal.ui.components.GradingBottomSheet
 import edu.scholaris.portal.ui.components.Scholaris3DGlassHeroCard
 import edu.scholaris.portal.ui.components.ScholarisAvatar
 import edu.scholaris.portal.ui.components.ScholarisNightToDayBridge
-import edu.scholaris.portal.ui.theme.ScholarisAccent
-import edu.scholaris.portal.ui.theme.ScholarisCardBorder
-import edu.scholaris.portal.ui.theme.ScholarisDuskNight
-import edu.scholaris.portal.ui.theme.ScholarisError
-import edu.scholaris.portal.ui.theme.ScholarisPendingBadge
-import edu.scholaris.portal.ui.theme.ScholarisPendingText
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
 import edu.scholaris.portal.ui.theme.ScholarisSpace16
 import edu.scholaris.portal.ui.theme.ScholarisSpace24
 import edu.scholaris.portal.ui.theme.ScholarisSpace8
-import edu.scholaris.portal.ui.theme.ScholarisSuccess
-import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
-import edu.scholaris.portal.ui.theme.ScholarisSurface
-import edu.scholaris.portal.ui.theme.ScholarisSurfaceVariant
-import edu.scholaris.portal.ui.theme.ScholarisTextPrimary
-import edu.scholaris.portal.ui.theme.ScholarisTextSecondary
+import edu.scholaris.portal.ui.theme.scholarisPendingBadgeColors
+import edu.scholaris.portal.ui.theme.scholarisSuccessBadgeColors
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -222,18 +212,20 @@ fun FacultyDashboard(
             "queue" -> {
                 if (viewModel.submissions.isEmpty()) {
                     item {
-                        Surface(shape = RoundedCornerShape(16.dp), color = ScholarisSurfaceVariant, modifier = Modifier.fillMaxWidth()) {
-                            Text("No student submissions waiting right now.", color = ScholarisTextSecondary, fontSize = 13.sp, modifier = Modifier.padding(20.dp))
+                        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
+                            Text("No student submissions waiting right now.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(20.dp))
                         }
                     }
                 } else {
                     itemsIndexed(viewModel.submissions, key = { _, s -> s.id }) { idx, sub ->
                         val isGraded = sub.grade != null || sub.status == "graded"
+                        val (succBg, succFg) = scholarisSuccessBadgeColors()
+                        val (pendBg, pendFg) = scholarisPendingBadgeColors()
                         StaggeredEntrance(index = idx + 1) {
                             Card(
                                 shape = RoundedCornerShape(18.dp),
-                                colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
-                                border = BorderStroke(1.dp, ScholarisCardBorder),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .bounceClick { selectedSubmissionForGrading = sub }
@@ -244,30 +236,30 @@ fun FacultyDashboard(
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text("${sub.courseCode} • #${sub.receiptId ?: "SUB"}", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 11.sp, color = ScholarisPrimary)
+                                        Text("${sub.courseCode} • #${sub.receiptId ?: "SUB"}", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
                                         Surface(
                                             shape = RoundedCornerShape(8.dp),
-                                            color = if (isGraded) ScholarisSuccess else ScholarisPendingBadge
+                                            color = if (isGraded) succBg else pendBg
                                         ) {
                                             Text(
                                                 text = if (isGraded) "Graded ${sub.marksValue?.toInt() ?: 0}/${sub.grade?.maxMarks?.toInt() ?: 100}" else "Pending Review",
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = if (isGraded) ScholarisSuccessDark else ScholarisPendingText,
+                                                color = if (isGraded) succFg else pendFg,
                                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                             )
                                         }
                                     }
-                                    Text(sub.studentName.ifBlank { "Student" }, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = ScholarisTextPrimary)
-                                    Text("${sub.assignmentTitle} • ${sub.effectiveFileName}", fontSize = 12.sp, color = ScholarisTextSecondary)
+                                    Text(sub.studentName.ifBlank { "Student" }, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
+                                    Text("${sub.assignmentTitle} • ${sub.effectiveFileName}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
-                                        Icon(Icons.Default.Grade, contentDescription = null, tint = ScholarisPrimary, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Default.Grade, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = if (isGraded) "Tap to Update Marks & Feedback" else "Tap to Grade Submission",
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = ScholarisPrimary
+                                            color = MaterialTheme.colorScheme.primary
                                         )
                                     }
                                 }
@@ -280,8 +272,8 @@ fun FacultyDashboard(
             "assignments" -> {
                 if (viewModel.assignments.isEmpty()) {
                     item {
-                        Surface(shape = RoundedCornerShape(16.dp), color = ScholarisSurfaceVariant, modifier = Modifier.fillMaxWidth()) {
-                            Text("Publish your first assignment using the button above.", color = ScholarisTextSecondary, fontSize = 13.sp, modifier = Modifier.padding(20.dp))
+                        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
+                            Text("Publish your first assignment using the button above.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(20.dp))
                         }
                     }
                 } else {
@@ -290,8 +282,8 @@ fun FacultyDashboard(
                         StaggeredEntrance(index = idx + 1) {
                             Card(
                                 shape = RoundedCornerShape(18.dp),
-                                colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
-                                border = BorderStroke(1.dp, ScholarisCardBorder),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .bounceClick { onNavigateToAssignment(asg) }
@@ -301,12 +293,12 @@ fun FacultyDashboard(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text("${asg.courseCode} • Max ${asg.maxMarks} pts", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ScholarisPrimary)
-                                        Text(asg.title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = ScholarisTextPrimary)
-                                        Text("Due ${asg.dueAt.take(10)} • $countForAsg submissions", fontSize = 12.sp, color = ScholarisTextSecondary)
+                                        Text("${asg.courseCode} • Max ${asg.maxMarks} pts", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                                        Text(asg.title, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                        Text("Due ${asg.dueAt.take(10)} • $countForAsg submissions", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                     IconButton(onClick = { viewModel.deleteAssignment(asg.id) }) {
-                                        Icon(Icons.Default.DeleteOutline, contentDescription = "Delete Assignment", tint = ScholarisError)
+                                        Icon(Icons.Default.DeleteOutline, contentDescription = "Delete Assignment", tint = MaterialTheme.colorScheme.error)
                                     }
                                 }
                             }
@@ -319,42 +311,44 @@ fun FacultyDashboard(
                 item {
                     val totalSubs = viewModel.submissions.size.coerceAtLeast(1)
                     val gradedRatio = gradedSubmissions.size.toFloat() / totalSubs.toFloat()
+                    val (succBg, succFg) = scholarisSuccessBadgeColors()
+                    val (pendBg, pendFg) = scholarisPendingBadgeColors()
                     Card(
                         shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
-                        border = BorderStroke(1.dp, ScholarisCardBorder),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Assessment, contentDescription = null, tint = ScholarisPrimary)
+                                Icon(Icons.Default.Assessment, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Teaching & Assessment Metrics", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = ScholarisTextPrimary)
+                                Text("Teaching & Assessment Metrics", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                             }
-                            Text("Grading Completion: ${gradedSubmissions.size} / ${viewModel.submissions.size} graded", fontSize = 13.sp, color = ScholarisTextSecondary)
+                            Text("Grading Completion: ${gradedSubmissions.size} / ${viewModel.submissions.size} graded", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             LinearProgressIndicator(
                                 progress = { gradedRatio.coerceIn(0f, 1f) },
-                                color = ScholarisSuccessDark,
-                                trackColor = ScholarisSurfaceVariant,
+                                color = succFg,
+                                trackColor = MaterialTheme.colorScheme.surfaceVariant,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(8.dp)
                                     .clip(RoundedCornerShape(4.dp))
                             )
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Surface(shape = RoundedCornerShape(12.dp), color = ScholarisSuccess.copy(alpha = 0.55f), modifier = Modifier.weight(1f)) {
+                                Surface(shape = RoundedCornerShape(12.dp), color = succBg, modifier = Modifier.weight(1f)) {
                                     Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = ScholarisSuccessDark, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = succFg, modifier = Modifier.size(18.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("${gradedSubmissions.size} Graded", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ScholarisSuccessDark)
+                                        Text("${gradedSubmissions.size} Graded", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = succFg)
                                     }
                                 }
                                 Spacer(modifier = Modifier.width(10.dp))
-                                Surface(shape = RoundedCornerShape(12.dp), color = ScholarisPendingBadge, modifier = Modifier.weight(1f)) {
+                                Surface(shape = RoundedCornerShape(12.dp), color = pendBg, modifier = Modifier.weight(1f)) {
                                     Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.PendingActions, contentDescription = null, tint = ScholarisPendingText, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Default.PendingActions, contentDescription = null, tint = pendFg, modifier = Modifier.size(18.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("${pendingSubmissions.size} Pending", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ScholarisPendingText)
+                                        Text("${pendingSubmissions.size} Pending", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = pendFg)
                                     }
                                 }
                             }

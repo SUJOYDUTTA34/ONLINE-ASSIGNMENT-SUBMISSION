@@ -79,22 +79,12 @@ import edu.scholaris.portal.ui.components.Scholaris3DGlassHeroCard
 import edu.scholaris.portal.ui.components.ScholarisAvatar
 import edu.scholaris.portal.ui.components.ScholarisNightToDayBridge
 import edu.scholaris.portal.ui.screens.auth.authFieldColors
-import edu.scholaris.portal.ui.theme.ScholarisAccent
-import edu.scholaris.portal.ui.theme.ScholarisCardBorder
-import edu.scholaris.portal.ui.theme.ScholarisDuskNight
-import edu.scholaris.portal.ui.theme.ScholarisError
-import edu.scholaris.portal.ui.theme.ScholarisPendingBadge
-import edu.scholaris.portal.ui.theme.ScholarisPendingText
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
 import edu.scholaris.portal.ui.theme.ScholarisSpace16
 import edu.scholaris.portal.ui.theme.ScholarisSpace24
 import edu.scholaris.portal.ui.theme.ScholarisSpace8
-import edu.scholaris.portal.ui.theme.ScholarisSuccess
-import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
-import edu.scholaris.portal.ui.theme.ScholarisSurface
-import edu.scholaris.portal.ui.theme.ScholarisSurfaceVariant
-import edu.scholaris.portal.ui.theme.ScholarisTextPrimary
-import edu.scholaris.portal.ui.theme.ScholarisTextSecondary
+import edu.scholaris.portal.ui.theme.scholarisPendingBadgeColors
+import edu.scholaris.portal.ui.theme.scholarisSuccessBadgeColors
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -221,15 +211,15 @@ fun AdminDashboard(
                 item {
                     Card(
                         shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
-                        border = BorderStroke(1.dp, ScholarisCardBorder),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("System Health & Metrics", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = ScholarisTextPrimary)
-                            Text("Assignments Published: ${viewModel.assignments.size}", fontSize = 13.sp, color = ScholarisTextSecondary)
-                            Text("Pending Grading Reviews: $pendingReviews", fontSize = 13.sp, color = ScholarisTextSecondary)
-                            Text("Pending Account Deletion Requests: $pendingDeletions", fontSize = 13.sp, color = if (pendingDeletions > 0) ScholarisError else ScholarisTextSecondary)
+                            Text("System Health & Metrics", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
+                            Text("Assignments Published: ${viewModel.assignments.size}", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Pending Grading Reviews: $pendingReviews", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("Pending Account Deletion Requests: $pendingDeletions", fontSize = 13.sp, color = if (pendingDeletions > 0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 ScholarisAnimatedOutlinedButton(text = "+ New User", onClick = { showAddUserDialog = true }, modifier = Modifier.weight(1f))
                                 ScholarisAnimatedOutlinedButton(text = "+ Department", onClick = { showAddDeptDialog = true }, modifier = Modifier.weight(1f))
@@ -251,12 +241,12 @@ fun AdminDashboard(
                             value = userSearch,
                             onValueChange = { userSearch = it },
                             placeholder = { Text("Search name, email, ID...") },
-                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = ScholarisPrimary) },
+                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                             singleLine = true,
                             colors = authFieldColors(),
                             modifier = Modifier.weight(1f)
                         )
-                        ScholarisAnimatedOutlinedButton(text = "Add", onClick = { showAddUserDialog = true }, leadingIcon = { Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = ScholarisPrimary) })
+                        ScholarisAnimatedOutlinedButton(text = "Add", onClick = { showAddUserDialog = true }, leadingIcon = { Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary) })
                     }
                 }
                 item {
@@ -278,11 +268,12 @@ fun AdminDashboard(
                     roleOk && qOk
                 }
                 itemsIndexed(filteredUsers, key = { _, u -> u.id }) { idx, u ->
+                    val (succBg, succFg) = scholarisSuccessBadgeColors()
                     StaggeredEntrance(index = idx) {
                         Card(
                             shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
-                            border = BorderStroke(1.dp, ScholarisCardBorder),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
@@ -292,15 +283,15 @@ fun AdminDashboard(
                                 ScholarisAvatar(name = u.name, avatarUrlOrBase64 = u.avatarUrl, size = 40.dp)
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(u.name, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = ScholarisTextPrimary)
-                                    Text(u.email, fontSize = 11.sp, color = ScholarisTextSecondary)
-                                    Text("${u.role.uppercase()} • ${u.departmentName ?: u.departmentId ?: "General"}", fontSize = 11.sp, color = ScholarisPrimary, fontWeight = FontWeight.SemiBold)
+                                    Text(u.name, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+                                    Text(u.email, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("${u.role.uppercase()} • ${u.departmentName ?: u.departmentId ?: "General"}", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                                 }
                                 if (u.role != "admin") {
                                     ScholarisAnimatedOutlinedButton(
                                         text = if (u.status == "active") "Active" else "Inactive",
-                                        containerColor = if (u.status == "active") ScholarisSuccess.copy(alpha = 0.5f) else ScholarisError.copy(alpha = 0.1f),
-                                        contentColor = if (u.status == "active") ScholarisSuccessDark else ScholarisError,
+                                        containerColor = if (u.status == "active") succBg else MaterialTheme.colorScheme.errorContainer,
+                                        contentColor = if (u.status == "active") succFg else MaterialTheme.colorScheme.onErrorContainer,
                                         onClick = { viewModel.adminToggleUserStatus(u) }
                                     )
                                 }
@@ -322,17 +313,17 @@ fun AdminDashboard(
                     StaggeredEntrance(index = idx) {
                         Card(
                             shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
-                            border = BorderStroke(1.dp, ScholarisCardBorder),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("${d.code} • ${d.name}", fontWeight = FontWeight.Bold, color = ScholarisTextPrimary)
-                                    Text("Head: ${d.head ?: "Unassigned"}", fontSize = 12.sp, color = ScholarisTextSecondary)
+                                    Text("${d.code} • ${d.name}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                    Text("Head: ${d.head ?: "Unassigned"}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 IconButton(onClick = { viewModel.adminDeleteDepartment(d.id) }) {
-                                    Icon(Icons.Default.DeleteOutline, contentDescription = "Delete Department", tint = ScholarisError)
+                                    Icon(Icons.Default.DeleteOutline, contentDescription = "Delete Department", tint = MaterialTheme.colorScheme.error)
                                 }
                             }
                         }
@@ -345,23 +336,23 @@ fun AdminDashboard(
                     val quota = viewModel.inviteQuota
                     Card(
                         shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
-                        border = BorderStroke(1.dp, ScholarisCardBorder),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Text("Faculty Invite Code Generator", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = ScholarisTextPrimary)
+                            Text("Faculty Invite Code Generator", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
                             if (quota != null) {
                                 Text(
                                     text = "Daily Quota: ${quota.generatedToday} / ${quota.maxPerDay} generated today (${quota.remainingToday} remaining)",
                                     fontSize = 12.sp,
-                                    color = ScholarisTextSecondary
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 if (quota.locked && quota.remainingLockSeconds > 0) {
                                     Text(
                                         text = "Temporarily locked (${quota.remainingLockSeconds / 60} mins remaining)",
                                         fontSize = 12.sp,
-                                        color = ScholarisError,
+                                        color = MaterialTheme.colorScheme.error,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
@@ -380,17 +371,17 @@ fun AdminDashboard(
                     StaggeredEntrance(index = idx) {
                         Card(
                             shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
-                            border = BorderStroke(1.dp, ScholarisCardBorder),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(modifier = Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(inv.code, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = ScholarisPrimary)
+                                    Text(inv.code, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, color = MaterialTheme.colorScheme.primary)
                                     Text(
                                         text = "Status: ${inv.status.uppercase()}" + (inv.usedByName?.let { " • Used by $it" } ?: ""),
                                         fontSize = 11.sp,
-                                        color = ScholarisTextSecondary
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 IconButton(onClick = {
@@ -398,15 +389,15 @@ fun AdminDashboard(
                                     cm.setPrimaryClip(ClipData.newPlainText("Invite Code", inv.code))
                                     onShowNotice("Copied ${inv.code}")
                                 }) {
-                                    Icon(Icons.Default.ContentCopy, contentDescription = "Copy", tint = ScholarisPrimary, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.ContentCopy, contentDescription = "Copy", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
                                 }
                                 if (inv.status == "active") {
                                     IconButton(onClick = { viewModel.revokeFacultyInvite(inv.id) }) {
-                                        Icon(Icons.Default.Block, contentDescription = "Revoke", tint = ScholarisError, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Default.Block, contentDescription = "Revoke", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                                     }
                                 } else {
                                     IconButton(onClick = { viewModel.deleteFacultyInvite(inv.id) }) {
-                                        Icon(Icons.Default.DeleteOutline, contentDescription = "Delete", tint = ScholarisError, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Default.DeleteOutline, contentDescription = "Delete", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                                     }
                                 }
                             }
@@ -418,45 +409,47 @@ fun AdminDashboard(
             "deletions" -> {
                 if (viewModel.deletionRequests.isEmpty() && viewModel.deletedAccounts.isEmpty()) {
                     item {
-                        Surface(shape = RoundedCornerShape(16.dp), color = ScholarisSurfaceVariant, modifier = Modifier.fillMaxWidth()) {
-                            Text("No deletion requests or archived deletions.", color = ScholarisTextSecondary, fontSize = 13.sp, modifier = Modifier.padding(20.dp))
+                        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
+                            Text("No deletion requests or archived deletions.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.padding(20.dp))
                         }
                     }
                 } else {
                     itemsIndexed(viewModel.deletionRequests, key = { _, req -> req.id }) { idx, req ->
+                        val (pendBg, pendFg) = scholarisPendingBadgeColors()
+                        val (_, succFg) = scholarisSuccessBadgeColors()
                         StaggeredEntrance(index = idx) {
                             Card(
                                 shape = RoundedCornerShape(16.dp),
-                                colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
-                                border = BorderStroke(1.dp, ScholarisCardBorder),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("${req.userName} (${req.userRole})", fontWeight = FontWeight.Bold, color = ScholarisTextPrimary)
-                                        Surface(shape = RoundedCornerShape(8.dp), color = ScholarisPendingBadge) {
-                                            Text(req.status.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = ScholarisPendingText, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                                        Text("${req.userName} (${req.userRole})", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                                        Surface(shape = RoundedCornerShape(8.dp), color = pendBg) {
+                                            Text(req.status.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = pendFg, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
                                         }
                                     }
-                                    Text(req.userEmail, fontSize = 12.sp, color = ScholarisTextSecondary)
+                                    Text(req.userEmail, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     if (!req.reason.isNullOrBlank()) {
-                                        Text("Reason: ${req.reason}", fontSize = 12.sp, color = ScholarisTextPrimary)
+                                        Text("Reason: ${req.reason}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
                                     }
                                     if (req.status == "pending") {
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             ScholarisAnimatedOutlinedButton(
                                                 text = "Approve",
-                                                contentColor = ScholarisSuccessDark,
+                                                contentColor = succFg,
                                                 onClick = { viewModel.adminReviewDeletionRequest(req.id, "approved") },
                                                 modifier = Modifier.weight(1f),
-                                                leadingIcon = { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp), tint = ScholarisSuccessDark) }
+                                                leadingIcon = { Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp), tint = succFg) }
                                             )
                                             ScholarisAnimatedOutlinedButton(
                                                 text = "Decline",
-                                                contentColor = ScholarisError,
+                                                contentColor = MaterialTheme.colorScheme.error,
                                                 onClick = { viewModel.adminReviewDeletionRequest(req.id, "rejected") },
                                                 modifier = Modifier.weight(1f),
-                                                leadingIcon = { Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp), tint = ScholarisError) }
+                                                leadingIcon = { Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.error) }
                                             )
                                         }
                                     }
@@ -484,33 +477,33 @@ fun AdminDashboard(
                 when (logsSubTab) {
                     "audit" -> {
                         itemsIndexed(viewModel.auditLogs.take(40)) { _, log ->
-                            Surface(shape = RoundedCornerShape(12.dp), color = ScholarisSurface, border = BorderStroke(1.dp, ScholarisCardBorder), modifier = Modifier.fillMaxWidth()) {
+                            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.fillMaxWidth()) {
                                 Column(modifier = Modifier.padding(12.dp)) {
-                                    Text("${log.action} • ${log.userName}", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = ScholarisTextPrimary)
-                                    Text(log.details, fontSize = 12.sp, color = ScholarisTextSecondary)
-                                    Text("${log.timestamp.take(19).replace("T", " ")} • IP ${log.ipAddress ?: "N/A"}", fontSize = 10.sp, color = ScholarisPrimary)
+                                    Text("${log.action} • ${log.userName}", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+                                    Text(log.details, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("${log.timestamp.take(19).replace("T", " ")} • IP ${log.ipAddress ?: "N/A"}", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
                                 }
                             }
                         }
                     }
                     "visitors" -> {
                         itemsIndexed(viewModel.visitorLogs.take(40)) { _, vis ->
-                            Surface(shape = RoundedCornerShape(12.dp), color = ScholarisSurface, border = BorderStroke(1.dp, ScholarisCardBorder), modifier = Modifier.fillMaxWidth()) {
+                            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.fillMaxWidth()) {
                                 Column(modifier = Modifier.padding(12.dp)) {
-                                    Text("${vis.deviceType ?: "Device"} • ${vis.browser ?: "Client"} (${vis.os ?: ""})", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                    Text("${vis.city ?: "Unknown"}, ${vis.country ?: ""} • IP ${vis.ipAddress ?: "hidden"}", fontSize = 12.sp, color = ScholarisTextSecondary)
-                                    Text(vis.visitedAt?.take(19)?.replace("T", " ").orEmpty(), fontSize = 10.sp, color = ScholarisPrimary)
+                                    Text("${vis.deviceType ?: "Device"} • ${vis.browser ?: "Client"} (${vis.os ?: ""})", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+                                    Text("${vis.city ?: "Unknown"}, ${vis.country ?: ""} • IP ${vis.ipAddress ?: "hidden"}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(vis.visitedAt?.take(19)?.replace("T", " ").orEmpty(), fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
                                 }
                             }
                         }
                     }
                     else -> {
                         itemsIndexed(viewModel.loginSessions.take(40)) { _, sess ->
-                            Surface(shape = RoundedCornerShape(12.dp), color = ScholarisSurface, border = BorderStroke(1.dp, ScholarisCardBorder), modifier = Modifier.fillMaxWidth()) {
+                            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), modifier = Modifier.fillMaxWidth()) {
                                 Column(modifier = Modifier.padding(12.dp)) {
-                                    Text("${sess.userName ?: sess.userEmail} (${sess.sessionStatus ?: "active"})", fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                                    Text("${sess.deviceInfo ?: "Client"} • ${sess.location ?: "Unknown"}", fontSize = 12.sp, color = ScholarisTextSecondary)
-                                    Text("${sess.loginAt?.take(19)?.replace("T", " ").orEmpty()} • IP ${sess.ipAddress ?: ""}", fontSize = 10.sp, color = ScholarisPrimary)
+                                    Text("${sess.userName ?: sess.userEmail} (${sess.sessionStatus ?: "active"})", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
+                                    Text("${sess.deviceInfo ?: "Client"} • ${sess.location ?: "Unknown"}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text("${sess.loginAt?.take(19)?.replace("T", " ").orEmpty()} • IP ${sess.ipAddress ?: ""}", fontSize = 10.sp, color = MaterialTheme.colorScheme.primary)
                                 }
                             }
                         }
@@ -596,7 +589,7 @@ private fun AdminCreateUserDialog(viewModel: DashboardViewModel, onDismiss: () -
             )
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        containerColor = ScholarisSurface
+        containerColor = MaterialTheme.colorScheme.surface
     )
 }
 
@@ -630,6 +623,6 @@ private fun AdminCreateDeptDialog(viewModel: DashboardViewModel, onDismiss: () -
             )
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        containerColor = ScholarisSurface
+        containerColor = MaterialTheme.colorScheme.surface
     )
 }

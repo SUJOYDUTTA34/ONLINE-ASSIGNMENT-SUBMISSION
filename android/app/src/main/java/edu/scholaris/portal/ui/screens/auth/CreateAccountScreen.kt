@@ -89,23 +89,13 @@ import edu.scholaris.portal.ui.animation.bounceClick
 import edu.scholaris.portal.ui.components.PasswordStrengthMeter
 import edu.scholaris.portal.ui.components.ScholarisDatePickerDialog
 import edu.scholaris.portal.ui.components.ScholarisLogoHeader
-import edu.scholaris.portal.ui.theme.ScholarisAccent
-import edu.scholaris.portal.ui.theme.ScholarisBackground
-import edu.scholaris.portal.ui.theme.ScholarisBorder
-import edu.scholaris.portal.ui.theme.ScholarisCardBorder
-import edu.scholaris.portal.ui.theme.ScholarisError
 import edu.scholaris.portal.ui.theme.ScholarisOrangeCta
 import edu.scholaris.portal.ui.theme.ScholarisOrangeCtaPressed
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
 import edu.scholaris.portal.ui.theme.ScholarisSpace16
 import edu.scholaris.portal.ui.theme.ScholarisSpace24
 import edu.scholaris.portal.ui.theme.ScholarisSpace8
-import edu.scholaris.portal.ui.theme.ScholarisSuccess
-import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
-import edu.scholaris.portal.ui.theme.ScholarisSurface
-import edu.scholaris.portal.ui.theme.ScholarisSurfaceVariant
-import edu.scholaris.portal.ui.theme.ScholarisTextPrimary
-import edu.scholaris.portal.ui.theme.ScholarisTextSecondary
+import edu.scholaris.portal.ui.theme.scholarisSuccessBadgeColors
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -140,7 +130,11 @@ fun CreateAccountScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(ScholarisBackground, Color(0xFFF3ECFF), Color.White)
+                    listOf(
+                        MaterialTheme.colorScheme.background,
+                        MaterialTheme.colorScheme.surfaceVariant,
+                        MaterialTheme.colorScheme.background
+                    )
                 )
             )
             .statusBarsPadding()
@@ -160,7 +154,7 @@ fun CreateAccountScreen(
                     Text(
                         text = "Create Scholaris Account",
                         style = MaterialTheme.typography.headlineMedium,
-                        color = ScholarisTextPrimary,
+                        color = MaterialTheme.colorScheme.onBackground,
                         fontWeight = FontWeight.ExtraBold,
                         textAlign = TextAlign.Center
                     )
@@ -170,7 +164,7 @@ fun CreateAccountScreen(
                             if (viewModel.currentStep == 1) "Identity & Department" else "Academic Credentials & Security"
                         }",
                         fontSize = 13.sp,
-                        color = ScholarisTextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
                 }
@@ -187,14 +181,14 @@ fun CreateAccountScreen(
                     modifier = Modifier
                         .weight(1f)
                         .height(6.dp)
-                        .background(ScholarisPrimary, RoundedCornerShape(6.dp))
+                        .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(6.dp))
                 )
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .height(6.dp)
                         .background(
-                            if (viewModel.currentStep == 2) ScholarisPrimary else ScholarisBorder,
+                            if (viewModel.currentStep == 2) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
                             RoundedCornerShape(6.dp)
                         )
                 )
@@ -205,8 +199,8 @@ fun CreateAccountScreen(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
-                border = BorderStroke(1.dp, ScholarisCardBorder),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
             ) {
                 AnimatedContent(
@@ -225,15 +219,16 @@ fun CreateAccountScreen(
                     Column(modifier = Modifier.padding(20.dp)) {
                         if (step == 1) {
                             // Role Switcher
+                            val activeSurface = MaterialTheme.colorScheme.surface
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(ScholarisSurfaceVariant, RoundedCornerShape(14.dp))
+                                    .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(14.dp))
                                     .padding(4.dp)
                             ) {
                                 listOf("student" to "Student", "faculty" to "Faculty / Teacher").forEach { (roleKey, roleTitle) ->
                                     val selected = viewModel.selectedRole == roleKey
-                                    val bg by animateColorAsState(if (selected) Color.White else Color.Transparent, tween(200), label = roleKey)
+                                    val bg by animateColorAsState(if (selected) activeSurface else Color.Transparent, tween(200), label = roleKey)
                                     Surface(
                                         modifier = Modifier
                                             .weight(1f)
@@ -250,7 +245,7 @@ fun CreateAccountScreen(
                                                 text = roleTitle,
                                                 fontSize = 13.sp,
                                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (selected) ScholarisPrimary else ScholarisTextSecondary
+                                                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                     }
@@ -263,7 +258,7 @@ fun CreateAccountScreen(
                                 value = viewModel.fullName,
                                 onValueChange = { viewModel.fullName = it },
                                 label = { Text("Full Name *") },
-                                leadingIcon = { Icon(Icons.Default.Person, contentDescription = null, tint = ScholarisPrimary) },
+                                leadingIcon = { Icon(Icons.Default.Person, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                                 shape = RoundedCornerShape(14.dp),
@@ -277,7 +272,7 @@ fun CreateAccountScreen(
                                 value = viewModel.email,
                                 onValueChange = { viewModel.email = it },
                                 label = { Text("Email Address *") },
-                                leadingIcon = { Icon(Icons.Default.Email, contentDescription = null, tint = ScholarisPrimary) },
+                                leadingIcon = { Icon(Icons.Default.Email, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next),
                                 shape = RoundedCornerShape(14.dp),
@@ -292,10 +287,10 @@ fun CreateAccountScreen(
                                 onValueChange = { viewModel.dob = it },
                                 label = { Text("Date of Birth (YYYY-MM-DD) *") },
                                 placeholder = { Text("Tap calendar icon ->") },
-                                leadingIcon = { Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = ScholarisPrimary) },
+                                leadingIcon = { Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                                 trailingIcon = {
                                     IconButton(onClick = { showDobPicker = true }) {
-                                        Icon(Icons.Default.CalendarMonth, contentDescription = "Pick Date", tint = ScholarisAccent)
+                                        Icon(Icons.Default.CalendarMonth, contentDescription = "Pick Date", tint = MaterialTheme.colorScheme.primary)
                                     }
                                 },
                                 singleLine = true,
@@ -310,13 +305,14 @@ fun CreateAccountScreen(
                             val age = viewModel.calculateAge(viewModel.dob)
                             if (age != null) {
                                 Spacer(modifier = Modifier.height(6.dp))
+                                val (succBg, succFg) = scholarisSuccessBadgeColors()
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
-                                    color = ScholarisSuccess.copy(alpha = 0.65f)
+                                    color = succBg
                                 ) {
                                     Text(
                                         text = "Verified DOB • Age: $age yrs",
-                                        color = ScholarisSuccessDark,
+                                        color = succFg,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -331,7 +327,7 @@ fun CreateAccountScreen(
                                 onValueChange = { viewModel.phone = it },
                                 label = { Text("Mobile Number (+91, optional)") },
                                 placeholder = { Text("10-digit mobile number") },
-                                leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null, tint = ScholarisPrimary) },
+                                leadingIcon = { Icon(Icons.Default.Phone, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                                 shape = RoundedCornerShape(14.dp),
@@ -353,7 +349,7 @@ fun CreateAccountScreen(
                                     onValueChange = {},
                                     readOnly = true,
                                     label = { Text("Academic Department *") },
-                                    leadingIcon = { Icon(Icons.Default.School, contentDescription = null, tint = ScholarisPrimary) },
+                                    leadingIcon = { Icon(Icons.Default.School, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = showDeptDropdown) },
                                     shape = RoundedCornerShape(14.dp),
                                     colors = authFieldColors(),
@@ -393,7 +389,7 @@ fun CreateAccountScreen(
                                     text = "Current Semester",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = ScholarisTextPrimary
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Spacer(modifier = Modifier.height(6.dp))
                                 FlowRow(
@@ -419,7 +415,7 @@ fun CreateAccountScreen(
                                     onValueChange = { viewModel.facultyInviteCode = it.uppercase() },
                                     label = { Text("Faculty Invite Code * (from Admin)") },
                                     placeholder = { Text("SCH-FAC-XXXXXXXX") },
-                                    leadingIcon = { Icon(Icons.Default.Key, contentDescription = null, tint = ScholarisPrimary) },
+                                    leadingIcon = { Icon(Icons.Default.Key, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                                     singleLine = true,
                                     shape = RoundedCornerShape(14.dp),
                                     colors = authFieldColors(),
@@ -435,10 +431,10 @@ fun CreateAccountScreen(
                                 label = {
                                     Text(if (viewModel.selectedRole == "student") "Student ID Number" else "Faculty Employee ID")
                                 },
-                                leadingIcon = { Icon(Icons.Default.Badge, contentDescription = null, tint = ScholarisPrimary) },
+                                leadingIcon = { Icon(Icons.Default.Badge, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                                 trailingIcon = {
                                     IconButton(onClick = { viewModel.regenerateId() }) {
-                                        Icon(Icons.Default.Refresh, contentDescription = "Regenerate ID", tint = ScholarisAccent)
+                                        Icon(Icons.Default.Refresh, contentDescription = "Regenerate ID", tint = MaterialTheme.colorScheme.primary)
                                     }
                                 },
                                 singleLine = true,
@@ -458,13 +454,13 @@ fun CreateAccountScreen(
                                     text = "Account Security",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = ScholarisTextPrimary
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 TextButton(onClick = {
                                     viewModel.generateStrongPassword()
                                     showPassword = true
                                 }) {
-                                    Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp), tint = ScholarisPrimary)
+                                    Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.primary)
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text("Generate Strong Password", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
@@ -474,7 +470,7 @@ fun CreateAccountScreen(
                                 value = viewModel.password,
                                 onValueChange = { viewModel.password = it },
                                 label = { Text("Create Password *") },
-                                leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, tint = ScholarisPrimary) },
+                                leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                                 trailingIcon = {
                                     IconButton(onClick = { showPassword = !showPassword }) {
                                         Icon(
@@ -498,7 +494,7 @@ fun CreateAccountScreen(
                                 value = viewModel.confirmPassword,
                                 onValueChange = { viewModel.confirmPassword = it },
                                 label = { Text("Confirm Password *") },
-                                leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, tint = ScholarisPrimary) },
+                                leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                                 visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
                                 singleLine = true,
                                 shape = RoundedCornerShape(14.dp),
@@ -512,12 +508,12 @@ fun CreateAccountScreen(
                                 Checkbox(
                                     checked = viewModel.acceptedTerms,
                                     onCheckedChange = { viewModel.acceptedTerms = it },
-                                    colors = CheckboxDefaults.colors(checkedColor = ScholarisPrimary)
+                                    colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
                                 )
                                 Text(
                                     text = "I accept institutional academic integrity & portal security policies.",
                                     fontSize = 11.sp,
-                                    color = ScholarisTextSecondary
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
 
@@ -535,7 +531,7 @@ fun CreateAccountScreen(
                                     enabled = !viewModel.isLoading,
                                     modifier = Modifier.weight(0.4f),
                                     leadingIcon = {
-                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp), tint = ScholarisPrimary)
+                                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
                                     }
                                 )
                                 ScholarisShinyButton(
@@ -557,9 +553,9 @@ fun CreateAccountScreen(
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Already registered?", fontSize = 13.sp, color = ScholarisTextSecondary)
+                Text("Already registered?", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 TextButton(onClick = onNavigateToSignIn) {
-                    Text("Sign In", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = ScholarisPrimary)
+                    Text("Sign In", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                 }
             }
         }
@@ -570,16 +566,16 @@ fun CreateAccountScreen(
 private fun RegistrationErrorBanner(errorMessage: String?) {
     AnimatedVisibility(visible = !errorMessage.isNullOrBlank()) {
         Surface(
-            color = ScholarisError.copy(alpha = 0.08f),
+            color = MaterialTheme.colorScheme.errorContainer,
             shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, ScholarisError.copy(alpha = 0.25f)),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.25f)),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = 12.dp)
         ) {
             Text(
                 text = errorMessage.orEmpty(),
-                color = ScholarisError,
+                color = MaterialTheme.colorScheme.onErrorContainer,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(10.dp)
             )
@@ -592,54 +588,55 @@ private fun RegistrationReceiptDialog(
     receipt: RegistrationReceiptInfo,
     onProceedToPortal: () -> Unit
 ) {
+    val (_, succFg) = scholarisSuccessBadgeColors()
     AlertDialog(
         onDismissRequest = onProceedToPortal,
         icon = {
             Icon(
                 Icons.Default.CheckCircle,
                 contentDescription = null,
-                tint = ScholarisSuccessDark,
+                tint = succFg,
                 modifier = Modifier.size(40.dp)
             )
         },
         title = {
-            Text("Account Activated!", fontWeight = FontWeight.ExtraBold, color = ScholarisTextPrimary)
+            Text("Account Activated!", fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     text = "Welcome, ${receipt.name}! Your official institutional registration receipt is ready:",
                     fontSize = 13.sp,
-                    color = ScholarisTextSecondary
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Surface(
                     shape = RoundedCornerShape(14.dp),
-                    color = ScholarisSurfaceVariant,
-                    border = BorderStroke(1.dp, ScholarisBorder),
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier.padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Text("ID: ${receipt.institutionalId}", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = ScholarisPrimary)
-                        Text("Role: ${receipt.roleLabel}", fontSize = 12.sp, color = ScholarisTextPrimary)
-                        Text("Department: ${receipt.departmentName}", fontSize = 12.sp, color = ScholarisTextPrimary)
-                        Text("Email: ${receipt.email}", fontSize = 12.sp, color = ScholarisTextSecondary)
+                        Text("ID: ${receipt.institutionalId}", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+                        Text("Role: ${receipt.roleLabel}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text("Department: ${receipt.departmentName}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text("Email: ${receipt.email}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 if (receipt.welcomeEmailSent == false) {
                     Text(
                         text = "Note: Welcome email delivery is currently unavailable, but your account is active.",
                         fontSize = 11.sp,
-                        color = Color(0xFFB45309)
+                        color = MaterialTheme.colorScheme.tertiary
                     )
                 }
                 if (!receipt.approvalNotice.isNullOrBlank()) {
                     Text(
                         text = receipt.approvalNotice,
                         fontSize = 11.sp,
-                        color = ScholarisPrimary
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
             }
@@ -650,7 +647,7 @@ private fun RegistrationReceiptDialog(
                 onClick = onProceedToPortal
             )
         },
-        containerColor = ScholarisSurface,
+        containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(24.dp)
     )
 }

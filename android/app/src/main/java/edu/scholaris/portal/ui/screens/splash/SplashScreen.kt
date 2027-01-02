@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,7 +56,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import edu.scholaris.portal.R
 import edu.scholaris.portal.ui.theme.ScholarisAccent
-import edu.scholaris.portal.ui.theme.ScholarisBackground
 import edu.scholaris.portal.ui.theme.ScholarisBorder
 import edu.scholaris.portal.ui.theme.ScholarisDuskNight
 import edu.scholaris.portal.ui.theme.ScholarisDuskSky
@@ -65,8 +65,7 @@ import edu.scholaris.portal.ui.theme.ScholarisSpace16
 import edu.scholaris.portal.ui.theme.ScholarisSpace24
 import edu.scholaris.portal.ui.theme.ScholarisSpace32
 import edu.scholaris.portal.ui.theme.ScholarisSpace8
-import edu.scholaris.portal.ui.theme.ScholarisTextPrimary
-import edu.scholaris.portal.ui.theme.ScholarisTextSecondary
+import edu.scholaris.portal.ui.theme.isScholarisDarkTheme
 import kotlinx.coroutines.delay
 
 @Composable
@@ -118,11 +117,15 @@ fun SplashScreen(
 
     val density = LocalDensity.current.density
     val dawnProgress = progressWidth.value.coerceIn(0f, 1f)
-    val skyTop = lerp(ScholarisDuskNight, ScholarisBackground, dawnProgress)
-    val skyMid = lerp(Color(0xFF241054), Color(0xFFEDE4FF), dawnProgress)
-    val skyBottom = lerp(ScholarisPrimary.copy(alpha = 0.85f), ScholarisDuskSky, dawnProgress)
-    val titleColor = lerp(ScholarisDuskSky, ScholarisTextPrimary, dawnProgress)
-    val subtitleColor = lerp(Color(0xFFD8CCFF), ScholarisTextSecondary, dawnProgress)
+    val isDark = isScholarisDarkTheme()
+    val endTop = MaterialTheme.colorScheme.background
+    val endMid = MaterialTheme.colorScheme.surfaceVariant
+    val endBottom = MaterialTheme.colorScheme.background
+    val skyTop = if (isDark) endTop else lerp(ScholarisDuskNight, endTop, dawnProgress)
+    val skyMid = lerp(Color(0xFF241054), endMid, dawnProgress)
+    val skyBottom = lerp(ScholarisPrimary.copy(alpha = 0.85f), endBottom, dawnProgress)
+    val titleColor = lerp(ScholarisDuskSky, MaterialTheme.colorScheme.onBackground, dawnProgress)
+    val subtitleColor = lerp(Color(0xFFD8CCFF), MaterialTheme.colorScheme.onSurfaceVariant, dawnProgress)
 
     Box(
         modifier = Modifier

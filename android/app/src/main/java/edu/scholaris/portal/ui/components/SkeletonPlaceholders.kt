@@ -19,15 +19,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import edu.scholaris.portal.ui.theme.ScholarisBorder
-import edu.scholaris.portal.ui.theme.ScholarisSurface
+
+@Composable
+fun shimmerBrush(targetValue: Float = 1000f): Brush {
+    val shimmerBase = MaterialTheme.colorScheme.outlineVariant
+    val shimmerColors = listOf(
+        shimmerBase.copy(alpha = 0.55f),
+        shimmerBase.copy(alpha = 0.2f),
+        shimmerBase.copy(alpha = 0.55f)
+    )
 
 @Composable
 fun shimmerBrush(targetValue: Float = 1000f): Brush {
@@ -65,7 +72,7 @@ fun SkeletonCard(
             .fillMaxWidth()
             .padding(vertical = 8.dp),
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = ScholarisSurface)
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
         Column(modifier = Modifier.padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

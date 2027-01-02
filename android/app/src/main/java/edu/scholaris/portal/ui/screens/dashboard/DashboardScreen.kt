@@ -64,23 +64,13 @@ import edu.scholaris.portal.ui.components.ScholarisAvatar
 import edu.scholaris.portal.ui.components.ScholarisNightToDayBridge
 import edu.scholaris.portal.ui.components.SkeletonDashboardList
 import edu.scholaris.portal.ui.components.SwipeableAssignmentCard
-import edu.scholaris.portal.ui.theme.ScholarisAccent
-import edu.scholaris.portal.ui.theme.ScholarisCardBorder
-import edu.scholaris.portal.ui.theme.ScholarisDuskNight
 import edu.scholaris.portal.ui.theme.ScholarisOrangeCta
-import edu.scholaris.portal.ui.theme.ScholarisPendingBadge
-import edu.scholaris.portal.ui.theme.ScholarisPendingText
-import edu.scholaris.portal.ui.theme.ScholarisPrimary
 import edu.scholaris.portal.ui.theme.ScholarisSpace16
 import edu.scholaris.portal.ui.theme.ScholarisSpace24
 import edu.scholaris.portal.ui.theme.ScholarisSpace32
 import edu.scholaris.portal.ui.theme.ScholarisSpace8
-import edu.scholaris.portal.ui.theme.ScholarisSuccess
-import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
-import edu.scholaris.portal.ui.theme.ScholarisSurface
-import edu.scholaris.portal.ui.theme.ScholarisSurfaceVariant
-import edu.scholaris.portal.ui.theme.ScholarisTextPrimary
-import edu.scholaris.portal.ui.theme.ScholarisTextSecondary
+import edu.scholaris.portal.ui.theme.scholarisPendingBadgeColors
+import edu.scholaris.portal.ui.theme.scholarisSuccessBadgeColors
 
 @Composable
 fun DashboardScreen(
@@ -303,10 +293,11 @@ fun DashboardScreen(
             item {
                 StaggeredEntrance(index = 2) {
                     val latestGrade = gradedSubmissions.first()
+                    val (succBg, succFg) = scholarisSuccessBadgeColors()
                     Card(
                         shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = ScholarisSuccess.copy(alpha = 0.45f)),
-                        border = BorderStroke(1.dp, ScholarisSuccessDark.copy(alpha = 0.3f)),
+                        colors = CardDefaults.cardColors(containerColor = succBg),
+                        border = BorderStroke(1.dp, succFg.copy(alpha = 0.35f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp)
@@ -316,14 +307,14 @@ fun DashboardScreen(
                             modifier = Modifier.padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = ScholarisSuccessDark, modifier = Modifier.size(26.dp))
+                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = succFg, modifier = Modifier.size(26.dp))
                             Spacer(modifier = Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("Latest Graded Work: ${latestGrade.assignmentTitle}", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = ScholarisTextPrimary)
+                                Text("Latest Graded Work: ${latestGrade.assignmentTitle}", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = succFg)
                                 Text(
                                     text = "${latestGrade.marksValue?.toInt() ?: 0}/${latestGrade.grade?.maxMarks?.toInt() ?: 100} • ${latestGrade.effectiveFeedback ?: "View detailed feedback"}",
                                     fontSize = 12.sp,
-                                    color = ScholarisSuccessDark
+                                    color = succFg.copy(alpha = 0.9f)
                                 )
                             }
                         }
@@ -342,18 +333,19 @@ fun DashboardScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Coursework & Deadlines", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
+                val (pendBg, pendFg) = scholarisPendingBadgeColors()
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = ScholarisPendingBadge,
+                    color = pendBg,
                     modifier = Modifier.bounceClick { onNavigateTab(BottomTab.TASKS) }
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Default.PendingActions, contentDescription = null, tint = ScholarisPendingText, modifier = Modifier.size(13.dp))
+                        Icon(Icons.Default.PendingActions, contentDescription = null, tint = pendFg, modifier = Modifier.size(13.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("${viewModel.assignments.size} Total", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ScholarisPendingText)
+                        Text("${viewModel.assignments.size} Total", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = pendFg)
                     }
                 }
             }
@@ -471,9 +463,10 @@ fun StudentGradesBreakdownSheet(
         ) {
             Text("Grades & Performance", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
 
+            val (succBg, succFg) = scholarisSuccessBadgeColors()
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = ScholarisSurfaceVariant,
+                color = MaterialTheme.colorScheme.surfaceVariant,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -482,13 +475,13 @@ fun StudentGradesBreakdownSheet(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text("Estimated 10-Pt GPA", fontSize = 12.sp, color = ScholarisTextSecondary)
-                        Text(gpa10?.let { String.format("%.2f / 10.0", it) } ?: "No grades published", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = ScholarisPrimary)
+                        Text("Estimated 10-Pt GPA", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(gpa10?.let { String.format("%.2f / 10.0", it) } ?: "No grades published", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.primary)
                     }
-                    Surface(shape = RoundedCornerShape(12.dp), color = ScholarisSuccess) {
+                    Surface(shape = RoundedCornerShape(12.dp), color = succBg) {
                         Text(
                             text = avgPct?.let { "${it.toInt()}% Average" } ?: "--%",
-                            color = ScholarisSuccessDark,
+                            color = succFg,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                         )
@@ -497,7 +490,7 @@ fun StudentGradesBreakdownSheet(
             }
 
             if (gradedSubmissions.isEmpty()) {
-                Text("Once instructors grade your submissions, marks & rubric feedback appear here.", fontSize = 13.sp, color = ScholarisTextSecondary, modifier = Modifier.padding(vertical = 16.dp))
+                Text("Once instructors grade your submissions, marks & rubric feedback appear here.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 16.dp))
             } else {
                 LazyColumn(
                     modifier = Modifier.height(340.dp),
@@ -519,13 +512,13 @@ fun StudentGradesBreakdownSheet(
                                     Text(
                                         text = if (marks != null) "${marks.toInt()}/${max.toInt()}" else sub.status.uppercase(),
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = if (marks != null) ScholarisSuccessDark else MaterialTheme.colorScheme.primary
+                                        color = if (marks != null) succFg else MaterialTheme.colorScheme.primary
                                     )
                                 }
                                 if (marks != null) {
                                     LinearProgressIndicator(
                                         progress = { (pct / 100.0).toFloat().coerceIn(0f, 1f) },
-                                        color = ScholarisSuccessDark,
+                                        color = succFg,
                                         trackColor = MaterialTheme.colorScheme.surfaceVariant,
                                         modifier = Modifier
                                             .fillMaxWidth()

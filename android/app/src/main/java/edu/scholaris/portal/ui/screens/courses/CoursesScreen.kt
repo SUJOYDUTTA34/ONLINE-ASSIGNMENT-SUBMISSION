@@ -76,19 +76,12 @@ import edu.scholaris.portal.ui.animation.StaggeredEntrance
 import edu.scholaris.portal.ui.animation.bounceClick
 import edu.scholaris.portal.ui.screens.auth.authFieldColors
 import edu.scholaris.portal.ui.screens.dashboard.DashboardViewModel
-import edu.scholaris.portal.ui.theme.ScholarisBorder
-import edu.scholaris.portal.ui.theme.ScholarisCardBorder
 import edu.scholaris.portal.ui.theme.ScholarisMinTouchTarget
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
 import edu.scholaris.portal.ui.theme.ScholarisSpace16
 import edu.scholaris.portal.ui.theme.ScholarisSpace24
 import edu.scholaris.portal.ui.theme.ScholarisSpace8
-import edu.scholaris.portal.ui.theme.ScholarisSuccess
-import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
-import edu.scholaris.portal.ui.theme.ScholarisSurface
-import edu.scholaris.portal.ui.theme.ScholarisSurfaceVariant
-import edu.scholaris.portal.ui.theme.ScholarisTextPrimary
-import edu.scholaris.portal.ui.theme.ScholarisTextSecondary
+import edu.scholaris.portal.ui.theme.scholarisSuccessBadgeColors
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -158,19 +151,19 @@ fun CoursesScreen(
                         text = if (isStudent) "Courses & Catalog" else "Academic Courses",
                         fontSize = 22.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = ScholarisTextPrimary
+                        color = MaterialTheme.colorScheme.onBackground
                     )
                     Text(
                         text = "${viewModel.courses.size} courses • Syllabi & documents",
                         fontSize = 12.sp,
-                        color = ScholarisTextSecondary
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 if (canManageCourses) {
                     ScholarisAnimatedOutlinedButton(
                         text = "New Course",
                         onClick = { showCreateCourseSheet = true },
-                        leadingIcon = { Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = ScholarisPrimary) }
+                        leadingIcon = { Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary) }
                     )
                 }
             }
@@ -181,7 +174,7 @@ fun CoursesScreen(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
                 placeholder = { Text("Search course code, title, topic...") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = ScholarisPrimary) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 colors = authFieldColors(),
@@ -227,14 +220,14 @@ fun CoursesScreen(
             item {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = ScholarisSurfaceVariant,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         modifier = Modifier.padding(24.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Icon(Icons.Default.Book, contentDescription = null, tint = ScholarisPrimary, modifier = Modifier.size(32.dp))
+                        Icon(Icons.Default.Book, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(32.dp))
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             text = if (isStudent && filterTab == "enrolled") {
@@ -243,7 +236,7 @@ fun CoursesScreen(
                                 "No courses matched your filter."
                             },
                             fontSize = 13.sp,
-                            color = ScholarisTextSecondary,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
                     }
@@ -264,8 +257,8 @@ fun CoursesScreen(
                             .fillMaxWidth()
                             .bounceClick { expandedCourseId = if (isExpanded) null else course.id },
                         shape = RoundedCornerShape(20.dp),
-                        colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
-                        border = BorderStroke(1.dp, if (isExpanded) ScholarisPrimary.copy(alpha = 0.45f) else ScholarisCardBorder),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, if (isExpanded) MaterialTheme.colorScheme.primary.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant),
                         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
@@ -275,13 +268,13 @@ fun CoursesScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Surface(shape = RoundedCornerShape(8.dp), color = ScholarisSurfaceVariant) {
+                                    Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
                                         Text(
                                             text = course.courseCode,
                                             fontFamily = FontFamily.Monospace,
                                             fontWeight = FontWeight.Bold,
                                             fontSize = 12.sp,
-                                            color = ScholarisPrimary,
+                                            color = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                         )
                                     }
@@ -302,21 +295,21 @@ fun CoursesScreen(
                                     Icon(
                                         imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                                         contentDescription = "Expand",
-                                        tint = ScholarisTextSecondary
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
 
                             Spacer(modifier = Modifier.height(6.dp))
-                            Text(course.courseName, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = ScholarisTextPrimary)
+                            Text(course.courseName, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                             Text(
                                 text = course.departmentName ?: "Academic Department",
                                 fontSize = 12.sp,
-                                color = ScholarisPrimary,
+                                color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Medium
                             )
                             Spacer(modifier = Modifier.height(6.dp))
-                            Text(course.description, fontSize = 13.sp, color = ScholarisTextSecondary)
+                            Text(course.description, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
                             Spacer(modifier = Modifier.height(10.dp))
                             Row(
@@ -325,15 +318,15 @@ fun CoursesScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                    Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(14.dp), tint = ScholarisTextSecondary)
+                                    Icon(Icons.Default.Person, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text(instructorLabel, fontSize = 12.sp, color = ScholarisTextSecondary)
+                                    Text(instructorLabel, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 Text(
                                     text = "$taskCount tasks • ${course.documents.size} docs",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = ScholarisPrimary
+                                    color = MaterialTheme.colorScheme.primary
                                 )
                             }
 
@@ -345,15 +338,16 @@ fun CoursesScreen(
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     if (isStudent) {
+                                        val (succBg, succFg) = scholarisSuccessBadgeColors()
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                             ScholarisAnimatedOutlinedButton(
                                                 text = if (isEnrolled) "Enrolled ✓ (Drop)" else "Enroll Now",
                                                 onClick = { viewModel.toggleEnrollCourse(course) },
-                                                containerColor = if (isEnrolled) ScholarisSuccess.copy(alpha = 0.5f) else Color.White,
-                                                contentColor = if (isEnrolled) ScholarisSuccessDark else ScholarisPrimary,
+                                                containerColor = if (isEnrolled) succBg else MaterialTheme.colorScheme.surface,
+                                                contentColor = if (isEnrolled) succFg else MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.weight(1f),
                                                 leadingIcon = if (isEnrolled) {
-                                                    { Icon(Icons.Default.CheckCircle, contentDescription = null, tint = ScholarisSuccessDark, modifier = Modifier.size(16.dp)) }
+                                                    { Icon(Icons.Default.CheckCircle, contentDescription = null, tint = succFg, modifier = Modifier.size(16.dp)) }
                                                 } else null
                                             )
                                             ScholarisAnimatedOutlinedButton(
@@ -371,7 +365,7 @@ fun CoursesScreen(
                                                     docPickerLauncher.launch(arrayOf("*/*"))
                                                 },
                                                 modifier = Modifier.weight(1f),
-                                                leadingIcon = { Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp), tint = ScholarisPrimary) }
+                                                leadingIcon = { Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary) }
                                             )
                                             ScholarisAnimatedOutlinedButton(
                                                 text = "Tasks ($taskCount)",
@@ -381,15 +375,15 @@ fun CoursesScreen(
                                         }
                                     }
 
-                                    Text("Course Materials & Notes", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = ScholarisTextPrimary)
+                                    Text("Course Materials & Notes", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
                                     if (course.documents.isEmpty()) {
-                                        Text("No lecture notes or files uploaded yet.", fontSize = 12.sp, color = ScholarisTextSecondary)
+                                        Text("No lecture notes or files uploaded yet.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     } else {
                                         course.documents.forEach { doc ->
                                             Surface(
                                                 shape = RoundedCornerShape(12.dp),
-                                                color = ScholarisSurfaceVariant,
-                                                border = BorderStroke(1.dp, ScholarisBorder),
+                                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                                                 modifier = Modifier.fillMaxWidth()
                                             ) {
                                                 Row(
@@ -398,8 +392,8 @@ fun CoursesScreen(
                                                     verticalAlignment = Alignment.CenterVertically
                                                 ) {
                                                     Column(modifier = Modifier.weight(1f)) {
-                                                        Text(doc.name.ifBlank { doc.fileName ?: "Material" }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ScholarisTextPrimary)
-                                                        Text("${doc.size.ifBlank { "File" }} • ${doc.uploadedByName ?: "Faculty"}", fontSize = 11.sp, color = ScholarisTextSecondary)
+                                                        Text(doc.name.ifBlank { doc.fileName ?: "Material" }, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                                                        Text("${doc.size.ifBlank { "File" }} • ${doc.uploadedByName ?: "Faculty"}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                                     }
                                                     val dl = doc.url?.takeIf { it.isNotBlank() } ?: doc.fileKey
                                                     if (!dl.isNullOrBlank()) {

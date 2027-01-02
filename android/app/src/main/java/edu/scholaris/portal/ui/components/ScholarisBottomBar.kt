@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.LibraryBooks
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.RateReview
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -38,13 +39,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import edu.scholaris.portal.ui.animation.bounceClick
-import edu.scholaris.portal.ui.theme.ScholarisBorder
 import edu.scholaris.portal.ui.theme.ScholarisOrangeCta
-import edu.scholaris.portal.ui.theme.ScholarisPrimary
 import edu.scholaris.portal.ui.theme.ScholarisSpace8
-import edu.scholaris.portal.ui.theme.ScholarisSurface
-import edu.scholaris.portal.ui.theme.ScholarisSurfaceVariant
-import edu.scholaris.portal.ui.theme.ScholarisTextSecondary
 
 enum class BottomTab(val routeName: String) {
     HOME("Home"),
@@ -89,7 +85,7 @@ fun ScholarisBottomBar(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding(),
-        color = ScholarisSurface,
+        color = MaterialTheme.colorScheme.surface,
         shadowElevation = 12.dp,
         tonalElevation = 2.dp
     ) {
@@ -98,7 +94,7 @@ fun ScholarisBottomBar(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(1.dp)
-                    .background(ScholarisBorder.copy(alpha = 0.5f))
+                    .background(MaterialTheme.colorScheme.outlineVariant)
             )
 
             Row(
@@ -111,12 +107,12 @@ fun ScholarisBottomBar(
                 BottomTab.entries.forEach { tab ->
                     val isSelected = currentTab == tab
                     val bgColor by animateColorAsState(
-                        targetValue = if (isSelected) ScholarisSurfaceVariant else Color.Transparent,
+                        targetValue = if (isSelected) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent,
                         animationSpec = tween(durationMillis = 220),
                         label = "TabBgColor"
                     )
                     val contentColor by animateColorAsState(
-                        targetValue = if (isSelected) ScholarisPrimary else ScholarisTextSecondary,
+                        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         animationSpec = tween(durationMillis = 220),
                         label = "TabContentColor"
                     )
@@ -142,7 +138,7 @@ fun ScholarisBottomBar(
                                     if (isSelected) {
                                         Modifier.border(
                                             1.dp,
-                                            ScholarisPrimary.copy(alpha = 0.16f),
+                                            MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
                                             RoundedCornerShape(16.dp)
                                         )
                                     } else {

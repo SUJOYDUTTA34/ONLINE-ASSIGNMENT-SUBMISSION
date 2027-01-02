@@ -32,6 +32,13 @@ val ScholarisDarkTextPrimary = ScholarisDuskSky
 val ScholarisDarkTextSecondary = Color(0xFFCFC3F7)
 val ScholarisDarkBorder = Color(0xFF3E228C)
 val ScholarisDarkCardBorder = Color(0xFF2B1760)
+val ScholarisDarkPrimaryTint = Color(0xFFC4B5FD)
+val ScholarisDarkSuccessBadge = Color(0xFF064E3B)
+val ScholarisDarkSuccessText = Color(0xFF6EE7B7)
+val ScholarisDarkPendingBadge = Color(0xFF431407)
+val ScholarisDarkPendingText = Color(0xFFFDBA74)
+val ScholarisDarkOverdueBadge = Color(0xFF4C0519)
+val ScholarisDarkOverdueText = Color(0xFFFCA5A5)
 
 val ScholarisError = Color(0xFFD32F2F)
 val ScholarisWarning = Color(0xFFED6C02)

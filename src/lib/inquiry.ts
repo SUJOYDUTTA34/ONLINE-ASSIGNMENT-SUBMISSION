@@ -1,4 +1,4 @@
-export const INQUIRY_RECIPIENT = 'sujoydutta830@gmail.com';
+export const INQUIRY_RECIPIENT = 'registrar@scholaris.edu';
 export const URGENCY_LEVELS = ['Standard', 'Urgent', 'Critical'] as const;
 export const INQUIRY_CATEGORIES = [
   'Academic Dispute & Appeal',

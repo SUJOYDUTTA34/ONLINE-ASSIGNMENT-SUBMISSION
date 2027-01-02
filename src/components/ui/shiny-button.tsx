@@ -61,7 +61,7 @@ export const ShinyButton = React.forwardRef<HTMLButtonElement, ShinyButtonProps>
 
     // 60-30-10 Color Theme Variants (Dusk Sky, Deep Violet, Orange CTA)
     const variantClasses = {
-      cta: 'bg-[#D9480F] hover:bg-[#C2410C] text-white border border-[#F97316]/70 shadow-lg shadow-orange-600/25 dark:shadow-orange-950/40',
+      cta: 'bg-[#C93B04] hover:bg-[#A83002] text-white border border-[#C93B04] shadow-lg shadow-orange-700/25 dark:shadow-orange-950/40',
       primary:
         'bg-[#5427B4] hover:bg-[#431C96] text-white border border-[#874FFF]/60 shadow-lg shadow-[#5427B4]/25 dark:shadow-[#5427B4]/40',
       dark: 'bg-[#181236] hover:bg-[#0B091E] text-[#F8F5FF] dark:bg-[#F8F5FF] dark:text-[#181236] dark:hover:bg-[#ECE6FF] border border-[#5427B4]/40 shadow-md shadow-[#0B091E]/20',

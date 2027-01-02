@@ -28,7 +28,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     const variantStyles = {
       default: 'bg-neutral-900 text-white hover:bg-neutral-800 hover:shadow-md dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-200 shadow-sm',
       brand: 'bg-[#5427B4] text-white hover:bg-[#431C96] hover:shadow-md hover:shadow-[#5427B4]/25 shadow-sm',
-      cta: 'bg-[#D9480F] text-white hover:bg-[#C2410C] hover:shadow-md hover:shadow-orange-600/25 shadow-sm',
+      cta: 'bg-[#C93B04] text-white hover:bg-[#A83002] hover:shadow-md hover:shadow-orange-700/25 shadow-sm',
       destructive: 'bg-red-500 text-white hover:bg-red-600 hover:shadow-md shadow-sm',
       outline: 'border border-neutral-300 dark:border-neutral-700 bg-transparent hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-900 dark:text-neutral-100',
       secondary: 'bg-neutral-100 dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 hover:bg-neutral-200 dark:hover:bg-neutral-700',

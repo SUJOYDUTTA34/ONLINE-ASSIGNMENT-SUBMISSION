@@ -37,21 +37,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import edu.scholaris.portal.data.api.AssignmentDto
 import edu.scholaris.portal.data.api.SubmissionDto
-import edu.scholaris.portal.ui.theme.ScholarisAccent
-import edu.scholaris.portal.ui.theme.ScholarisCardBorder
-import edu.scholaris.portal.ui.theme.ScholarisOverdueBadge
-import edu.scholaris.portal.ui.theme.ScholarisOverdueText
-import edu.scholaris.portal.ui.theme.ScholarisPendingBadge
-import edu.scholaris.portal.ui.theme.ScholarisPendingText
-import edu.scholaris.portal.ui.theme.ScholarisPrimary
 import edu.scholaris.portal.ui.theme.ScholarisSpace16
 import edu.scholaris.portal.ui.theme.ScholarisSpace8
-import edu.scholaris.portal.ui.theme.ScholarisSuccess
-import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
-import edu.scholaris.portal.ui.theme.ScholarisSurface
-import edu.scholaris.portal.ui.theme.ScholarisSurfaceVariant
-import edu.scholaris.portal.ui.theme.ScholarisTextPrimary
-import edu.scholaris.portal.ui.theme.ScholarisTextSecondary
+import edu.scholaris.portal.ui.theme.scholarisOverdueBadgeColors
+import edu.scholaris.portal.ui.theme.scholarisPendingBadgeColors
+import edu.scholaris.portal.ui.theme.scholarisSuccessBadgeColors
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -83,20 +73,20 @@ fun SwipeableAssignmentCard(
                     .fillMaxWidth()
                     .height(140.dp)
                     .padding(vertical = 6.dp)
-                    .background(ScholarisAccent.copy(alpha = 0.2f), shape = RoundedCornerShape(20.dp))
-                    .padding(horizontal = 24.dp),
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f), shape = RoundedCornerShape(20.dp))
+                .padding(horizontal = 24.dp),
                 contentAlignment = Alignment.CenterEnd
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         Icons.Default.Notifications,
                         contentDescription = "Set Reminder",
-                        tint = ScholarisPrimary
+                        tint = MaterialTheme.colorScheme.primary
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "Set Reminder",
-                        color = ScholarisPrimary,
+                        color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Bold,
                         fontSize = 13.sp
                     )
@@ -122,16 +112,10 @@ fun AssignmentCardContent(
     val isSubmitted = submission != null
     val isOverdue = !isSubmitted && isAssignmentOverdue(assignment.dueAt)
 
-    val badgeBg = when {
-        isSubmitted -> ScholarisSuccess
-        isOverdue -> ScholarisOverdueBadge
-        else -> ScholarisPendingBadge
-    }
-
-    val badgeText = when {
-        isSubmitted -> ScholarisSuccessDark
-        isOverdue -> ScholarisOverdueText
-        else -> ScholarisPendingText
+    val (badgeBg, badgeText) = when {
+        isSubmitted -> scholarisSuccessBadgeColors()
+        isOverdue -> scholarisOverdueBadgeColors()
+        else -> scholarisPendingBadgeColors()
     }
 
     val statusLabel = when {
@@ -234,14 +218,14 @@ fun AssignmentCardContent(
                     Icon(
                         Icons.Default.Schedule,
                         contentDescription = null,
-                        tint = ScholarisTextSecondary,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "Due: ${formatDateLabel(assignment.dueAt)}",
                         fontSize = 12.sp,
-                        color = ScholarisTextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.Medium
                     )
                 }
@@ -249,7 +233,7 @@ fun AssignmentCardContent(
                 Text(
                     text = "${assignment.maxMarks} Marks",
                     fontSize = 12.sp,
-                    color = ScholarisAccent,
+                    color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold
                 )
             }

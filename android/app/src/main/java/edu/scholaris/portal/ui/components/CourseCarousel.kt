@@ -23,22 +23,15 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import edu.scholaris.portal.data.api.CourseDto
-import edu.scholaris.portal.ui.theme.ScholarisAccent
-import edu.scholaris.portal.ui.theme.ScholarisCardBorder
-import edu.scholaris.portal.ui.theme.ScholarisPrimary
-import edu.scholaris.portal.ui.theme.ScholarisSurface
-import edu.scholaris.portal.ui.theme.ScholarisSurfaceVariant
-import edu.scholaris.portal.ui.theme.ScholarisTextPrimary
-import edu.scholaris.portal.ui.theme.ScholarisTextSecondary
 
 @Composable
 fun CourseCarousel(
@@ -51,7 +44,7 @@ fun CourseCarousel(
                 .fillMaxWidth()
                 .padding(horizontal = 20.dp),
             shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = ScholarisSurfaceVariant)
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
         ) {
             Box(
                 modifier = Modifier
@@ -61,7 +54,7 @@ fun CourseCarousel(
             ) {
                 Text(
                     text = "No enrolled courses found.",
-                    color = ScholarisTextSecondary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 14.sp
                 )
             }
@@ -91,7 +84,11 @@ fun CourseCarousel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             repeat(courses.size) { iteration ->
-                val color = if (pagerState.currentPage == iteration) ScholarisPrimary else ScholarisCardBorder
+                val color = if (pagerState.currentPage == iteration) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.outlineVariant
+                }
                 val width = if (pagerState.currentPage == iteration) 20.dp else 8.dp
                 Box(
                     modifier = Modifier
@@ -110,9 +107,9 @@ fun CourseCardItem(course: CourseDto) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .border(1.dp, ScholarisCardBorder, shape = RoundedCornerShape(20.dp)),
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape = RoundedCornerShape(20.dp)),
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Column(
@@ -124,13 +121,13 @@ fun CourseCardItem(course: CourseDto) {
                 Box(
                     modifier = Modifier
                         .size(40.dp)
-                        .background(ScholarisSurfaceVariant, shape = RoundedCornerShape(10.dp)),
+                        .background(MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(10.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         Icons.Default.Book,
                         contentDescription = null,
-                        tint = ScholarisPrimary
+                        tint = MaterialTheme.colorScheme.primary
                     )
                 }
 
@@ -139,13 +136,13 @@ fun CourseCardItem(course: CourseDto) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = course.courseCode.ifEmpty { "COURSE" },
-                        color = ScholarisAccent,
+                        color = MaterialTheme.colorScheme.primary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = course.courseName,
-                        color = ScholarisTextPrimary,
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1
@@ -154,12 +151,12 @@ fun CourseCardItem(course: CourseDto) {
 
                 Box(
                     modifier = Modifier
-                        .background(ScholarisSurfaceVariant, shape = RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(8.dp))
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
                         text = "${course.credits} Credits",
-                        color = ScholarisPrimary,
+                        color = MaterialTheme.colorScheme.primary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -170,7 +167,7 @@ fun CourseCardItem(course: CourseDto) {
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
                     text = course.description,
-                    color = ScholarisTextSecondary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp,
                     maxLines = 2
                 )
@@ -184,13 +181,13 @@ fun CourseCardItem(course: CourseDto) {
                 Icon(
                     Icons.Default.Person,
                     contentDescription = null,
-                    tint = ScholarisTextSecondary,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = course.facultyName ?: "Faculty Instructor",
-                    color = ScholarisTextSecondary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium
                 )

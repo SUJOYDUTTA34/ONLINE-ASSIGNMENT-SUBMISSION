@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,10 +29,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import edu.scholaris.portal.ui.theme.ScholarisError
-import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
-import edu.scholaris.portal.ui.theme.ScholarisTextSecondary
 import edu.scholaris.portal.ui.theme.ScholarisWarning
+import edu.scholaris.portal.ui.theme.scholarisSuccessBadgeColors
 
 data class PasswordRule(
     val label: String,
@@ -52,11 +51,13 @@ fun PasswordStrengthMeter(
     val rules = listOf(lengthRule, letterRule, numberRule)
     val metCount = rules.count { it.isMet }
 
+    val (_, successTextColor) = scholarisSuccessBadgeColors()
+    val errorColor = MaterialTheme.colorScheme.error
     val strengthFraction = metCount / 3f
     val strengthColor = when (metCount) {
-        1 -> ScholarisError
+        1 -> errorColor
         2 -> ScholarisWarning
-        3 -> ScholarisSuccessDark
+        3 -> successTextColor
         else -> Color.Gray
     }
 
@@ -89,7 +90,7 @@ fun PasswordStrengthMeter(
                 text = "Password Strength",
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = ScholarisTextSecondary
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
                 text = strengthLabel,
@@ -106,7 +107,7 @@ fun PasswordStrengthMeter(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(6.dp)
-                .background(Color.LightGray.copy(alpha = 0.3f), shape = RoundedCornerShape(3.dp))
+                .background(MaterialTheme.colorScheme.outlineVariant, shape = RoundedCornerShape(3.dp))
         ) {
             Box(
                 modifier = Modifier
@@ -127,14 +128,14 @@ fun PasswordStrengthMeter(
                 Icon(
                     imageVector = if (rule.isMet) Icons.Default.Check else Icons.Default.Close,
                     contentDescription = null,
-                    tint = if (rule.isMet) ScholarisSuccessDark else ScholarisError,
+                    tint = if (rule.isMet) successTextColor else errorColor,
                     modifier = Modifier.size(14.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = rule.label,
                     fontSize = 12.sp,
-                    color = if (rule.isMet) ScholarisSuccessDark else ScholarisTextSecondary
+                    color = if (rule.isMet) successTextColor else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

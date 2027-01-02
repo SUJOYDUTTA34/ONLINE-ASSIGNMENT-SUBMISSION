@@ -86,7 +86,6 @@ import edu.scholaris.portal.ui.screens.auth.authFieldColors
 import edu.scholaris.portal.ui.screens.dashboard.DashboardViewModel
 import edu.scholaris.portal.ui.theme.ScholarisAccent
 import edu.scholaris.portal.ui.theme.ScholarisBorder
-import edu.scholaris.portal.ui.theme.ScholarisCardBorder
 import edu.scholaris.portal.ui.theme.ScholarisError
 import edu.scholaris.portal.ui.theme.ScholarisMinTouchTarget
 import edu.scholaris.portal.ui.theme.ScholarisOrangeCta
@@ -94,12 +93,7 @@ import edu.scholaris.portal.ui.theme.ScholarisPrimary
 import edu.scholaris.portal.ui.theme.ScholarisSpace16
 import edu.scholaris.portal.ui.theme.ScholarisSpace24
 import edu.scholaris.portal.ui.theme.ScholarisSpace8
-import edu.scholaris.portal.ui.theme.ScholarisSuccess
-import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
-import edu.scholaris.portal.ui.theme.ScholarisSurface
-import edu.scholaris.portal.ui.theme.ScholarisSurfaceVariant
-import edu.scholaris.portal.ui.theme.ScholarisTextPrimary
-import edu.scholaris.portal.ui.theme.ScholarisTextSecondary
+import edu.scholaris.portal.ui.theme.scholarisSuccessBadgeColors
 import edu.scholaris.portal.util.NativePortalHelpers
 
 @Composable
@@ -504,13 +498,13 @@ fun GradingBottomSheet(
 
             Surface(
                 shape = RoundedCornerShape(14.dp),
-                color = ScholarisSurfaceVariant,
-                border = BorderStroke(1.dp, ScholarisBorder)
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(submission.studentName, fontWeight = FontWeight.Bold, color = ScholarisTextPrimary)
-                    Text("${submission.courseCode} • ${submission.assignmentTitle}", fontSize = 12.sp, color = ScholarisPrimary)
-                    Text("File: ${submission.effectiveFileName} • Receipt #${submission.receiptId ?: "N/A"}", fontSize = 11.sp, color = ScholarisTextSecondary)
+                    Text(submission.studentName, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                    Text("${submission.courseCode} • ${submission.assignmentTitle}", fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                    Text("File: ${submission.effectiveFileName} • Receipt #${submission.receiptId ?: "N/A"}", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     val fKeyOrUrl = submission.effectiveFileKey ?: submission.effectiveFileUrl
                     if (!fKeyOrUrl.isNullOrBlank()) {
                         TextButton(
@@ -546,13 +540,14 @@ fun GradingBottomSheet(
                 )
             }
 
+            val (succBg, succFg) = scholarisSuccessBadgeColors()
             Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = ScholarisSuccess.copy(alpha = 0.65f)
+                color = succBg
             ) {
                 Text(
                     text = "Calculated Score: ${String.format("%.1f", computedPct)}%",
-                    color = ScholarisSuccessDark,
+                    color = succFg,
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
@@ -610,7 +605,7 @@ fun CreateAssignmentDialog(
             title = { Text("No Courses Available") },
             text = { Text("Create or select an active course first before publishing an assignment.") },
             confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
-            containerColor = ScholarisSurface
+            containerColor = MaterialTheme.colorScheme.surface
         )
         return
     }
@@ -724,7 +719,7 @@ fun CreateAssignmentDialog(
                 )
             }
 
-            Text("Allowed Submission File Formats", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ScholarisTextSecondary)
+            Text("Allowed Submission File Formats", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("all" to "All Safe Files", "pdf" to "PDF Only", "docx" to "DOCX + PDF", "zip" to "ZIP Archive").forEach { (key, label) ->
                     FilterChip(
@@ -740,12 +735,12 @@ fun CreateAssignmentDialog(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = allowLate, onCheckedChange = { allowLate = it }, colors = CheckboxDefaults.colors(checkedColor = ScholarisPrimary))
-                Text("Allow late submissions (5%/day penalty)", fontSize = 12.sp, color = ScholarisTextPrimary)
+                Checkbox(checked = allowLate, onCheckedChange = { allowLate = it }, colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary))
+                Text("Allow late submissions (5%/day penalty)", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked = allowResubmit, onCheckedChange = { allowResubmit = it }, colors = CheckboxDefaults.colors(checkedColor = ScholarisPrimary))
-                Text("Allow student resubmissions (up to 3 versions)", fontSize = 12.sp, color = ScholarisTextPrimary)
+                Checkbox(checked = allowResubmit, onCheckedChange = { allowResubmit = it }, colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary))
+                Text("Allow student resubmissions (up to 3 versions)", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
             }
 
             ScholarisCtaButton(

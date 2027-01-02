@@ -45,11 +45,11 @@ export function AndroidDownloadLink({ placement, onDownload }: AndroidDownloadLi
         }
         onDownload?.();
       }}
-      className={`items-center justify-center gap-2 text-xs font-semibold transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#874FFF] ${
+      className={`items-center justify-center gap-2 text-xs font-semibold transition-all duration-200 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#874FFF] ${
         inHero
           ? isSuccess
-            ? 'inline-flex min-h-12 mt-4 px-6 py-3 rounded-full bg-emerald-600 text-white shadow-md shadow-emerald-600/25'
-            : 'inline-flex min-h-12 mt-4 px-6 py-3 rounded-full bg-white/10 text-[#F8F5FF] border border-white/20 hover:bg-white/20 backdrop-blur-md'
+            ? 'inline-flex py-1.5 px-1 text-emerald-300 underline-offset-4 hover:underline'
+            : 'inline-flex py-1.5 px-1 text-[#DDD2FF] hover:text-white underline-offset-4 hover:underline'
           : isSuccess
           ? 'flex w-full min-h-12 px-4 py-3 rounded-xl border border-emerald-500 bg-emerald-600 text-white'
           : 'flex w-full min-h-12 px-4 py-3 rounded-xl border border-[#874FFF]/35 bg-[#1B123F] text-white hover:bg-[#271B5B]'

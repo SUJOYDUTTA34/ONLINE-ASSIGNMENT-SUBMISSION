@@ -69,6 +69,7 @@ import edu.scholaris.portal.ui.theme.ScholarisButtonHeight
 import edu.scholaris.portal.ui.theme.ScholarisOrangeCta
 import edu.scholaris.portal.ui.theme.ScholarisOrangeCtaPressed
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
+import edu.scholaris.portal.ui.theme.scholarisSuccessBadgeColors
 import kotlinx.coroutines.delay
 
 /**
@@ -348,15 +349,16 @@ fun ScholarisAnimatedOutlinedButton(
     enabled: Boolean = true,
     isSuccess: Boolean = false,
     successText: String = "Done",
-    borderColor: Color = ScholarisPrimary.copy(alpha = 0.35f),
-    contentColor: Color = ScholarisPrimary,
-    containerColor: Color = Color.White,
+    borderColor: Color = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+    contentColor: Color = MaterialTheme.colorScheme.primary,
+    containerColor: Color = MaterialTheme.colorScheme.surface,
     paddingValues: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
     leadingIcon: (@Composable () -> Unit)? = null
 ) {
-    val activeBorder = if (isSuccess) Color(0xFF059669).copy(alpha = 0.45f) else borderColor
-    val activeContent = if (isSuccess) Color(0xFF059669) else contentColor
-    val activeContainer = if (isSuccess) Color(0xFFECFDF5) else containerColor
+    val (succBg, succFg) = scholarisSuccessBadgeColors()
+    val activeBorder = if (isSuccess) succFg.copy(alpha = 0.45f) else borderColor
+    val activeContent = if (isSuccess) succFg else contentColor
+    val activeContainer = if (isSuccess) succBg else containerColor
 
     Surface(
         modifier = modifier

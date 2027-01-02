@@ -48,10 +48,11 @@ export function createEmailRouter(): express.Router {
       return res.status(503).json({ success: false, sent: false, code: "EMAIL_NOT_CONFIGURED" });
     }
 
+    const recipientAddress = process.env.INQUIRY_RECIPIENT || INQUIRY_RECIPIENT;
     const mail = formatInquiry({ fullName, email, studentId, category, urgency, subject, message });
     try {
       const result = await sendHtmlEmail({
-        to: INQUIRY_RECIPIENT,
+        to: recipientAddress,
         ...mail,
         html: `<pre style="white-space:pre-wrap">${escapeHtml(mail.text)}</pre>`,
         skipCloudRelay: true,

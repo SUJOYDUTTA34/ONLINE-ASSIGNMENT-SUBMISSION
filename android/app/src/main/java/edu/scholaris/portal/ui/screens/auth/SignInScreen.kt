@@ -86,25 +86,16 @@ import edu.scholaris.portal.ui.components.PasswordStrengthMeter
 import edu.scholaris.portal.ui.components.Scholaris3DGlassHeroCard
 import edu.scholaris.portal.ui.components.ScholarisDatePickerDialog
 import edu.scholaris.portal.ui.components.ScholarisLogoHeader
-import edu.scholaris.portal.ui.theme.ScholarisAccent
-import edu.scholaris.portal.ui.theme.ScholarisBackground
-import edu.scholaris.portal.ui.theme.ScholarisBorder
-import edu.scholaris.portal.ui.theme.ScholarisCardBorder
 import edu.scholaris.portal.ui.theme.ScholarisDuskNight
-import edu.scholaris.portal.ui.theme.ScholarisDuskSky
-import edu.scholaris.portal.ui.theme.ScholarisError
 import edu.scholaris.portal.ui.theme.ScholarisOrangeCta
 import edu.scholaris.portal.ui.theme.ScholarisOrangeCtaPressed
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
 import edu.scholaris.portal.ui.theme.ScholarisSpace16
 import edu.scholaris.portal.ui.theme.ScholarisSpace24
 import edu.scholaris.portal.ui.theme.ScholarisSpace8
-import edu.scholaris.portal.ui.theme.ScholarisSuccess
-import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
-import edu.scholaris.portal.ui.theme.ScholarisSurface
-import edu.scholaris.portal.ui.theme.ScholarisSurfaceVariant
-import edu.scholaris.portal.ui.theme.ScholarisTextPrimary
-import edu.scholaris.portal.ui.theme.ScholarisTextSecondary
+import edu.scholaris.portal.ui.theme.isScholarisDarkTheme
+import edu.scholaris.portal.ui.theme.scholarisPendingBadgeColors
+import edu.scholaris.portal.ui.theme.scholarisSuccessBadgeColors
 
 @Composable
 fun SignInScreen(
@@ -134,17 +125,19 @@ fun SignInScreen(
     val scrollDayProgress by remember {
         derivedStateOf { (scrollState.value / 360f).coerceIn(0f, 1f) }
     }
-    val skyTop = lerp(ScholarisDuskNight, ScholarisBackground, scrollDayProgress)
-    val skyBottom = lerp(ScholarisSurfaceVariant, ScholarisDuskSky, scrollDayProgress)
-    val titleColor = lerp(ScholarisDuskSky, ScholarisTextPrimary, scrollDayProgress)
-    val subtitleColor = lerp(Color(0xFFD8CCFF), ScholarisTextSecondary, scrollDayProgress)
+    val isDark = isScholarisDarkTheme()
+    val bgTop = if (isDark) ScholarisDuskNight else MaterialTheme.colorScheme.background
+    val bgMid = MaterialTheme.colorScheme.surfaceVariant
+    val bgBottom = MaterialTheme.colorScheme.background
+    val titleColor = MaterialTheme.colorScheme.onBackground
+    val subtitleColor = MaterialTheme.colorScheme.onSurfaceVariant
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(skyTop, ScholarisSurfaceVariant, skyBottom)
+                    listOf(bgTop, bgMid, bgBottom)
                 )
             )
             .statusBarsPadding()
@@ -210,8 +203,8 @@ fun SignInScreen(
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(24.dp),
-                        colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
-                        border = BorderStroke(1.dp, ScholarisCardBorder),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
                     ) {
                         Column(modifier = Modifier.padding(20.dp)) {
@@ -236,7 +229,7 @@ fun SignInScreen(
                                     Icon(
                                         Icons.Default.Person,
                                         contentDescription = null,
-                                        tint = if (viewModel.newLocationError != null) ScholarisError else ScholarisPrimary
+                                        tint = if (viewModel.newLocationError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
                                     )
                                 },
                                 isError = !viewModel.newLocationError.isNullOrBlank(),
@@ -267,13 +260,13 @@ fun SignInScreen(
                                     Icon(
                                         imageVector = Icons.Default.Error,
                                         contentDescription = null,
-                                        tint = ScholarisError,
+                                        tint = MaterialTheme.colorScheme.error,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = viewModel.newLocationError.orEmpty(),
-                                        color = ScholarisError,
+                                        color = MaterialTheme.colorScheme.error,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
@@ -287,7 +280,7 @@ fun SignInScreen(
                                 onValueChange = { viewModel.passwordOrDob = it },
                                 label = { Text("Password or Birth Date (YYYY-MM-DD)") },
                                 leadingIcon = {
-                                    Icon(Icons.Default.Lock, contentDescription = null, tint = ScholarisPrimary)
+                                    Icon(Icons.Default.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                                 },
                                 trailingIcon = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -295,14 +288,14 @@ fun SignInScreen(
                                             Icon(
                                                 Icons.Default.CalendarMonth,
                                                 contentDescription = "Pick Birth Date",
-                                                tint = ScholarisAccent
+                                                tint = MaterialTheme.colorScheme.primary
                                             )
                                         }
                                         IconButton(onClick = { showPassword = !showPassword }) {
                                             Icon(
                                                 imageVector = if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
                                                 contentDescription = "Toggle password",
-                                                tint = ScholarisTextSecondary
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                     }
@@ -326,14 +319,15 @@ fun SignInScreen(
 
                             if (calculatedAge != null) {
                                 Spacer(modifier = Modifier.height(8.dp))
+                                val (succBg, succFg) = scholarisSuccessBadgeColors()
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
-                                    color = ScholarisSuccess.copy(alpha = 0.7f),
-                                    border = BorderStroke(1.dp, ScholarisSuccessDark.copy(alpha = 0.35f))
+                                    color = succBg,
+                                    border = BorderStroke(1.dp, succFg.copy(alpha = 0.35f))
                                 ) {
                                     Text(
                                         text = "Date of Birth detected • Age: $calculatedAge yrs",
-                                        color = ScholarisSuccessDark,
+                                        color = succFg,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
@@ -347,15 +341,15 @@ fun SignInScreen(
                                         .fillMaxWidth()
                                         .padding(top = 12.dp),
                                     shape = RoundedCornerShape(14.dp),
-                                    color = ScholarisSurfaceVariant,
-                                    border = BorderStroke(1.dp, ScholarisBorder)
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                                 ) {
                                     Column(modifier = Modifier.padding(12.dp)) {
                                         Text(
                                             text = "Human Security Check: ${viewModel.humanChallengePrompt}",
                                             fontSize = 13.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = ScholarisPrimary
+                                            color = MaterialTheme.colorScheme.primary
                                         )
                                         Spacer(modifier = Modifier.height(8.dp))
                                         OutlinedTextField(
@@ -382,12 +376,12 @@ fun SignInScreen(
                                     Checkbox(
                                         checked = viewModel.rememberMe,
                                         onCheckedChange = { viewModel.rememberMe = it },
-                                        colors = CheckboxDefaults.colors(checkedColor = ScholarisPrimary)
+                                        colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
                                     )
                                     Text(
                                         text = "Keep me signed in",
                                         fontSize = 12.sp,
-                                        color = ScholarisTextSecondary
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
 
@@ -395,7 +389,7 @@ fun SignInScreen(
                                     Text(
                                         text = "Forgot Password?",
                                         fontSize = 12.sp,
-                                        color = ScholarisPrimary,
+                                        color = MaterialTheme.colorScheme.primary,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
@@ -407,16 +401,16 @@ fun SignInScreen(
                                 exit = fadeOut()
                             ) {
                                 Surface(
-                                    color = ScholarisError.copy(alpha = 0.08f),
+                                    color = MaterialTheme.colorScheme.errorContainer,
                                     shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(1.dp, ScholarisError.copy(alpha = 0.25f)),
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.3f)),
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(bottom = 12.dp)
                                 ) {
                                     Text(
                                         text = viewModel.errorMessage.orEmpty(),
-                                        color = ScholarisError,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
                                         fontSize = 13.sp,
                                         modifier = Modifier.padding(12.dp)
                                     )
@@ -440,14 +434,14 @@ fun SignInScreen(
                                 Text(
                                     text = "Don't have an account?",
                                     fontSize = 13.sp,
-                                    color = ScholarisTextSecondary
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 TextButton(onClick = onNavigateToCreateAccount) {
                                     Text(
                                         text = "Create Account",
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = ScholarisPrimary
+                                        color = MaterialTheme.colorScheme.primary
                                     )
                                 }
                             }
@@ -472,20 +466,21 @@ private fun TwoFactorChallengeCard(
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
-        border = BorderStroke(1.dp, ScholarisCardBorder),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
     ) {
         Column(
             modifier = Modifier.padding(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            val (pendBg, pendFg) = scholarisPendingBadgeColors()
             Surface(
                 shape = RoundedCornerShape(16.dp),
-                color = if (viewModel.newLoginLocation) Color(0xFFFFFBEB) else ScholarisSurfaceVariant,
+                color = if (viewModel.newLoginLocation) pendBg else MaterialTheme.colorScheme.surfaceVariant,
                 border = BorderStroke(
                     1.dp,
-                    if (viewModel.newLoginLocation) Color(0xFFFDE68A) else ScholarisBorder
+                    if (viewModel.newLoginLocation) pendFg.copy(alpha = 0.4f) else MaterialTheme.colorScheme.outline
                 ),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -496,7 +491,7 @@ private fun TwoFactorChallengeCard(
                     Icon(
                         imageVector = if (viewModel.newLoginLocation) Icons.Default.WarningAmber else Icons.Default.Security,
                         contentDescription = null,
-                        tint = if (viewModel.newLoginLocation) Color(0xFFD97706) else ScholarisPrimary,
+                        tint = if (viewModel.newLoginLocation) pendFg else MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(24.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
@@ -505,7 +500,7 @@ private fun TwoFactorChallengeCard(
                             text = if (viewModel.newLoginLocation) "New Sign-In Location Detected" else "Two-Step Verification",
                             fontWeight = FontWeight.Bold,
                             fontSize = 14.sp,
-                            color = ScholarisTextPrimary
+                            color = if (viewModel.newLoginLocation) pendFg else MaterialTheme.colorScheme.onSurface
                         )
                         Spacer(modifier = Modifier.height(3.dp))
                         val channelLabel = when (viewModel.twoFactorMethod?.lowercase()) {
@@ -517,7 +512,7 @@ private fun TwoFactorChallengeCard(
                             text = viewModel.deliveryNote?.takeIf { it.isNotBlank() }
                                 ?: "Enter the 6-digit code sent via $channelLabel (${viewModel.maskedTarget ?: "verified channel"}).",
                             fontSize = 12.sp,
-                            color = ScholarisTextSecondary
+                            color = if (viewModel.newLoginLocation) pendFg.copy(alpha = 0.9f) else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -542,7 +537,7 @@ private fun TwoFactorChallengeCard(
 
             AnimatedVisibility(visible = !viewModel.errorMessage.isNullOrBlank()) {
                 Surface(
-                    color = ScholarisError.copy(alpha = 0.08f),
+                    color = MaterialTheme.colorScheme.errorContainer,
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -550,7 +545,7 @@ private fun TwoFactorChallengeCard(
                 ) {
                     Text(
                         text = viewModel.errorMessage.orEmpty(),
-                        color = ScholarisError,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
                         fontSize = 12.sp,
                         modifier = Modifier.padding(10.dp)
                     )
@@ -581,7 +576,7 @@ private fun TwoFactorChallengeCard(
                     enabled = viewModel.resendCooldownSeconds == 0 && viewModel.remainingResends > 0 && !viewModel.isLoading,
                     onClick = { viewModel.resendCode(null) },
                     modifier = Modifier.weight(1f),
-                    leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp), tint = ScholarisPrimary) }
+                    leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary) }
                 )
 
                 if (!viewModel.lockVerificationMethod) {
@@ -590,7 +585,7 @@ private fun TwoFactorChallengeCard(
                         enabled = viewModel.resendCooldownSeconds == 0 && viewModel.remainingResends > 0 && !viewModel.isLoading,
                         onClick = { viewModel.resendCode("telegram") },
                         modifier = Modifier.weight(1f),
-                        leadingIcon = { Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(16.dp), tint = ScholarisPrimary) }
+                        leadingIcon = { Icon(Icons.Default.Send, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary) }
                     )
                 }
             }
@@ -608,13 +603,14 @@ private fun TwoFactorChallengeCard(
 
 @Composable
 private fun ForgotPasswordDialog(viewModel: SignInViewModel) {
+    val (_, succFg) = scholarisSuccessBadgeColors()
     AlertDialog(
         onDismissRequest = { viewModel.closeForgotPassword() },
         icon = {
             Icon(
                 imageVector = if (viewModel.fpStep == 4) Icons.Default.CheckCircle else Icons.Default.Shield,
                 contentDescription = null,
-                tint = if (viewModel.fpStep == 4) ScholarisSuccessDark else ScholarisPrimary,
+                tint = if (viewModel.fpStep == 4) succFg else MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(32.dp)
             )
         },
@@ -636,21 +632,21 @@ private fun ForgotPasswordDialog(viewModel: SignInViewModel) {
                         Text(
                             text = "Enter your registered email and solve the anti-bot puzzle to receive a recovery code.",
                             fontSize = 13.sp,
-                            color = ScholarisTextSecondary
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         OutlinedTextField(
                             value = viewModel.fpEmail,
                             onValueChange = { viewModel.fpEmail = it },
                             label = { Text("Registered Email Address") },
-                            leadingIcon = { Icon(Icons.Default.Email, contentDescription = null, tint = ScholarisPrimary) },
+                            leadingIcon = { Icon(Icons.Default.Email, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                             singleLine = true,
                             colors = authFieldColors(),
                             modifier = Modifier.fillMaxWidth()
                         )
                         Surface(
                             shape = RoundedCornerShape(12.dp),
-                            color = ScholarisSurfaceVariant,
-                            border = BorderStroke(1.dp, ScholarisBorder)
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                         ) {
                             Column(modifier = Modifier.padding(10.dp)) {
                                 Row(
@@ -662,7 +658,7 @@ private fun ForgotPasswordDialog(viewModel: SignInViewModel) {
                                         text = "Verify Human: ${viewModel.fpChallengePrompt.ifBlank { "Loading..." }}",
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = ScholarisPrimary
+                                        color = MaterialTheme.colorScheme.primary
                                     )
                                     IconButton(onClick = { viewModel.refreshForgotChallenge() }) {
                                         Icon(Icons.Default.Refresh, contentDescription = "New question", modifier = Modifier.size(18.dp))
@@ -684,7 +680,7 @@ private fun ForgotPasswordDialog(viewModel: SignInViewModel) {
                         Text(
                             text = "We sent a 6-digit recovery code to ${viewModel.fpEmail}. It expires in 15 minutes.",
                             fontSize = 13.sp,
-                            color = ScholarisTextSecondary
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         OutlinedTextField(
                             value = viewModel.fpOtpCode,
@@ -721,7 +717,7 @@ private fun ForgotPasswordDialog(viewModel: SignInViewModel) {
                         Text(
                             text = "Your password has been updated. You can now sign in with your new password.",
                             fontSize = 14.sp,
-                            color = ScholarisSuccessDark
+                            color = succFg
                         )
                     }
                 }
@@ -729,7 +725,7 @@ private fun ForgotPasswordDialog(viewModel: SignInViewModel) {
                 if (!viewModel.fpError.isNullOrBlank()) {
                     Text(
                         text = viewModel.fpError.orEmpty(),
-                        color = ScholarisError,
+                        color = MaterialTheme.colorScheme.error,
                         fontSize = 12.sp
                     )
                 }
@@ -765,7 +761,7 @@ private fun ForgotPasswordDialog(viewModel: SignInViewModel) {
                 }
             }
         },
-        containerColor = ScholarisSurface,
+        containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(22.dp)
     )
 }
@@ -778,12 +774,13 @@ private fun RoleTabSelector(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(ScholarisSurfaceVariant, shape = RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(14.dp))
             .padding(4.dp)
     ) {
         val isStudent = selectedTab == "student"
-        val stuBg by animateColorAsState(if (isStudent) Color.White else Color.Transparent, tween(220), label = "StuTabBg")
-        val facBg by animateColorAsState(if (!isStudent) Color.White else Color.Transparent, tween(220), label = "FacTabBg")
+        val activeSurface = MaterialTheme.colorScheme.surface
+        val stuBg by animateColorAsState(if (isStudent) activeSurface else Color.Transparent, tween(220), label = "StuTabBg")
+        val facBg by animateColorAsState(if (!isStudent) activeSurface else Color.Transparent, tween(220), label = "FacTabBg")
 
         Surface(
             modifier = Modifier
@@ -801,7 +798,7 @@ private fun RoleTabSelector(
                     text = "Student",
                     fontSize = 14.sp,
                     fontWeight = if (isStudent) FontWeight.Bold else FontWeight.Medium,
-                    color = if (isStudent) ScholarisPrimary else ScholarisTextSecondary
+                    color = if (isStudent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -822,7 +819,7 @@ private fun RoleTabSelector(
                     text = "Faculty & Admin",
                     fontSize = 14.sp,
                     fontWeight = if (!isStudent) FontWeight.Bold else FontWeight.Medium,
-                    color = if (!isStudent) ScholarisPrimary else ScholarisTextSecondary
+                    color = if (!isStudent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -831,10 +828,13 @@ private fun RoleTabSelector(
 
 @Composable
 internal fun authFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = ScholarisPrimary,
-    unfocusedBorderColor = ScholarisBorder,
-    focusedLabelColor = ScholarisPrimary,
-    unfocusedLabelColor = ScholarisTextSecondary,
-    focusedContainerColor = Color.White,
-    unfocusedContainerColor = Color.White
+    focusedBorderColor = MaterialTheme.colorScheme.primary,
+    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+    focusedLabelColor = MaterialTheme.colorScheme.primary,
+    unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    focusedTextColor = MaterialTheme.colorScheme.onSurface,
+    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+    focusedContainerColor = MaterialTheme.colorScheme.surface,
+    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+    cursorColor = MaterialTheme.colorScheme.primary
 )

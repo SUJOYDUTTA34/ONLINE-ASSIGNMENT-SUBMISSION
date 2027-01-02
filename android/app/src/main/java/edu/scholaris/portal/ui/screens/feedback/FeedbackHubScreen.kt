@@ -63,19 +63,11 @@ import edu.scholaris.portal.ui.animation.ScholarisShinyButton
 import edu.scholaris.portal.ui.animation.StaggeredEntrance
 import edu.scholaris.portal.ui.screens.auth.authFieldColors
 import edu.scholaris.portal.ui.screens.dashboard.DashboardViewModel
-import edu.scholaris.portal.ui.theme.ScholarisBorder
-import edu.scholaris.portal.ui.theme.ScholarisCardBorder
-import edu.scholaris.portal.ui.theme.ScholarisError
 import edu.scholaris.portal.ui.theme.ScholarisMinTouchTarget
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
 import edu.scholaris.portal.ui.theme.ScholarisSpace16
 import edu.scholaris.portal.ui.theme.ScholarisSpace8
-import edu.scholaris.portal.ui.theme.ScholarisSuccess
-import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
-import edu.scholaris.portal.ui.theme.ScholarisSurface
-import edu.scholaris.portal.ui.theme.ScholarisSurfaceVariant
-import edu.scholaris.portal.ui.theme.ScholarisTextPrimary
-import edu.scholaris.portal.ui.theme.ScholarisTextSecondary
+import edu.scholaris.portal.ui.theme.scholarisSuccessBadgeColors
 
 private val CATEGORY_META = listOf(
     "all" to "All",
@@ -193,8 +185,8 @@ fun FeedbackHubScreen(viewModel: DashboardViewModel) {
             AnimatedVisibility(visible = showComposer) {
                 Card(
                     shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
-                    border = BorderStroke(1.dp, ScholarisPrimary.copy(alpha = 0.35f)),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -205,7 +197,7 @@ fun FeedbackHubScreen(viewModel: DashboardViewModel) {
                             text = if (isFacultyOrAdmin) "Publish Faculty Note / Update" else "Submit Course & Faculty Feedback",
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
-                            color = ScholarisTextPrimary
+                            color = MaterialTheme.colorScheme.onSurface
                         )
 
                         ExposedDropdownMenuBox(expanded = courseExpanded, onExpandedChange = { courseExpanded = !courseExpanded }) {
@@ -280,9 +272,9 @@ fun FeedbackHubScreen(viewModel: DashboardViewModel) {
                                 Checkbox(
                                     checked = isAnonymous,
                                     onCheckedChange = { isAnonymous = it },
-                                    colors = CheckboxDefaults.colors(checkedColor = ScholarisPrimary)
+                                    colors = CheckboxDefaults.colors(checkedColor = MaterialTheme.colorScheme.primary)
                                 )
-                                Text("Hide my name publicly", fontSize = 12.sp, color = ScholarisTextSecondary)
+                                Text("Hide my name publicly", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
 
@@ -322,26 +314,27 @@ fun FeedbackHubScreen(viewModel: DashboardViewModel) {
             item {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
-                    color = ScholarisSurfaceVariant,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
                         text = "No feedback entries yet in this category. Be the first to publish!",
-                        color = ScholarisTextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp,
                         modifier = Modifier.padding(20.dp)
                     )
                 }
             }
         } else {
+            val (succBg, succFg) = scholarisSuccessBadgeColors()
             itemsIndexed(filtered, key = { _, fb -> fb.id }) { idx, fb ->
                 val catLabel = CATEGORY_META.firstOrNull { it.first == fb.category }?.second ?: fb.category
                 val canDelete = user != null && (user.role == "admin" || fb.authorId == user.id)
                 StaggeredEntrance(index = idx) {
                     Card(
                         shape = RoundedCornerShape(18.dp),
-                        colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
-                        border = BorderStroke(1.dp, ScholarisCardBorder),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
@@ -352,13 +345,13 @@ fun FeedbackHubScreen(viewModel: DashboardViewModel) {
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        Text(fb.authorName.ifBlank { "Portal User" }, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = ScholarisTextPrimary)
-                                        Surface(shape = RoundedCornerShape(6.dp), color = ScholarisSurfaceVariant) {
+                                        Text(fb.authorName.ifBlank { "Portal User" }, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
+                                        Surface(shape = RoundedCornerShape(6.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
                                             Text(
                                                 text = fb.authorRole.uppercase(),
                                                 fontSize = 9.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = ScholarisPrimary,
+                                                color = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
                                         }
@@ -366,7 +359,7 @@ fun FeedbackHubScreen(viewModel: DashboardViewModel) {
                                     Text(
                                         text = listOfNotNull(catLabel, fb.courseCode?.takeIf { it.isNotBlank() }).joinToString(" • "),
                                         fontSize = 11.sp,
-                                        color = ScholarisTextSecondary
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
 
@@ -386,14 +379,14 @@ fun FeedbackHubScreen(viewModel: DashboardViewModel) {
                             }
 
                             Spacer(modifier = Modifier.height(8.dp))
-                            Text(fb.message, fontSize = 13.sp, color = ScholarisTextPrimary)
+                            Text(fb.message, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurface)
 
                             if (!fb.facultyReply.isNullOrBlank()) {
                                 Spacer(modifier = Modifier.height(10.dp))
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
-                                    color = ScholarisSuccess.copy(alpha = 0.45f),
-                                    border = BorderStroke(1.dp, ScholarisSuccessDark.copy(alpha = 0.25f)),
+                                    color = succBg,
+                                    border = BorderStroke(1.dp, succFg.copy(alpha = 0.35f)),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Column(modifier = Modifier.padding(10.dp)) {
@@ -401,9 +394,9 @@ fun FeedbackHubScreen(viewModel: DashboardViewModel) {
                                             text = "Reply • ${fb.repliedByName ?: "Faculty"}",
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = ScholarisSuccessDark
+                                            color = succFg
                                         )
-                                        Text(fb.facultyReply, fontSize = 12.sp, color = ScholarisTextPrimary, modifier = Modifier.padding(top = 2.dp))
+                                        Text(fb.facultyReply, fontSize = 12.sp, color = succFg.copy(alpha = 0.92f), modifier = Modifier.padding(top = 2.dp))
                                     }
                                 }
                             }

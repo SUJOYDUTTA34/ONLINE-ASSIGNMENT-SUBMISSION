@@ -139,7 +139,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
   }, [mobileMenuOpen]);
 
   return (
-    <div className="min-h-dvh bg-[#F8F5FF] dark:bg-[#0B091E] text-[#1B133A] dark:text-[#F8F5FF] selection:bg-[#D9480F] selection:text-white pb-safe safe-inline font-body">
+    <div className="min-h-dvh bg-[#F8F5FF] dark:bg-[#0B091E] text-[#1B133A] dark:text-[#F8F5FF] selection:bg-[#C93B04] selection:text-white pb-safe safe-inline font-body">
       {/* Main Navbar (8px grid + 60-30-10 dusk-violet-orange) */}
       <nav className="sticky top-0 z-40 pt-safe bg-[#F8F5FF]/95 dark:bg-[#0B091E]/95 backdrop-blur-md border-b border-[#5427B4]/15 dark:border-[#874FFF]/20">
         {/* Return to Dashboard Banner if user is logged in */}
@@ -156,7 +156,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({
               id="return-to-portal-banner-btn"
               type="button"
               onClick={onReturnToPortal}
-              className="px-4 py-1.5 rounded-lg bg-[#D9480F] hover:bg-[#C2410C] text-white flex items-center gap-1.5 transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.97] cursor-pointer"
+              className="px-4 py-1.5 rounded-lg bg-[#C93B04] hover:bg-[#A83002] text-white flex items-center gap-1.5 transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.97] cursor-pointer"
             >
               <span>Return to {portalLabel}</span>
               <ArrowRight className="w-3.5 h-3.5 rtl:rotate-180" />
@@ -861,7 +861,7 @@ const LiveActivityPreviewCard: React.FC = React.memo(() => {
                       setFeedbackFormOpen((prev) => !prev);
                       setFbStatus(null);
                     }}
-                    className="px-4 py-2 rounded-xl bg-[#D9480F] hover:bg-[#C2410C] text-white text-xs font-bold shadow-sm flex items-center gap-1.5 cursor-pointer transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.97]"
+                    className="px-4 py-2 rounded-xl bg-[#C93B04] hover:bg-[#A83002] text-white text-xs font-bold shadow-sm flex items-center gap-1.5 cursor-pointer transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.97]"
                   >
                     {feedbackFormOpen ? <X className="w-3.5 h-3.5" /> : <Plus className="w-3.5 h-3.5" />}
                     <span>{feedbackFormOpen ? 'Close Form' : 'Give Feedback'}</span>
@@ -1013,7 +1013,7 @@ const LiveActivityPreviewCard: React.FC = React.memo(() => {
                         className={`px-4 py-2 rounded-xl text-white text-xs font-bold flex items-center gap-2 transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.97] cursor-pointer disabled:opacity-70 ${
                           fbSuccessPulse
                             ? 'bg-emerald-600 shadow-md shadow-emerald-600/25'
-                            : 'bg-[#D9480F] hover:bg-[#C2410C] shadow-md shadow-orange-600/20'
+                            : 'bg-[#C93B04] hover:bg-[#A83002] shadow-md shadow-orange-700/20'
                         }`}
                       >
                         {fbSuccessPulse ? (
@@ -1283,7 +1283,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
     {
       icon: MessageSquare,
       title: 'Faculty Feedback',
-      desc: 'Deliver rich inline commentary and actionable evaluation notes directly to students.',
+      desc: 'Rich inline commentary, rubric scoring, and actionable evaluation notes directly for students.',
       color: 'text-[#5427B4] dark:text-[#C4B5FD] bg-[#ECE6FF] dark:bg-[#241054]/80',
     },
     {
@@ -1445,7 +1445,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                 From Dusk Submission to Dawn Evaluation
               </p>
               <p className="text-sm text-[#ECE6FF]/90">
-                Continuous academic continuity across midnight deadlines and daytime grading.
+                Seamless academic workflows across midnight deadlines and daytime grading.
               </p>
             </div>
           </div>
@@ -1454,7 +1454,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
             className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-xs font-semibold text-white tabular-nums"
             aria-hidden="true"
           >
-            <span>Dusk Cycle</span>
+            <span>Submission window</span>
             <span className="font-mono">{Math.round(dayProgress * 100)}%</span>
           </div>
         </div>
@@ -1536,7 +1536,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                     />
                   )}
                   <span className="relative">
-                    {role === 'student' ? `View Student Steps (${studentSteps.length})` : `For Faculty (${facultySteps.length} Steps)`}
+                    {role === 'student' ? `View Student Steps (${studentSteps.length})` : `View Faculty Steps (${facultySteps.length})`}
                   </span>
                 </button>
               ))}
@@ -1605,7 +1605,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                 icon={<LogIn className="w-4 h-4" />}
                 className="w-full sm:w-auto"
               >
-                Sign In with Institution
+                Sign in with institution
               </ShinyButton>
               <ShinyButton
                 id="about-join-portal-btn"
@@ -1615,7 +1615,7 @@ const HomeSections: React.FC<LandingPageProps & { portalLabel: string }> = ({
                 icon={<UserPlus className="w-4 h-4" />}
                 className="w-full sm:w-auto"
               >
-                Create Account
+                Register institution
               </ShinyButton>
             </div>
           </div>

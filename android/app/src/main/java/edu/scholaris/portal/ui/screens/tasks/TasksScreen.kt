@@ -29,6 +29,7 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -52,15 +53,8 @@ import edu.scholaris.portal.ui.animation.StaggeredEntrance
 import edu.scholaris.portal.ui.components.SwipeableAssignmentCard
 import edu.scholaris.portal.ui.screens.auth.authFieldColors
 import edu.scholaris.portal.ui.screens.dashboard.DashboardViewModel
-import edu.scholaris.portal.ui.theme.ScholarisCardBorder
-import edu.scholaris.portal.ui.theme.ScholarisError
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
-import edu.scholaris.portal.ui.theme.ScholarisSuccess
-import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
-import edu.scholaris.portal.ui.theme.ScholarisSurface
-import edu.scholaris.portal.ui.theme.ScholarisSurfaceVariant
-import edu.scholaris.portal.ui.theme.ScholarisTextPrimary
-import edu.scholaris.portal.ui.theme.ScholarisTextSecondary
+import edu.scholaris.portal.ui.theme.scholarisSuccessBadgeColors
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -108,8 +102,8 @@ fun TasksScreen(
     ) {
         item {
             Column {
-                Text("Tasks, Submissions & Grades", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = ScholarisTextPrimary)
-                Text("Submit coursework, inspect receipts, or review marks", fontSize = 12.sp, color = ScholarisTextSecondary)
+                Text("Tasks, Submissions & Grades", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onBackground)
+                Text("Submit coursework, inspect receipts, or review marks", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
 
@@ -129,14 +123,14 @@ fun TasksScreen(
         if (viewModel.selectedCourseIdFilter != null) {
             item {
                 val courseName = viewModel.courses.firstOrNull { it.id == viewModel.selectedCourseIdFilter }?.courseCode ?: "Course"
-                Surface(shape = RoundedCornerShape(10.dp), color = ScholarisSurfaceVariant) {
+                Surface(shape = RoundedCornerShape(10.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Filtered by $courseName", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = ScholarisPrimary)
+                        Text("Filtered by $courseName", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
                         IconButton(onClick = { viewModel.selectedCourseIdFilter = null }, modifier = Modifier.size(22.dp)) {
-                            Icon(Icons.Default.Close, contentDescription = "Clear filter", modifier = Modifier.size(14.dp))
+                            Icon(Icons.Default.Close, contentDescription = "Clear filter", modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }
                 }
@@ -150,7 +144,7 @@ fun TasksScreen(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
                         placeholder = { Text("Search assignments or course code...") },
-                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = ScholarisPrimary) },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         colors = authFieldColors(),
@@ -173,8 +167,8 @@ fun TasksScreen(
 
                 if (filteredAssignments.isEmpty()) {
                     item {
-                        Surface(shape = RoundedCornerShape(16.dp), color = ScholarisSurfaceVariant, modifier = Modifier.fillMaxWidth()) {
-                            Text("No matching assignments found.", fontSize = 13.sp, color = ScholarisTextSecondary, modifier = Modifier.padding(20.dp))
+                        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
+                            Text("No matching assignments found.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(20.dp))
                         }
                     }
                 } else {
@@ -194,34 +188,35 @@ fun TasksScreen(
             "submissions" -> {
                 if (mySubmissions.isEmpty()) {
                     item {
-                        Surface(shape = RoundedCornerShape(16.dp), color = ScholarisSurfaceVariant, modifier = Modifier.fillMaxWidth()) {
-                            Text("You haven't submitted any coursework yet.", fontSize = 13.sp, color = ScholarisTextSecondary, modifier = Modifier.padding(20.dp))
+                        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surfaceVariant, modifier = Modifier.fillMaxWidth()) {
+                            Text("You haven't submitted any coursework yet.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(20.dp))
                         }
                     }
                 } else {
+                    val (succBg, succFg) = scholarisSuccessBadgeColors()
                     itemsIndexed(mySubmissions, key = { _, s -> s.id }) { idx, sub ->
                         StaggeredEntrance(index = idx) {
                             Card(
                                 shape = RoundedCornerShape(18.dp),
-                                colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
-                                border = BorderStroke(1.dp, ScholarisCardBorder),
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text("${sub.courseCode} • v${sub.version}", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = ScholarisPrimary)
-                                        Surface(shape = RoundedCornerShape(8.dp), color = ScholarisSurfaceVariant) {
-                                            Text("#${sub.receiptId ?: "PENDING"}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = ScholarisPrimary, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                                        Text("${sub.courseCode} • v${sub.version}", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 12.sp, color = MaterialTheme.colorScheme.primary)
+                                        Surface(shape = RoundedCornerShape(8.dp), color = MaterialTheme.colorScheme.surfaceVariant) {
+                                            Text("#${sub.receiptId ?: "PENDING"}", fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
                                         }
                                     }
-                                    Text(sub.assignmentTitle.ifBlank { "Coursework Submission" }, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = ScholarisTextPrimary)
-                                    Text("File: ${sub.effectiveFileName} • ${sub.effectiveSubmittedAt.take(16).replace("T", " ")}", fontSize = 12.sp, color = ScholarisTextSecondary)
+                                    Text(sub.assignmentTitle.ifBlank { "Coursework Submission" }, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface)
+                                    Text("File: ${sub.effectiveFileName} • ${sub.effectiveSubmittedAt.take(16).replace("T", " ")}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
                                     if (sub.marksValue != null) {
-                                        Surface(shape = RoundedCornerShape(8.dp), color = ScholarisSuccess.copy(alpha = 0.6f)) {
+                                        Surface(shape = RoundedCornerShape(8.dp), color = succBg) {
                                             Text(
                                                 text = "Graded: ${sub.marksValue?.toInt()}/${sub.grade?.maxMarks?.toInt() ?: 100} (${sub.grade?.percentage?.toInt() ?: 0}%)",
-                                                color = ScholarisSuccessDark,
+                                                color = succFg,
                                                 fontWeight = FontWeight.Bold,
                                                 fontSize = 12.sp,
                                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -240,9 +235,9 @@ fun TasksScreen(
                                         }
                                         if (sub.grade == null) {
                                             TextButton(onClick = { viewModel.retractSubmission(sub.id) }) {
-                                                Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = ScholarisError, modifier = Modifier.size(16.dp))
+                                                Icon(Icons.Default.DeleteOutline, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
                                                 Spacer(modifier = Modifier.width(4.dp))
-                                                Text("Retract", color = ScholarisError, fontSize = 12.sp)
+                                                Text("Retract", color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
                                             }
                                         }
                                     }
@@ -256,6 +251,7 @@ fun TasksScreen(
             else -> {
                 val graded = mySubmissions.filter { it.grade != null || it.marksValue != null }
                 val avgPct = if (graded.isEmpty()) 0.0 else graded.mapNotNull { it.grade?.percentage ?: it.marksValue }.average()
+                val (_, succFg) = scholarisSuccessBadgeColors()
                 item {
                     Card(
                         shape = RoundedCornerShape(20.dp),
@@ -280,26 +276,26 @@ fun TasksScreen(
                     StaggeredEntrance(index = idx) {
                         Card(
                             shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
-                            border = BorderStroke(1.dp, ScholarisCardBorder),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("${sub.courseCode} • ${sub.assignmentTitle}", fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                                    Text("${marks.toInt()}/${max.toInt()}", fontWeight = FontWeight.ExtraBold, color = ScholarisSuccessDark)
+                                    Text("${sub.courseCode} • ${sub.assignmentTitle}", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                                    Text("${marks.toInt()}/${max.toInt()}", fontWeight = FontWeight.ExtraBold, color = succFg)
                                 }
                                 LinearProgressIndicator(
                                     progress = { (pct / 100.0).toFloat().coerceIn(0f, 1f) },
-                                    color = ScholarisSuccessDark,
-                                    trackColor = ScholarisSurfaceVariant,
+                                    color = succFg,
+                                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(6.dp)
                                         .clip(RoundedCornerShape(4.dp))
                                 )
                                 if (!sub.effectiveFeedback.isNullOrBlank()) {
-                                    Text("Faculty Feedback: ${sub.effectiveFeedback}", fontSize = 12.sp, color = ScholarisTextSecondary)
+                                    Text("Faculty Feedback: ${sub.effectiveFeedback}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
