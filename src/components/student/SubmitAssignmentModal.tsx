@@ -651,12 +651,12 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
           <CardContent className="flex flex-col flex-1 min-h-0 p-0">
             {/* Success State */}
             {isSuccess && submittedFile ? (
-              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 lg:p-8 text-center space-y-5">
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 lg:p-8 text-start space-y-5">
                 <div className="w-14 h-14 bg-emerald-100 dark:bg-emerald-950/80 text-emerald-600 dark:text-emerald-400 rounded-2xl flex items-center justify-center mx-auto shadow-inner">
                   <CheckCircle2 className="w-8 h-8" />
                 </div>
 
-                <div>
+                <div className="text-center">
                   <h2 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">
                     Assignment Submitted Successfully
                   </h2>
@@ -666,7 +666,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
                 </div>
 
                 {syncWarning && (
-                  <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs text-left flex items-start gap-2">
+                  <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs text-start flex items-start gap-2">
                     <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600 dark:text-amber-400" />
                     <div>
                       <p className="font-semibold">Pending Server / MySQL Sync</p>
@@ -676,7 +676,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
                 )}
 
                 {/* Receipt Details Card */}
-                <div className="p-4 sm:p-5 rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-900/50 text-left space-y-3 shadow-xs">
+                <div className="p-4 sm:p-5 rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-900/50 text-start space-y-3 shadow-xs">
                   <div className="flex justify-between items-start border-b border-neutral-200/70 dark:border-neutral-800 pb-2.5">
                     <div>
                       <span className="block text-[10px] font-bold text-neutral-400 uppercase tracking-wider mb-0.5">
@@ -878,7 +878,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
                     onClick={onClose}
                     disabled={isUploading}
                     aria-label="Close submission dialog"
-                    className="text-neutral-400 hover:text-neutral-600 dark:text-neutral-500 dark:hover:text-neutral-300 -mt-1 -mr-1 shrink-0 min-h-10 min-w-10"
+                    className="text-neutral-400 hover:text-neutral-600 dark:text-neutral-500 dark:hover:text-neutral-300 -mt-1 -me-1 shrink-0 min-h-10 min-w-10"
                   >
                     <X className="w-5 h-5" />
                   </Button>
@@ -899,7 +899,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
                       value="upload"
                       className="rounded-lg font-medium text-xs sm:text-sm data-[state=active]:bg-white data-[state=active]:text-neutral-900 dark:data-[state=active]:bg-neutral-700 dark:data-[state=active]:text-neutral-100"
                     >
-                      <Upload className="w-4 h-4 mr-1 sm:mr-2" />
+                      <Upload className="w-4 h-4 me-1 sm:me-2" />
                       <span className="hidden sm:inline">Upload File</span>
                       <span className="sm:hidden">Upload</span>
                     </TabsTrigger>
@@ -907,7 +907,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
                       value="url"
                       className="rounded-lg font-medium text-xs sm:text-sm data-[state=active]:bg-white data-[state=active]:text-neutral-900 dark:data-[state=active]:bg-neutral-700 dark:data-[state=active]:text-neutral-100"
                     >
-                      <LinkIcon className="w-4 h-4 mr-1 sm:mr-2" />
+                      <LinkIcon className="w-4 h-4 me-1 sm:me-2" />
                       <span className="hidden sm:inline">Import via URL</span>
                       <span className="sm:hidden">Link</span>
                     </TabsTrigger>
@@ -915,7 +915,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
                       value="existing"
                       className="rounded-lg font-medium text-xs sm:text-sm data-[state=active]:bg-white data-[state=active]:text-neutral-900 dark:data-[state=active]:bg-neutral-700 dark:data-[state=active]:text-neutral-100"
                     >
-                      <FolderOpen className="w-4 h-4 mr-1 sm:mr-2" />
+                      <FolderOpen className="w-4 h-4 me-1 sm:me-2" />
                       <span className="hidden sm:inline">Choose Existing</span>
                       <span className="sm:hidden">Past</span>
                     </TabsTrigger>
@@ -925,7 +925,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
                   <TabsContent value="upload" className="mt-4">
                     {canAttachScannedText && (
                       <Button type="button" variant="outline" onClick={() => setScannerOpen(true)} className="mb-3 min-h-11 w-full justify-center sm:w-auto">
-                        <ScanText className="mr-2 size-4" aria-hidden="true" /> Scan document to attach text
+                        <ScanText className="me-2 size-4" aria-hidden="true" /> Scan document to attach text
                       </Button>
                     )}
                     {!file ? (
@@ -1001,13 +1001,13 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
                         Project Repository or Public Document Link
                       </Label>
                       <div className="relative">
-                        <LinkIcon className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-neutral-400" />
+                        <LinkIcon className="absolute start-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-neutral-400" />
                         <Input
                           type="url"
                           value={urlInput}
                           onChange={(e) => setUrlInput(e.target.value)}
                           placeholder="https://github.com/username/project or drive.google.com/..."
-                          className="pl-10 rounded-xl text-xs h-10"
+                          className="ps-10 rounded-xl text-xs h-10"
                         />
                       </div>
                     </div>
@@ -1043,16 +1043,16 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
                   {/* Tab 3: Choose Existing */}
                   <TabsContent value="existing" className="mt-4 space-y-3">
                     <div className="relative">
-                      <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-neutral-400" />
+                      <Search className="absolute start-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-neutral-400" />
                       <Input
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
                         placeholder="Search your past uploads..."
-                        className="pl-10 rounded-xl text-xs h-9"
+                        className="ps-10 rounded-xl text-xs h-9"
                       />
                     </div>
 
-                    <div className="max-h-48 overflow-y-auto space-y-2 pr-1">
+                    <div className="max-h-48 overflow-y-auto space-y-2 pe-1">
                       {filteredPastSubmissions.length === 0 ? (
                         <div className="p-6 text-center text-xs text-neutral-400 dark:text-neutral-500">
                           No previous submissions found to reuse.
@@ -1228,7 +1228,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
                       disabled={isUploading || (!file && !urlInput && !comments && !error)}
                       className="rounded-xl text-xs text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100 min-h-10 px-2.5"
                     >
-                      <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
+                      <RotateCcw className="w-3.5 h-3.5 me-1.5" />
                       Reset
                     </Button>
 

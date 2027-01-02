@@ -65,7 +65,7 @@ export function Select({
         setOpen: handleSetOpen,
       }}
     >
-      <div className="relative w-full inline-block text-left">{children}</div>
+      <div className="relative w-full inline-block text-start">{children}</div>
     </SelectContext.Provider>
   );
 }
@@ -89,7 +89,7 @@ export const SelectTrigger = React.forwardRef<
       )}
       {...props}
     >
-      <div className="flex-1 flex items-center min-w-0 mr-2">{children}</div>
+      <div className="flex-1 flex items-center min-w-0 me-2">{children}</div>
       <ChevronDown className="h-4 w-4 shrink-0 text-neutral-400 transition-transform duration-200" />
     </button>
   );
@@ -126,7 +126,7 @@ export const SelectContent = React.forwardRef<
     <div
       ref={containerRef}
       className={cn(
-        'absolute left-0 top-[calc(100%+6px)] z-50 w-full min-w-[8rem] overflow-hidden rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 shadow-xl animate-in fade-in-0 zoom-in-95 p-1 max-h-60 overflow-y-auto',
+        'absolute start-0 top-[calc(100%+6px)] z-50 w-full min-w-[8rem] overflow-hidden rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 shadow-xl animate-in fade-in-0 zoom-in-95 p-1 max-h-60 overflow-y-auto',
         className
       )}
       {...props}
@@ -153,7 +153,7 @@ export const SelectItem = React.forwardRef<HTMLDivElement, SelectItemProps>(
         aria-selected={isSelected}
         onClick={() => context?.onValueChange(value)}
         className={cn(
-          'relative flex w-full cursor-pointer select-none items-center rounded-lg py-2 pl-3 pr-8 text-xs sm:text-sm font-medium outline-none transition-colors hover:bg-neutral-100 dark:hover:bg-neutral-800 focus:bg-neutral-100 dark:focus:bg-neutral-800 text-neutral-900 dark:text-neutral-100',
+          'relative flex w-full cursor-pointer select-none items-center rounded-lg py-2 ps-3 pe-8 text-xs sm:text-sm font-medium outline-none transition-colors hover:bg-neutral-100 dark:hover:bg-neutral-800 focus:bg-neutral-100 dark:focus:bg-neutral-800 text-neutral-900 dark:text-neutral-100',
           isSelected && 'bg-neutral-100 dark:bg-neutral-800 font-semibold',
           className
         )}
@@ -161,7 +161,7 @@ export const SelectItem = React.forwardRef<HTMLDivElement, SelectItemProps>(
       >
         <span className="truncate">{children}</span>
         {isSelected && (
-          <span className="absolute right-2.5 flex h-3.5 w-3.5 items-center justify-center text-neutral-900 dark:text-neutral-100">
+          <span className="absolute end-2.5 flex h-3.5 w-3.5 items-center justify-center text-neutral-900 dark:text-neutral-100">
             <Check className="h-4 w-4" />
           </span>
         )}

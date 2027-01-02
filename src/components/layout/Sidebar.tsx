@@ -117,7 +117,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             if (onGoHome) onGoHome();
           }}
           title="Go to Scholaris Home Page (stay signed in)"
-          className="flex items-center gap-2.5 text-left rounded-lg p-1 -m-1 hover:bg-slate-800/80 transition-colors cursor-pointer group"
+          className="flex items-center gap-2.5 text-start rounded-lg p-1 -m-1 hover:bg-slate-800/80 transition-colors cursor-pointer group"
         >
           <div className="w-8 h-8 rounded-lg overflow-hidden border border-slate-700 bg-white flex items-center justify-center p-0.5 group-hover:scale-105 transition-transform">
             <img
@@ -182,7 +182,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-white' : 'text-slate-400'}`} />
               <span className="truncate">{item.label}</span>
               {item.badge && (
-                <span className="ml-auto text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300">
+                <span className="ms-auto text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-500/20 text-blue-300">
                   {item.badge}
                 </span>
               )}

@@ -627,7 +627,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
         </button>
         {showDeletedLedger && (
           <div className="border-t border-slate-100 dark:border-slate-800 overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-start text-xs">
               <thead className="bg-slate-50 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400 uppercase text-[10px] font-bold">
                 <tr>
                   <th className="py-2.5 px-4">Name & Email</th>
@@ -678,13 +678,13 @@ export const UserManagement: React.FC<UserManagementProps> = ({
       <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-3">
         <div className="flex flex-col md:flex-row gap-3">
           <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+            <Search className="w-4 h-4 text-slate-400 absolute start-3 top-3" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search by name, institutional email, student ID, or employee ID..."
-              className="w-full pl-9 pr-4 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-purple-500"
+              className="w-full ps-9 pe-4 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-purple-500"
             />
           </div>
 
@@ -727,7 +727,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
       {/* Users Table */}
       <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+          <table className="w-full text-start text-xs">
             <thead className="bg-slate-50 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[10px] font-bold border-b border-slate-100 dark:border-slate-800">
               <tr>
                 <th className="py-3.5 px-4">User</th>
@@ -735,7 +735,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                 <th className="py-3.5 px-4">Institutional ID</th>
                 <th className="py-3.5 px-4">Department & Program</th>
                 <th className="py-3.5 px-4">Status</th>
-                <th className="py-3.5 px-4 text-right">Actions</th>
+                <th className="py-3.5 px-4 text-end">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
@@ -788,7 +788,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                     <td className="py-3.5 px-4">
                       <p className="font-medium text-slate-800 dark:text-slate-200">
                         {u.departmentName}
-                        <span className="ml-1 text-[10px] font-mono text-slate-500">{u.departmentId}</span>
+                        <span className="ms-1 text-[10px] font-mono text-slate-500">{u.departmentId}</span>
                       </p>
                       <p className="text-[10px] text-slate-400">
                         {u.program || (u.semester ? `Semester ${u.semester}` : '')}
@@ -810,7 +810,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                       </button>
                     </td>
 
-                    <td className="py-3.5 px-4 text-right">
+                    <td className="py-3.5 px-4 text-end">
                       <div className="flex items-center justify-end gap-1.5">
                         <button
                           onClick={() => handleOpenEdit(u)}
@@ -877,7 +877,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
               </div>
             )}
 
-            <form onSubmit={handleSaveUser} className="space-y-3.5 max-h-[70dvh] overflow-y-auto pr-1">
+            <form onSubmit={handleSaveUser} className="space-y-3.5 max-h-[70dvh] overflow-y-auto pe-1">
               <fieldset disabled={saving} className="space-y-3.5">
               <div>
                 <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -1048,7 +1048,7 @@ export const UserManagement: React.FC<UserManagementProps> = ({
                     <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
                       Choose Department above to change the faculty assignment. Program is a separate field.
                       {programDepartment && programDepartment.id !== departmentId && (
-                        <button type="button" className="ml-1 font-semibold text-purple-600 dark:text-purple-300 underline"
+                        <button type="button" className="ms-1 font-semibold text-purple-600 dark:text-purple-300 underline"
                           onClick={() => selectDepartment(programDepartment.id)}>
                           Assign to {programDepartment.name}
                         </button>

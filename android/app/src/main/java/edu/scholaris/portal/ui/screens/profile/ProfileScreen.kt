@@ -53,6 +53,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import edu.scholaris.portal.data.api.UserDto
@@ -160,8 +161,19 @@ fun ProfileScreen(
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
-                    Text(user?.name ?: "Scholaris Member", fontSize = 21.sp, fontWeight = FontWeight.ExtraBold, color = ScholarisTextPrimary)
-                    Text(user?.email ?: "", fontSize = 13.sp, color = ScholarisTextSecondary)
+                    Text(
+                        text = user?.name ?: "Scholaris Member",
+                        fontSize = 21.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = ScholarisTextPrimary,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = user?.email ?: "",
+                        fontSize = 13.sp,
+                        color = ScholarisTextSecondary,
+                        textAlign = TextAlign.Center
+                    )
 
                     Spacer(modifier = Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

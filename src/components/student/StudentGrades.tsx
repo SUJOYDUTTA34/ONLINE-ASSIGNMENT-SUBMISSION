@@ -249,14 +249,14 @@ export const StudentGrades: React.FC = () => {
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-start text-xs">
               <thead className="bg-slate-50 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[10px] font-bold border-b border-slate-100 dark:border-slate-800">
                 <tr>
                   <th className="py-3.5 px-4">Course</th>
                   <th className="py-3.5 px-4">Credits</th>
                   <th className="py-3.5 px-4">Graded Work</th>
                   <th className="py-3.5 px-4">Average Score</th>
-                  <th className="py-3.5 px-4 text-right">Academic Standing</th>
+                  <th className="py-3.5 px-4 text-end">Academic Standing</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
@@ -318,7 +318,7 @@ export const StudentGrades: React.FC = () => {
                           <span className="text-slate-400">—</span>
                         )}
                       </td>
-                      <td className="py-3.5 px-4 text-right">{badge}</td>
+                      <td className="py-3.5 px-4 text-end">{badge}</td>
                     </tr>
                   );
                 })}

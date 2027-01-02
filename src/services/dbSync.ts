@@ -277,13 +277,21 @@ export interface BootstrapResponse {
 
 export async function fetchPortalStatistics(signal?: AbortSignal): Promise<PortalStatistics | null> {
   try {
-    const response = await fetchWithTimeout(getApiUrl('/api/db/portal-statistics'), {
-      headers: { Accept: 'application/json' },
-      signal,
-      cache: 'no-store',
-    }, 8000, false);
-    if (!response.ok) return null;
-    const result = await safeJsonResponse<{ success: boolean; stats?: PortalStatistics }>(response);
+    const attempt = await fetchDbEndpointWithRenderFallback(
+      `/api/db/portal-statistics?_t=${Date.now()}`,
+      {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        signal,
+        cache: 'no-store',
+      },
+      25000,
+      false
+    );
+    if (!attempt.res || !attempt.res.ok) return null;
+    const ct = (attempt.res.headers.get('content-type') || '').toLowerCase();
+    if (!ct.includes('application/json')) return null;
+    const result = await safeJsonResponse<{ success: boolean; stats?: PortalStatistics }>(attempt.res);
     if (!result?.success || !result.stats) return null;
     const { totalStudents, totalFaculty, totalAssignments, totalCourses, totalSubmissions } = result.stats;
     const counts = [totalStudents, totalFaculty, totalAssignments, totalCourses, totalSubmissions];
@@ -2117,23 +2125,25 @@ export function initVisitorTracking(
 async function fetchDbEndpointWithRenderFallback(
   path: string,
   init: RequestInit = {},
-  timeoutMs = 15000
+  timeoutMs = 15000,
+  showSlowRequest = true
 ): Promise<{ res?: Response; error?: string }> {
   const primaryUrl = getApiUrl(path);
   const doFetch = async (url: string) => {
     try {
-      const res = await fetchWithTimeout(url, init, timeoutMs);
+      const res = await fetchWithTimeout(url, init, timeoutMs, showSlowRequest);
       return { res };
     } catch (err: any) {
       return { error: err?.message || 'Network/CORS error reaching backend server.' };
     }
   };
   let attempt = await doFetch(primaryUrl);
-  if (
-    attempt.res &&
-    (attempt.res.headers.get('content-type') || '').toLowerCase().includes('text/html') &&
-    !primaryUrl.startsWith(DEFAULT_RENDER_API)
-  ) {
+  const contentType = (attempt.res?.headers.get('content-type') || '').toLowerCase();
+  const needsRenderFallback =
+    Boolean(attempt.res) &&
+    !primaryUrl.startsWith(DEFAULT_RENDER_API) &&
+    (contentType.includes('text/html') || attempt.res!.status === 404 || attempt.res!.status === 405);
+  if (needsRenderFallback) {
     attempt = await doFetch(`${DEFAULT_RENDER_API}${path.startsWith('/') ? path : `/${path}`}`);
   }
   return attempt;

@@ -1167,8 +1167,13 @@ export function createDbRouter(): express.Router {
   router.get("/portal-statistics", async (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
     try {
+      let mysqlReady = await isMysqlAvailable();
+      if (!mysqlReady && hasMysqlConfig()) {
+        const probe = await testDbConnection();
+        mysqlReady = probe.connected;
+      }
       let stats: PortalStatistics;
-      if (await isMysqlAvailable()) {
+      if (mysqlReady) {
         const [rows]: any = await getDbPool().query(`
           SELECT
             (SELECT COUNT(*) FROM users WHERE role = 'student') AS totalStudents,
@@ -1198,6 +1203,7 @@ export function createDbRouter(): express.Router {
       }
       return res.json({ success: true, stats });
     } catch {
+      markMysqlUnavailable();
       return directoryUnavailable(res);
     }
   });

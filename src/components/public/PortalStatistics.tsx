@@ -23,25 +23,45 @@ export function PortalStatistics() {
 
     const controller = new AbortController();
     let inFlight = false;
-    const refresh = async () => {
-      if (document.hidden || inFlight || controller.signal.aborted) return;
+    const refresh = async (forceVisible = false) => {
+      if ((!forceVisible && document.hidden) || inFlight || controller.signal.aborted) return;
       inFlight = true;
       const result = await fetchPortalStatistics(controller.signal);
       inFlight = false;
       if (controller.signal.aborted) return;
-      if (result) setCounts(result);
-      setRefreshFailed(!result);
+      if (result) {
+        setCounts(result);
+        setRefreshFailed(false);
+      } else {
+        setRefreshFailed(true);
+      }
     };
 
-    void refresh();
-    const interval = window.setInterval(refresh, REFRESH_MS);
-    window.addEventListener('focus', refresh);
-    document.addEventListener('visibilitychange', refresh);
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void refresh(true);
+      }
+    };
+    const onOnline = () => void refresh(true);
+    const onDbMutation = () => void refresh(false);
+
+    void refresh(true);
+    const interval = window.setInterval(() => void refresh(false), REFRESH_MS);
+    window.addEventListener('focus', onFocusOrVisible);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('oass:db-synced', onDbMutation);
+    window.addEventListener('oass:submissions-updated', onDbMutation);
+    window.addEventListener('oass:live-activity-updated', onDbMutation);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
     return () => {
       controller.abort();
       window.clearInterval(interval);
-      window.removeEventListener('focus', refresh);
-      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', onFocusOrVisible);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('oass:db-synced', onDbMutation);
+      window.removeEventListener('oass:submissions-updated', onDbMutation);
+      window.removeEventListener('oass:live-activity-updated', onDbMutation);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
     };
   }, [isOnline]);
 
@@ -50,22 +70,44 @@ export function PortalStatistics() {
   else if (refreshFailed) status = counts ? 'Refresh unavailable · Showing last confirmed totals' : 'Portal totals unavailable · Retrying automatically';
   else if (counts) status = `Connected · Refreshes every ${REFRESH_MS / 1000} seconds`;
 
+  const dotClass = !isOnline
+    ? 'bg-slate-400'
+    : refreshFailed
+    ? 'bg-amber-500'
+    : counts
+    ? 'bg-emerald-500'
+    : 'bg-[#874FFF] animate-pulse';
+
   return (
-    <section id="statistics" aria-labelledby="portal-statistics-heading" className="py-16 bg-white dark:bg-slate-900 border-y border-slate-200 dark:border-slate-800">
+    <section
+      id="statistics"
+      aria-labelledby="portal-statistics-heading"
+      className="py-12 lg:py-16 bg-white dark:bg-[#130E2E] border-y border-slate-200 dark:border-[#874FFF]/20"
+    >
       <div className="max-w-7xl mx-auto px-4 sm:px-6">
-        <div className="text-center mb-10">
-          <h2 id="portal-statistics-heading" className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">Portal Statistics</h2>
-          <p role="status" className="mt-2 inline-flex items-center gap-2 text-sm text-slate-600 dark:text-slate-300">
-            <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${isOnline && counts && !refreshFailed ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+        <div className="text-center mb-8 space-y-2">
+          <h2
+            id="portal-statistics-heading"
+            className="font-display text-2xl sm:text-3xl font-bold text-[#1B133A] dark:text-[#F8F5FF] tracking-tight"
+          >
+            Portal Statistics
+          </h2>
+          <p role="status" className="inline-flex items-center justify-center gap-2 text-sm text-slate-600 dark:text-[#CFC3F7]">
+            <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${dotClass}`} />
             {status}
           </p>
         </div>
-        <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-5 text-center">
+        <dl className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4 sm:gap-6 text-center">
           {cards.map(({ key, title, description }) => (
-            <div key={key} className="p-4 sm:p-6 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-100 dark:border-slate-800 shadow-xs last:col-span-2 sm:last:col-span-1">
-              <dt className="text-sm font-semibold text-slate-800 dark:text-slate-200">{title}</dt>
-              <dd className="mt-1 text-3xl sm:text-4xl font-black tabular-nums text-slate-900 dark:text-slate-100">{counts?.[key].toLocaleString() ?? '—'}</dd>
-              <dd className="text-xs text-slate-500 dark:text-slate-400 mt-1">{description}</dd>
+            <div
+              key={key}
+              className="p-6 rounded-2xl bg-slate-50/90 dark:bg-[#1B123F]/85 border border-slate-100 dark:border-[#874FFF]/25 shadow-xs last:col-span-2 sm:last:col-span-1 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#5427B4]/35"
+            >
+              <dt className="text-sm font-semibold text-slate-800 dark:text-[#C4B5FD]">{title}</dt>
+              <dd className="mt-2 font-display text-3xl sm:text-4xl font-black tabular-nums text-slate-900 dark:text-[#F8F5FF]">
+                {counts?.[key].toLocaleString() ?? '—'}
+              </dd>
+              <dd className="text-xs text-slate-500 dark:text-[#B8A9E8] mt-2">{description}</dd>
             </div>
           ))}
         </dl>

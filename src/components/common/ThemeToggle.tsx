@@ -131,7 +131,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
         <Moon className="w-4 h-4 text-slate-600 transition-transform duration-300 hover:-rotate-12" />
       )}
       {showLabel && (
-        <span className="ml-1.5 text-xs font-medium">
+        <span className="ms-1.5 text-xs font-medium">
           {isDark ? 'Light' : 'Dark'}
         </span>
       )}

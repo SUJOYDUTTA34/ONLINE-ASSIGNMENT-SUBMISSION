@@ -631,13 +631,13 @@ export const CourseManagement: React.FC<CourseManagementProps> = ({
       {/* Filter and Search Bar */}
       <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+          <Search className="w-4 h-4 text-slate-400 absolute start-3 top-3" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search courses by code, title, or instructor..."
-            className="w-full pl-9 pr-4 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+            className="w-full ps-9 pe-4 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
           />
         </div>
 
@@ -658,7 +658,7 @@ export const CourseManagement: React.FC<CourseManagementProps> = ({
       {/* Courses Table */}
       <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+          <table className="w-full text-start text-xs">
             <thead className="bg-slate-50 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[10px] font-bold border-b border-slate-100 dark:border-slate-800">
               <tr>
                 <th className="py-3.5 px-4">Course</th>
@@ -666,7 +666,7 @@ export const CourseManagement: React.FC<CourseManagementProps> = ({
                 <th className="py-3.5 px-4">Assigned Instructor</th>
                 <th className="py-3.5 px-4">Credits</th>
                 <th className="py-3.5 px-4">Enrolled Students</th>
-                <th className="py-3.5 px-4 text-right">Actions</th>
+                <th className="py-3.5 px-4 text-end">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
@@ -723,7 +723,7 @@ export const CourseManagement: React.FC<CourseManagementProps> = ({
                         </span>
                       </td>
 
-                      <td className="py-3.5 px-4 text-right">
+                      <td className="py-3.5 px-4 text-end">
                         <div className="flex items-center justify-end gap-1.5">
                           <button
                             onClick={() => setSelectedCourseForDocs(c)}
@@ -792,7 +792,7 @@ export const CourseManagement: React.FC<CourseManagementProps> = ({
               </div>
             )}
 
-            <form onSubmit={handleSaveCourse} className="space-y-3.5 max-h-[70dvh] overflow-y-auto pr-1">
+            <form onSubmit={handleSaveCourse} className="space-y-3.5 max-h-[70dvh] overflow-y-auto pe-1">
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1">
@@ -943,7 +943,7 @@ export const CourseManagement: React.FC<CourseManagementProps> = ({
 
     {/* Course Materials & Reference Documents Modal */}
     {selectedCourseForDocs && activeCourseForDocs && (
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs overflow-y-auto text-left">
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs overflow-y-auto text-start">
         <div className="relative w-full max-w-xl rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-6 text-xs max-h-[85dvh] flex flex-col">
           <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 mb-4 shrink-0">
             <div>
@@ -974,7 +974,7 @@ export const CourseManagement: React.FC<CourseManagementProps> = ({
           </div>
 
           {/* Documents List */}
-          <div className="flex-1 overflow-y-auto space-y-3 pr-1">
+          <div className="flex-1 overflow-y-auto space-y-3 pe-1">
             {(!activeCourseForDocs.documents || activeCourseForDocs.documents.length === 0) ? (
               <div className="p-8 text-center border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-2xl bg-slate-50/50 dark:bg-slate-800/25">
                 <FileText className="w-8 h-8 text-slate-400 mx-auto mb-2" />
@@ -1029,7 +1029,7 @@ export const CourseManagement: React.FC<CourseManagementProps> = ({
           </div>
 
           {/* Footer controls */}
-          <div className="pt-4 border-t border-slate-100 dark:border-slate-800 text-right mt-4 shrink-0">
+          <div className="pt-4 border-t border-slate-100 dark:border-slate-800 text-end mt-4 shrink-0">
             <button
               onClick={() => setSelectedCourseForDocs(null)}
               className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-300 font-semibold cursor-pointer"

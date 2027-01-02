@@ -88,6 +88,8 @@ import edu.scholaris.portal.ui.theme.ScholarisBackground
 import edu.scholaris.portal.ui.theme.ScholarisBorder
 import edu.scholaris.portal.ui.theme.ScholarisCardBorder
 import edu.scholaris.portal.ui.theme.ScholarisError
+import edu.scholaris.portal.ui.theme.ScholarisOrangeCta
+import edu.scholaris.portal.ui.theme.ScholarisOrangeCtaPressed
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
 import edu.scholaris.portal.ui.theme.ScholarisSuccess
 import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
@@ -146,7 +148,8 @@ fun SignInScreen(
                         text = if (viewModel.requiresTwoFactor) "Security Verification" else "Welcome to Scholaris",
                         style = MaterialTheme.typography.headlineMedium,
                         color = ScholarisTextPrimary,
-                        fontWeight = FontWeight.ExtraBold
+                        fontWeight = FontWeight.ExtraBold,
+                        textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
@@ -392,7 +395,8 @@ fun SignInScreen(
                             ScholarisShinyButton(
                                 text = if (viewModel.isLoading) "Signing in..." else "Sign In",
                                 onClick = { viewModel.signIn(onSignInSuccess) },
-                                isLoading = viewModel.isLoading
+                                isLoading = viewModel.isLoading,
+                                containerColors = listOf(ScholarisOrangeCta, ScholarisOrangeCtaPressed)
                             )
 
                             Spacer(modifier = Modifier.height(16.dp))

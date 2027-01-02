@@ -239,13 +239,13 @@ export const FacultySubmissions: React.FC<FacultySubmissionsProps> = ({
         <div className="flex flex-col md:flex-row gap-3">
           {/* Search bar */}
           <div className="relative flex-1">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-3" />
+            <Search className="w-4 h-4 text-slate-400 absolute start-3 top-3" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search by student name, ID number, or assignment..."
-              className="w-full pl-9 pr-4 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full ps-9 pe-4 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
 
@@ -300,7 +300,7 @@ export const FacultySubmissions: React.FC<FacultySubmissionsProps> = ({
       {/* Submissions Table */}
       <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+          <table className="w-full text-start text-xs">
             <thead className="bg-slate-50 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[10px] font-bold border-b border-slate-100 dark:border-slate-800">
               <tr>
                 <th className="py-3.5 px-4">Student</th>
@@ -309,7 +309,7 @@ export const FacultySubmissions: React.FC<FacultySubmissionsProps> = ({
                 <th className="py-3.5 px-4">File Info</th>
                 <th className="py-3.5 px-4">Timeliness</th>
                 <th className="py-3.5 px-4">Score</th>
-                <th className="py-3.5 px-4 text-right">Actions</th>
+                <th className="py-3.5 px-4 text-end">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
@@ -383,7 +383,7 @@ export const FacultySubmissions: React.FC<FacultySubmissionsProps> = ({
                       )}
                     </td>
 
-                    <td className="py-4 px-4 text-right">
+                    <td className="py-4 px-4 text-end">
                       <div className="flex items-center justify-end gap-1.5">
                         <button
                           onClick={() => setReceiptSubmission(s)}

@@ -251,7 +251,7 @@ const AppContent: React.FC = () => {
 
         {/* Floating preview button to view public university landing page (desktop web only) */}
         {!isNativeApp && (
-          <div className="hidden lg:block fixed bottom-4 left-4 z-40">
+          <div className="hidden lg:block fixed bottom-4 start-4 z-40">
             <button
               onClick={() => setViewLandingWhenAuth(true)}
               className="px-3 py-1.5 rounded-full bg-slate-900/90 hover:bg-slate-800 text-white dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-semibold shadow-lg border border-slate-700 flex items-center gap-1.5 backdrop-blur-xs transition-all hover:scale-105 cursor-pointer"

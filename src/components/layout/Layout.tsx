@@ -573,7 +573,7 @@ export const Layout: React.FC<LayoutProps> = ({
                 <span className="text-slate-300 dark:text-slate-700">·</span>
                 <span>Online Assignment & Assessment System</span>
               </div>
-              <div className="flex items-center gap-1.5 font-medium ml-auto">
+              <div className="flex items-center gap-1.5 font-medium ms-auto">
                 <span>made by <strong className="text-slate-800 dark:text-slate-200 font-semibold tracking-wide">⁓SD</strong></span>
                 <span className="inline-block text-red-500 animate-pulse text-sm" role="img" aria-label="love">❤️</span>
               </div>

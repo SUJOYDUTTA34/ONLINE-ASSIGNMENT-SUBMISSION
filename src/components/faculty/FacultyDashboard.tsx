@@ -303,7 +303,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
               {activePublishedAssignments.slice(0, 3).map((asg) => (
                 <div key={asg.id} className="py-2 flex items-center justify-between gap-2 text-xs">
                   <div className="min-w-0">
-                    <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400 mr-1.5">
+                    <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400 me-1.5">
                       {asg.courseCode}
                     </span>
                     <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">
@@ -473,7 +473,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
         </div>
 
         <div className="hidden sm:block overflow-x-auto">
-          <table className="w-full text-left text-xs">
+          <table className="w-full text-start text-xs">
             <thead className="bg-slate-50 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[10px] font-bold border-b border-slate-100 dark:border-slate-800">
               <tr>
                 <th className="py-3 px-4">Student</th>
@@ -481,7 +481,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
                 <th className="py-3 px-4">Submitted At</th>
                 <th className="py-3 px-4">Timeliness</th>
                 <th className="py-3 px-4">Grading Status</th>
-                <th className="py-3 px-4 text-right">Action</th>
+                <th className="py-3 px-4 text-end">Action</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
@@ -541,7 +541,7 @@ export const FacultyDashboard: React.FC<FacultyDashboardProps> = ({
                       )}
                     </td>
 
-                    <td className="py-3.5 px-4 text-right">
+                    <td className="py-3.5 px-4 text-end">
                       <button
                         onClick={() => onSelectSubmissionToGrade(sub)}
                         className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-xs"

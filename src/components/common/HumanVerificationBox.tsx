@@ -163,7 +163,7 @@ export const HumanVerificationBox: React.FC<HumanVerificationBoxProps> = ({
         <button
           type="button"
           onClick={handleCheckboxClick}
-          className="flex items-center gap-2.5 text-left cursor-pointer select-none"
+          className="flex items-center gap-2.5 text-start cursor-pointer select-none"
         >
           <span
             className={`w-5 h-5 rounded-md border flex items-center justify-center transition-colors shrink-0 ${
@@ -221,6 +221,7 @@ export const HumanVerificationBox: React.FC<HumanVerificationBoxProps> = ({
           </span>
           <input
             type="text"
+            dir="ltr"
             inputMode="numeric"
             enterKeyHint="go"
             value={answer}

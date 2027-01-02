@@ -291,7 +291,7 @@ export const GradingDrawer: React.FC<GradingDrawerProps> = ({
                     onChange={(e) => setMarks(Number(e.target.value))}
                     className="w-full px-3 py-2 text-sm font-bold font-mono rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white"
                   />
-                  <span className="absolute right-3 top-2.5 text-slate-400 font-semibold">
+                  <span className="absolute end-3 top-2.5 text-slate-400 font-semibold">
                     / {maxMarks}
                   </span>
                 </div>

@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Assessment
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Forum
@@ -44,6 +45,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import edu.scholaris.portal.data.api.AssignmentDto
@@ -172,12 +174,14 @@ fun DashboardScreen(
                                         text = gpa10?.let { String.format("%.2f GPA", it) } ?: "-- GPA",
                                         color = Color.White,
                                         fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 13.sp
+                                        fontSize = 13.sp,
+                                        textAlign = TextAlign.Center
                                     )
                                     Text(
                                         text = avgPct?.let { "${it.toInt()}% Avg" } ?: "View Grades",
                                         color = Color.White.copy(alpha = 0.85f),
-                                        fontSize = 10.sp
+                                        fontSize = 10.sp,
+                                        textAlign = TextAlign.Center
                                     )
                                 }
                             }
@@ -241,13 +245,24 @@ fun DashboardScreen(
                         fontWeight = FontWeight.Bold,
                         color = ScholarisTextPrimary
                     )
-                    Text(
-                        text = "Browse All ->",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = ScholarisPrimary,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.bounceClick { onNavigateTab(BottomTab.COURSES) }
-                    )
+                    ) {
+                        Text(
+                            text = "Browse All",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = ScholarisPrimary
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                            contentDescription = null,
+                            tint = ScholarisPrimary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
                 }
                 Spacer(modifier = Modifier.height(6.dp))
                 CourseCarousel(courses = enrolledCourses)
@@ -361,8 +376,8 @@ private fun HeroMetricPill(label: String, value: String, modifier: Modifier = Mo
             modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(value, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
-            Text(label, color = Color.White.copy(alpha = 0.85f), fontSize = 10.sp)
+            Text(value, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, textAlign = TextAlign.Center)
+            Text(label, color = Color.White.copy(alpha = 0.85f), fontSize = 10.sp, textAlign = TextAlign.Center)
         }
     }
 }
@@ -387,7 +402,7 @@ private fun QuickActionTile(
         ) {
             Icon(icon, contentDescription = label, tint = ScholarisPrimary, modifier = Modifier.size(22.dp))
             Spacer(modifier = Modifier.height(6.dp))
-            Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ScholarisTextPrimary)
+            Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ScholarisTextPrimary, textAlign = TextAlign.Center)
         }
     }
 }

@@ -321,7 +321,7 @@ export const UploadDocumentModal: React.FC<UploadDocumentModalProps> = ({
         )}
 
         {/* Form */}
-        <form onSubmit={handleSubmit} className="space-y-4 mt-4 overflow-y-auto pr-1 flex-1">
+        <form onSubmit={handleSubmit} className="space-y-4 mt-4 overflow-y-auto pe-1 flex-1">
           {/* Target Course Selector */}
           <div>
             <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center gap-1.5">

@@ -107,7 +107,7 @@ export function ProgressBarDemo() {
           onChange={(e) => setProgress(Number(e.target.value))}
           className="w-full accent-blue-600"
         />
-        <span className="text-xs font-mono font-bold w-10 text-right">{progress}%</span>
+        <span className="text-xs font-mono font-bold w-10 text-end">{progress}%</span>
       </div>
     </div>
   );

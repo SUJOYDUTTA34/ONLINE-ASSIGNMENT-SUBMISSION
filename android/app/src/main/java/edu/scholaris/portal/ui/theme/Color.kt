@@ -2,9 +2,17 @@ package edu.scholaris.portal.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-val ScholarisPrimary = Color(0xFF5427B4)
-val ScholarisAccent = Color(0xFF874FFF)
-val ScholarisBackground = Color(0xFFF8F5FF)
+// 60-30-10 Scholaris Brand Tokens: Dusk Sky (60%), Deep Violet (30%), Orange CTA (10%)
+val ScholarisDuskSky = Color(0xFFF8F5FF)
+val ScholarisDuskNight = Color(0xFF0B091E)
+val ScholarisDeepViolet = Color(0xFF5427B4)
+val ScholarisVioletGlow = Color(0xFF874FFF)
+val ScholarisOrangeCta = Color(0xFFD9480F)
+val ScholarisOrangeCtaPressed = Color(0xFFC2410C)
+
+val ScholarisPrimary = ScholarisDeepViolet
+val ScholarisAccent = ScholarisVioletGlow
+val ScholarisBackground = ScholarisDuskSky
 val ScholarisBorder = Color(0xFFDCCCFF)
 val ScholarisSuccess = Color(0xFFC6FAF6)
 val ScholarisSuccessDark = Color(0xFF00796B)

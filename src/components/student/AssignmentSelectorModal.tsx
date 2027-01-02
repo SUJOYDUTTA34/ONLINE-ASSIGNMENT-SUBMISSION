@@ -79,18 +79,18 @@ export const AssignmentSelectorModal: React.FC<AssignmentSelectorModalProps> = (
         <div className="p-5 space-y-4">
           {/* Search bar */}
           <div className="relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
+            <Search className="w-4 h-4 text-slate-400 absolute start-3.5 top-3" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Filter by assignment title or course code..."
-              className="w-full pl-9 pr-4 py-2.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full ps-9 pe-4 py-2.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
 
           {/* Assignments List */}
-          <div className="max-h-[380px] overflow-y-auto space-y-2.5 pr-1">
+          <div className="max-h-[380px] overflow-y-auto space-y-2.5 pe-1">
             {filteredAssignments.length === 0 ? (
               <div className="text-center py-10 bg-slate-50 dark:bg-slate-800/40 rounded-xl border border-slate-100 dark:border-slate-800">
                 <FileText className="w-10 h-10 text-slate-300 dark:text-slate-600 mx-auto mb-2" />
@@ -167,7 +167,7 @@ export const AssignmentSelectorModal: React.FC<AssignmentSelectorModalProps> = (
         </div>
 
         {/* Footer */}
-        <div className="p-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 text-right">
+        <div className="p-4 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 text-end">
           <button
             onClick={onClose}
             className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-medium hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"

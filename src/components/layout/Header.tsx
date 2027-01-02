@@ -134,7 +134,7 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={onGoHome || (() => setActiveTab('dashboard'))}
             title={onGoHome ? 'Go to Scholaris Home Page (stay signed in)' : 'Go to Dashboard'}
-            className="flex items-center gap-2 sm:gap-2.5 text-left rounded-xl p-1 -ml-1 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 transition-colors cursor-pointer group focus:outline-none focus:ring-2 focus:ring-blue-500 min-w-0"
+            className="flex items-center gap-2 sm:gap-2.5 text-start rounded-xl p-1 -ms-1 hover:bg-slate-100/80 dark:hover:bg-slate-800/70 transition-colors cursor-pointer group focus:outline-none focus:ring-2 focus:ring-blue-500 min-w-0"
           >
             <div className="relative w-9 h-9 rounded-xl overflow-hidden shadow-xs border border-slate-200/80 dark:border-slate-700 bg-white flex items-center justify-center p-0.5 group-hover:scale-105 transition-transform shrink-0">
               <img
@@ -223,7 +223,7 @@ export const Header: React.FC<HeaderProps> = ({
                   initial={{ scale: 0 }}
                   animate={{ scale: 1 }}
                   id="unread-notifications-badge"
-                  className="absolute top-1.5 right-1.5 w-4 h-4 rounded-full bg-rose-500 text-[10px] font-bold text-white flex items-center justify-center animate-pulse"
+                  className="absolute top-1.5 end-1.5 w-4 h-4 rounded-full bg-rose-500 text-[10px] font-bold text-white flex items-center justify-center animate-pulse"
                 >
                   {unreadCount > 9 ? '9+' : unreadCount}
                 </motion.span>
@@ -238,7 +238,7 @@ export const Header: React.FC<HeaderProps> = ({
                   exit={{ opacity: 0, scale: 0.95, y: -4 }}
                   transition={{ duration: 0.15, ease: 'easeOut' }}
                   id="notifications-popover"
-                  className="absolute right-0 mt-2 w-80 sm:w-96 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xl z-50 overflow-hidden origin-top-right"
+                  className="absolute end-0 mt-2 w-80 sm:w-96 rounded-2xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-2xl z-50 overflow-hidden origin-top-end"
                 >
                   <div className="p-3.5 border-b border-slate-100 dark:border-slate-700/60 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/50">
                     <div className="flex items-center gap-2">
@@ -278,7 +278,7 @@ export const Header: React.FC<HeaderProps> = ({
                               setNotifOpen(false);
                             }
                           }}
-                          className={`p-3.5 text-left cursor-pointer transition-colors hover:bg-slate-50 dark:hover:bg-slate-700/40 ${
+                          className={`p-3.5 text-start cursor-pointer transition-colors hover:bg-slate-50 dark:hover:bg-slate-700/40 ${
                             !n.isRead ? 'bg-blue-50/40 dark:bg-blue-950/20' : ''
                           }`}
                         >
@@ -377,7 +377,7 @@ export const Header: React.FC<HeaderProps> = ({
                 size="md"
                 className="border border-slate-200 dark:border-slate-700"
               />
-              <div className="hidden lg:block text-left">
+              <div className="hidden lg:block text-start">
                 <p className="text-xs font-semibold text-slate-800 dark:text-slate-200 leading-tight">
                   {user.name}
                 </p>
@@ -396,7 +396,7 @@ export const Header: React.FC<HeaderProps> = ({
                   exit={{ opacity: 0, scale: 0.95, y: -4 }}
                   transition={{ duration: 0.15, ease: 'easeOut' }}
                   id="profile-dropdown-menu"
-                  className="absolute right-0 mt-2 w-56 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl py-1.5 z-50 origin-top-right"
+                  className="absolute end-0 mt-2 w-56 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shadow-xl py-1.5 z-50 origin-top-end"
                 >
                   <div className="px-3.5 py-2.5 border-b border-slate-100 dark:border-slate-700/60 mb-1">
                     <p className="text-xs font-bold text-slate-900 dark:text-white">{user.name}</p>
@@ -412,7 +412,7 @@ export const Header: React.FC<HeaderProps> = ({
                       setActiveTab('profile');
                       setProfileOpen(false);
                     }}
-                    className="w-full text-left px-3.5 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center gap-2 cursor-pointer"
+                    className="w-full text-start px-3.5 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center gap-2 cursor-pointer"
                   >
                     <UserIcon className="w-4 h-4 text-slate-400" />
                     My Profile
@@ -424,7 +424,7 @@ export const Header: React.FC<HeaderProps> = ({
                       setActiveTab('settings');
                       setProfileOpen(false);
                     }}
-                    className="w-full text-left px-3.5 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center gap-2 cursor-pointer"
+                    className="w-full text-start px-3.5 py-2 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700/50 flex items-center gap-2 cursor-pointer"
                   >
                     <Settings className="w-4 h-4 text-slate-400" />
                     Settings & Preferences
@@ -436,7 +436,7 @@ export const Header: React.FC<HeaderProps> = ({
                       logout();
                       setProfileOpen(false);
                     }}
-                    className="w-full text-left px-3.5 py-2 text-xs text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/20 flex items-center gap-2 font-medium cursor-pointer"
+                    className="w-full text-start px-3.5 py-2 text-xs text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/20 flex items-center gap-2 font-medium cursor-pointer"
                   >
                     <LogOut className="w-4 h-4" />
                     Sign Out

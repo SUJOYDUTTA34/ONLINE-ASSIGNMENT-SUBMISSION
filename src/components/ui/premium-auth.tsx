@@ -479,7 +479,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
       {/* Top Header */}
       <div className="relative mb-4 text-center">
         {showThemeToggle && (
-          <div className="absolute -top-1 -left-1">
+          <div className="absolute -top-1 -start-1">
             <ThemeToggle
               id="auth-modal-theme-toggle"
               variant="button"
@@ -492,7 +492,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="absolute -top-1 -right-1 p-1 rounded-full text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
+            className="absolute -top-1 -end-1 p-1 rounded-full text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
             aria-label="Close"
           >
             <X className="w-4 h-4" />
@@ -604,7 +604,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
             <h3 className="text-base font-bold text-neutral-900 dark:text-white">Welcome, {registeredInfo.name}</h3>
             <p className="text-xs text-neutral-500 dark:text-neutral-400">Your profile is verified and active.</p>
           </div>
-          <div className="bg-neutral-50 dark:bg-neutral-800/60 rounded-xl p-3 border border-neutral-200/80 dark:border-neutral-700/80 text-left text-xs space-y-2">
+          <div className="bg-neutral-50 dark:bg-neutral-800/60 rounded-xl p-3 border border-neutral-200/80 dark:border-neutral-700/80 text-start text-xs space-y-2">
             <div className="flex items-center justify-between pb-1.5 border-b border-neutral-200/60 dark:border-neutral-700/60">
               <span className="text-neutral-500">Assigned Role:</span>
               <span className="font-semibold text-neutral-900 dark:text-white">{registeredInfo.role}</span>
@@ -694,7 +694,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                 )}
               </span>
               {twoFactorState.maskedTarget && (
-                <span className="text-[11px] font-mono font-semibold text-neutral-700 dark:text-neutral-200 text-right truncate max-w-[60%]">
+                <span className="text-[11px] font-mono font-semibold text-neutral-700 dark:text-neutral-200 text-end truncate max-w-[60%]">
                   {twoFactorState.maskedTarget}
                 </span>
               )}
@@ -739,9 +739,10 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                   : 'bg-neutral-50/70 dark:bg-neutral-800/60 border-neutral-200 dark:border-neutral-700/80'
               }`}
             >
-              <Lock className="w-4 h-4 text-neutral-400 mr-2 shrink-0" />
+              <Lock className="w-4 h-4 text-neutral-400 me-2 shrink-0" />
               <input
                 type="text"
+                dir="ltr"
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 maxLength={6}
@@ -876,7 +877,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                     : 'border-neutral-200 dark:border-neutral-700/80'
                 }`}
               >
-                <User className="w-4 h-4 text-neutral-400 mr-2 shrink-0" />
+                <User className="w-4 h-4 text-neutral-400 me-2 shrink-0" />
                 <input
                   id="login-identifier"
                   name="username"
@@ -921,7 +922,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                 )}
               </div>
               <div className="relative flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700/80 rounded-xl px-3 py-2">
-                <Calendar className="w-4 h-4 text-neutral-400 mr-2 shrink-0" />
+                <Calendar className="w-4 h-4 text-neutral-400 me-2 shrink-0" />
                 <input
                   id="login-password"
                   name="password"
@@ -931,13 +932,13 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                   value={loginDob}
                   onChange={(e) => setLoginDob(e.target.value)}
                   placeholder="Password or YYYY-MM-DD"
-                  className="bg-transparent text-xs text-neutral-900 dark:text-white w-full outline-none font-mono pr-7"
+                  className="bg-transparent text-xs text-neutral-900 dark:text-white w-full outline-none font-mono pe-7"
                   required
                 />
                 <button
                   type="button"
                   onClick={() => setShowLoginDob(!showLoginDob)}
-                  className="absolute right-2 text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-300 p-1 cursor-pointer"
+                  className="absolute end-2 text-neutral-400 hover:text-neutral-600 dark:hover:text-neutral-300 p-1 cursor-pointer"
                 >
                   {showLoginDob ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                 </button>
@@ -1101,7 +1102,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                   Full Name *
                 </label>
                 <div className="flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 rounded-xl px-3 py-2">
-                  <User className="w-3.5 h-3.5 text-neutral-400 mr-2 shrink-0" />
+                  <User className="w-3.5 h-3.5 text-neutral-400 me-2 shrink-0" />
                   <input
                     id="register-full-name"
                     name="fullName"
@@ -1123,7 +1124,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                   Email Address *
                 </label>
                 <div className="flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 rounded-xl px-3 py-2">
-                  <Mail className="w-3.5 h-3.5 text-neutral-400 mr-2 shrink-0" />
+                  <Mail className="w-3.5 h-3.5 text-neutral-400 me-2 shrink-0" />
                   <input
                     id="register-email"
                     name="email"
@@ -1153,7 +1154,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                     )}
                   </div>
                   <div className="flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 rounded-xl px-2.5 py-2">
-                    <Calendar className="w-3.5 h-3.5 text-neutral-400 mr-1.5 shrink-0" />
+                    <Calendar className="w-3.5 h-3.5 text-neutral-400 me-1.5 shrink-0" />
                     <input
                       id="register-dob"
                       name="birthDate"
@@ -1173,8 +1174,8 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                   <label className="block text-[10px] font-bold uppercase tracking-wider text-neutral-500 mb-1">
                     Mobile Number (Optional)
                   </label>
-                  <div className="flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 rounded-xl px-2.5 py-2">
-                    <span className="text-[10px] font-bold text-neutral-600 dark:text-neutral-300 mr-1.5">+91</span>
+                  <div dir="ltr" className="flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 rounded-xl px-2.5 py-2">
+                    <span className="text-[10px] font-bold text-neutral-600 dark:text-neutral-300 me-1.5">+91</span>
                     <input
                       id="register-mobile"
                       name="mobileNumber"
@@ -1276,7 +1277,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                     </span>
                   </div>
                   <div className="flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 rounded-xl px-3 py-2">
-                    <KeyRound className="w-3.5 h-3.5 text-neutral-400 mr-2 shrink-0" />
+                    <KeyRound className="w-3.5 h-3.5 text-neutral-400 me-2 shrink-0" />
                     <input
                       id="register-invite-code"
                       name="facultyInviteCode"
@@ -1293,7 +1294,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                       onClick={() => setShowInviteCode((prev) => !prev)}
                       aria-label={showInviteCode ? 'Hide invite code' : 'Show invite code'}
                       title={showInviteCode ? 'Hide invite code' : 'Show invite code'}
-                      className="text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 p-0.5 ml-1 shrink-0 cursor-pointer"
+                      className="text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 p-0.5 ms-1 shrink-0 cursor-pointer"
                     >
                       {showInviteCode ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                     </button>
@@ -1312,7 +1313,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                   </span>
                 </div>
                 <div className="flex items-center bg-neutral-100/80 dark:bg-neutral-800/80 border border-neutral-200 dark:border-neutral-700 rounded-xl px-3 py-2">
-                  <GraduationCap className="w-3.5 h-3.5 text-neutral-400 mr-2 shrink-0" />
+                  <GraduationCap className="w-3.5 h-3.5 text-neutral-400 me-2 shrink-0" />
                   <input
                     id="register-institutional-id"
                     name="institutionalId"
@@ -1328,7 +1329,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                       setIdentifier(createUniqueRoleId(registerRoleTab === 'student' ? 'student' : 'faculty'))
                     }
                     title="Generate another ID"
-                    className="text-neutral-400 hover:text-blue-600 dark:hover:text-blue-400 ml-1 shrink-0 cursor-pointer"
+                    className="text-neutral-400 hover:text-blue-600 dark:hover:text-blue-400 ms-1 shrink-0 cursor-pointer"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                   </button>
@@ -1365,7 +1366,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                     </button>
                   </div>
                   <div className="flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 rounded-xl px-2.5 py-2">
-                    <Lock className="w-3.5 h-3.5 text-neutral-400 mr-1.5 shrink-0" />
+                    <Lock className="w-3.5 h-3.5 text-neutral-400 me-1.5 shrink-0" />
                     <input
                       id="register-password"
                       name="newPassword"
@@ -1395,7 +1396,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                     Confirm Password *
                   </label>
                   <div className="flex items-center bg-neutral-50/70 dark:bg-neutral-800/60 border border-neutral-200 dark:border-neutral-700 rounded-xl px-2.5 py-2">
-                    <Lock className="w-3.5 h-3.5 text-neutral-400 mr-1.5 shrink-0" />
+                    <Lock className="w-3.5 h-3.5 text-neutral-400 me-1.5 shrink-0" />
                     <input
                       id="register-confirm-password"
                       name="confirmPassword"

@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Download
@@ -312,7 +313,9 @@ fun SettingsScreen(
                                         Text("Verification Command: /verify $code", fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = ScholarisPrimary)
                                         telegramBotUrl?.let { url ->
                                             TextButton(onClick = { NativePortalHelpers.openExternalUrl(context, url) }) {
-                                                Text("Open Telegram Bot ->")
+                                                Text("Open Telegram Bot")
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
                                             }
                                         }
                                     }

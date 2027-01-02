@@ -94,6 +94,8 @@ import edu.scholaris.portal.ui.theme.ScholarisBackground
 import edu.scholaris.portal.ui.theme.ScholarisBorder
 import edu.scholaris.portal.ui.theme.ScholarisCardBorder
 import edu.scholaris.portal.ui.theme.ScholarisError
+import edu.scholaris.portal.ui.theme.ScholarisOrangeCta
+import edu.scholaris.portal.ui.theme.ScholarisOrangeCtaPressed
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
 import edu.scholaris.portal.ui.theme.ScholarisSuccess
 import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
@@ -156,7 +158,8 @@ fun CreateAccountScreen(
                         text = "Create Scholaris Account",
                         style = MaterialTheme.typography.headlineMedium,
                         color = ScholarisTextPrimary,
-                        fontWeight = FontWeight.ExtraBold
+                        fontWeight = FontWeight.ExtraBold,
+                        textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
@@ -536,6 +539,7 @@ fun CreateAccountScreen(
                                     text = if (viewModel.isLoading) "Creating..." else "Create Account",
                                     onClick = { viewModel.createAccount() },
                                     isLoading = viewModel.isLoading,
+                                    containerColors = listOf(ScholarisOrangeCta, ScholarisOrangeCtaPressed),
                                     modifier = Modifier.weight(0.6f)
                                 )
                             }

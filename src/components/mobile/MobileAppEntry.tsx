@@ -66,7 +66,7 @@ export const MobileAppEntry: React.FC<MobileAppEntryProps> = ({
             ref={menuRef}
             id="mobile-app-options"
             popover="auto"
-            className="fixed inset-auto top-[calc(var(--app-safe-top)+4rem)] right-4 m-0 max-w-[calc(100vw-2rem)] rounded-lg bg-transparent shadow-xl"
+            className="fixed inset-auto top-[calc(var(--app-safe-top)+4rem)] end-4 m-0 max-w-[calc(100vw-2rem)] rounded-lg bg-transparent shadow-xl"
           >
             <AndroidDownloadLink placement="menu" onDownload={() => menuRef.current?.hidePopover()} />
           </div>

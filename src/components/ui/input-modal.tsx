@@ -212,7 +212,7 @@ export function InputModal({
               variant="ghost"
               size="icon"
               onClick={handleClose}
-              className="text-neutral-400 hover:text-neutral-600 dark:text-neutral-500 dark:hover:text-neutral-300 -mt-2 -mr-2 flex-shrink-0"
+              className="text-neutral-400 hover:text-neutral-600 dark:text-neutral-500 dark:hover:text-neutral-300 -mt-2 -me-2 flex-shrink-0"
             >
               <X className="w-5 h-5" />
             </Button>
@@ -223,7 +223,7 @@ export function InputModal({
                 value="upload"
                 className="rounded-lg font-medium text-xs sm:text-sm data-[state=active]:bg-white data-[state=active]:text-neutral-900 dark:data-[state=active]:bg-neutral-700 dark:data-[state=active]:text-neutral-100"
               >
-                <Upload className="w-4 h-4 mr-1 sm:mr-2" />
+                <Upload className="w-4 h-4 me-1 sm:me-2" />
                 <span className="hidden sm:inline">Upload File</span>
                 <span className="sm:hidden">Upload</span>
               </TabsTrigger>
@@ -231,7 +231,7 @@ export function InputModal({
                 value="url"
                 className="rounded-lg font-medium text-xs sm:text-sm data-[state=active]:bg-white data-[state=active]:text-neutral-900 dark:data-[state=active]:bg-neutral-700 dark:data-[state=active]:text-neutral-100"
               >
-                <Link className="w-4 h-4 mr-1 sm:mr-2" />
+                <Link className="w-4 h-4 me-1 sm:me-2" />
                 <span className="hidden sm:inline">Import via URL</span>
                 <span className="sm:hidden">URL</span>
               </TabsTrigger>
@@ -239,7 +239,7 @@ export function InputModal({
                 value="existing"
                 className="rounded-lg font-medium text-xs sm:text-sm data-[state=active]:bg-white data-[state=active]:text-neutral-900 dark:data-[state=active]:bg-neutral-700 dark:data-[state=active]:text-neutral-100"
               >
-                <FolderOpen className="w-4 h-4 mr-1 sm:mr-2" />
+                <FolderOpen className="w-4 h-4 me-1 sm:me-2" />
                 <span className="hidden sm:inline">Choose Existing</span>
                 <span className="sm:hidden">Existing</span>
               </TabsTrigger>
@@ -342,12 +342,12 @@ export function InputModal({
             <TabsContent value="existing" className="mt-6">
               <div className="space-y-4">
                 <div className="relative">
-                  <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-neutral-400" />
+                  <Search className="absolute start-3 top-1/2 transform -translate-y-1/2 w-4 h-4 text-neutral-400" />
                   <Input
                     placeholder="Search projects..."
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    className="pl-10 h-12 rounded-xl border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900"
+                    className="ps-10 h-12 rounded-xl border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900"
                   />
                 </div>
                 <div className="max-h-64 overflow-y-auto space-y-2">
@@ -416,7 +416,7 @@ export function InputModal({
                     <span className="font-medium text-neutral-900 dark:text-neutral-100">
                       {selected5 || 'Interview Mode'}
                     </span>
-                    <div className="bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 px-2 py-1 mr-2 rounded-md text-xs">
+                    <div className="bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 px-2 py-1 me-2 rounded-md text-xs">
                       Default
                     </div>
                   </div>
@@ -488,7 +488,7 @@ export function InputModal({
                       <span className="font-medium text-neutral-900 dark:text-neutral-100">
                         {selected3 || 'Eleven AI v2'}
                       </span>
-                      <div className="bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 px-2 py-1 mr-2 rounded-md text-xs">
+                      <div className="bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 px-2 py-1 me-2 rounded-md text-xs">
                         Multilingual
                       </div>
                     </div>
@@ -547,9 +547,9 @@ export function InputModal({
               type="button"
               className="rounded-xl px-4 sm:px-6 h-12 border-neutral-300 dark:border-neutral-700 bg-transparent text-sm flex items-center justify-center order-2 sm:order-1"
             >
-              <ArrowDownNarrowWide className="h-4 w-4 mr-2" />
+              <ArrowDownNarrowWide className="h-4 w-4 me-2" />
               Recent
-              <ChevronDown className="w-4 h-4 ml-2" />
+              <ChevronDown className="w-4 h-4 ms-2" />
             </Button>
             <Button
               type="button"

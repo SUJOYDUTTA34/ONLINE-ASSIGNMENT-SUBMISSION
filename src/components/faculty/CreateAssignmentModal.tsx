@@ -557,7 +557,7 @@ export const CreateAssignmentModal: React.FC<CreateAssignmentModalProps> = ({
                   setAttachedFile(candidate);
                 }
               }}
-              className="block w-full text-xs text-slate-500 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer"
+              className="block w-full text-xs text-slate-500 file:me-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer"
             />
             {attachedFile && (
               <div className="text-xs font-medium text-blue-700 dark:text-blue-300 bg-white dark:bg-slate-900 p-2.5 rounded-lg border border-blue-200 dark:border-blue-800 flex items-center justify-between">

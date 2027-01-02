@@ -429,7 +429,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             key={item.tab}
             type="button"
             onClick={() => onNavigateTab(item.tab)}
-            className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 hover:border-purple-400 dark:hover:border-purple-600 text-left transition-all shadow-xs cursor-pointer group"
+            className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 hover:border-purple-400 dark:hover:border-purple-600 text-start transition-all shadow-xs cursor-pointer group"
           >
             <item.icon className="w-5 h-5 text-purple-600 dark:text-purple-400 mb-2 group-hover:scale-110 transition-transform" />
             <p className="text-xs font-bold text-slate-900 dark:text-white">{item.label}</p>
@@ -461,13 +461,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             </button>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
+            <table className="w-full text-start text-xs">
               <thead className="bg-slate-50 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400 uppercase text-[10px] font-bold">
                 <tr>
                   <th className="py-2.5 px-4">User</th>
                   <th className="py-2.5 px-4">IP / Location</th>
                   <th className="py-2.5 px-4">Status</th>
-                  <th className="py-2.5 px-4 text-right">Login Time</th>
+                  <th className="py-2.5 px-4 text-end">Login Time</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -499,7 +499,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                           {s.session_status === 'active' ? 'Active' : 'Logged Out'}
                         </span>
                       </td>
-                      <td className="py-2.5 px-4 text-right text-[11px] text-slate-500 dark:text-slate-400">
+                      <td className="py-2.5 px-4 text-end text-[11px] text-slate-500 dark:text-slate-400">
                         {new Date(s.login_at).toLocaleString()}
                       </td>
                     </tr>

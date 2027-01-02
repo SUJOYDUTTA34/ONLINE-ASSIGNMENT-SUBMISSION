@@ -230,13 +230,13 @@ export const FacultyCourses: React.FC = () => {
             </div>
 
             <div className="mb-4 relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute start-3 top-2.5" />
               <input
                 type="text"
                 value={rosterSearch}
                 onChange={(e) => setRosterSearch(e.target.value)}
                 placeholder="Search students by name, email, or student ID..."
-                className="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
+                className="w-full ps-8 pe-3 py-1.5 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white"
               />
             </div>
 
@@ -258,7 +258,7 @@ export const FacultyCourses: React.FC = () => {
                       </div>
                     </div>
 
-                    <div className="text-right">
+                    <div className="text-end">
                       <p className="text-slate-600 dark:text-slate-300 font-medium">
                         {stu.program || 'Computer Science'}
                       </p>
@@ -269,7 +269,7 @@ export const FacultyCourses: React.FC = () => {
               )}
             </div>
 
-            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 text-right">
+            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 text-end">
               <button
                 onClick={() => setSelectedCourseForRoster(null)}
                 className="px-4 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-300 font-semibold cursor-pointer"
@@ -314,7 +314,7 @@ export const FacultyCourses: React.FC = () => {
             </div>
 
             {/* Documents List */}
-            <div className="flex-1 overflow-y-auto space-y-3 pr-1">
+            <div className="flex-1 overflow-y-auto space-y-3 pe-1">
               {(!activeCourseForDocs.documents || activeCourseForDocs.documents.length === 0) ? (
                 <div className="p-8 text-center border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-2xl bg-slate-50/50 dark:bg-slate-800/25">
                   <FileText className="w-8 h-8 text-slate-400 mx-auto mb-2" />
@@ -369,7 +369,7 @@ export const FacultyCourses: React.FC = () => {
             </div>
 
             {/* Footer controls */}
-            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 text-right mt-4 shrink-0">
+            <div className="pt-4 border-t border-slate-100 dark:border-slate-800 text-end mt-4 shrink-0">
               <button
                 onClick={() => setSelectedCourseForDocs(null)}
                 className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-300 font-semibold cursor-pointer"

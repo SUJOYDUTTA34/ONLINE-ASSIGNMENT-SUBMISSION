@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import edu.scholaris.portal.R
@@ -181,7 +182,8 @@ fun SplashScreen(
                     fontSize = 34.sp,
                     fontWeight = FontWeight.ExtraBold,
                     color = ScholarisTextPrimary,
-                    letterSpacing = (-0.6).sp
+                    letterSpacing = (-0.6).sp,
+                    textAlign = TextAlign.Center
                 )
             }
 
@@ -196,7 +198,8 @@ fun SplashScreen(
                         text = "Academic Coursework & Assessment Portal",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
-                        color = ScholarisTextSecondary
+                        color = ScholarisTextSecondary,
+                        textAlign = TextAlign.Center
                     )
                     Spacer(modifier = Modifier.height(24.dp))
                     Box(

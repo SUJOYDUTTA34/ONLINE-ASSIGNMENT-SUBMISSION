@@ -142,14 +142,14 @@ export const SelectAssignmentModal: React.FC<SelectAssignmentModalProps> = ({
             <div className="flex flex-col sm:flex-row gap-2.5">
               {/* Search */}
               <div className="relative flex-1">
-                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                <Search className="w-4 h-4 text-slate-400 absolute start-3 top-2.5" />
                 <input
                   id="select-assignment-search-input"
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search course code, name, or assignment title..."
-                  className="w-full pl-9 pr-4 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full ps-9 pe-4 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
 
@@ -171,7 +171,7 @@ export const SelectAssignmentModal: React.FC<SelectAssignmentModalProps> = ({
 
             {/* Quick Course Chips */}
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-[11px] scrollbar-thin">
-              <span className="text-slate-400 font-medium shrink-0 flex items-center gap-1 mr-1">
+              <span className="text-slate-400 font-medium shrink-0 flex items-center gap-1 me-1">
                 <Layers className="w-3 h-3" /> Filter:
               </span>
               <button
@@ -255,17 +255,17 @@ export const SelectAssignmentModal: React.FC<SelectAssignmentModalProps> = ({
                         </span>
 
                         {submission ? (
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 flex items-center gap-1 ml-auto sm:ml-0">
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 flex items-center gap-1 ms-auto sm:ms-0">
                             <CheckCircle2 className="w-3 h-3" />
                             Submitted (v{submission.version})
                           </span>
                         ) : isOverdue ? (
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 flex items-center gap-1 ml-auto sm:ml-0">
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300 flex items-center gap-1 ms-auto sm:ms-0">
                             <AlertCircle className="w-3 h-3" />
                             Overdue
                           </span>
                         ) : (
-                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 flex items-center gap-1 ml-auto sm:ml-0">
+                          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300 flex items-center gap-1 ms-auto sm:ms-0">
                             <Clock className="w-3 h-3" />
                             Pending Submission
                           </span>
@@ -322,9 +322,9 @@ export const SelectAssignmentModal: React.FC<SelectAssignmentModalProps> = ({
                       <button
                         key={`quick-course-${c.id}`}
                         onClick={() => handleCreateAndSubmitForCourse(c)}
-                        className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30 hover:bg-blue-50 dark:hover:bg-blue-950/40 hover:border-blue-300 dark:hover:border-blue-700 text-left transition-all flex items-center justify-between group cursor-pointer"
+                        className="p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30 hover:bg-blue-50 dark:hover:bg-blue-950/40 hover:border-blue-300 dark:hover:border-blue-700 text-start transition-all flex items-center justify-between group cursor-pointer"
                       >
-                        <div className="min-w-0 pr-2">
+                        <div className="min-w-0 pe-2">
                           <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400 block truncate">
                             {c.code || c.courseCode}
                           </span>

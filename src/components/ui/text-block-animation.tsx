@@ -227,7 +227,7 @@ export const TextBlockAnimation: React.FC<TextBlockAnimationProps> = ({
         <div
           key={idx}
           className={`relative inline-block overflow-hidden max-w-full ${
-            hasCenteredParent ? 'self-center text-center' : 'self-start'
+            hasCenteredParent ? 'self-center text-center' : 'self-start text-start'
           }`}
         >
           <span

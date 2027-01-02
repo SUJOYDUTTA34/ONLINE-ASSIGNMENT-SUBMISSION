@@ -1,5 +1,6 @@
 package edu.scholaris.portal.ui.animation
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -12,13 +13,19 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -30,7 +37,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -68,9 +78,15 @@ fun Modifier.bounceClick(
     targetScale: Float = 0.96f
 ): Modifier = composed {
     if (!enabled) return@composed this
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
     var isPressed by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) targetScale else 1f,
+        targetValue = when {
+            isPressed -> targetScale
+            isHovered -> 1.02f
+            else -> 1f
+        },
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
             stiffness = Spring.StiffnessMediumLow
@@ -78,6 +94,7 @@ fun Modifier.bounceClick(
         label = "BouncePressScale"
     )
     this
+        .hoverable(interactionSource = interactionSource, enabled = enabled)
         .graphicsLayer {
             scaleX = scale
             scaleY = scale
@@ -155,6 +172,8 @@ fun ScholarisShinyButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     isLoading: Boolean = false,
+    isSuccess: Boolean = false,
+    successText: String = "Confirmed",
     height: Dp = ScholarisButtonHeight,
     containerColors: List<Color> = listOf(ScholarisPrimary, ScholarisAccent),
     contentColor: Color = Color.White,
@@ -173,6 +192,11 @@ fun ScholarisShinyButton(
 
     val shape = RoundedCornerShape(16.dp)
     val effectiveEnabled = enabled && !isLoading
+    val resolvedColors = if (isSuccess) {
+        listOf(Color(0xFF059669), Color(0xFF10B981))
+    } else {
+        containerColors
+    }
 
     Surface(
         modifier = modifier
@@ -180,7 +204,7 @@ fun ScholarisShinyButton(
             .height(height)
             .bounceClick(enabled = effectiveEnabled, targetScale = 0.965f)
             .clip(shape)
-            .clickable(enabled = effectiveEnabled, onClick = onClick),
+            .clickable(enabled = effectiveEnabled && !isSuccess, onClick = onClick),
         shape = shape,
         shadowElevation = if (effectiveEnabled) 8.dp else 0.dp,
         color = Color.Transparent
@@ -191,15 +215,15 @@ fun ScholarisShinyButton(
                 .background(
                     brush = Brush.horizontalGradient(
                         colors = if (effectiveEnabled) {
-                            containerColors
+                            resolvedColors
                         } else {
-                            containerColors.map { it.copy(alpha = 0.45f) }
+                            resolvedColors.map { it.copy(alpha = 0.45f) }
                         }
                     )
                 )
                 .drawWithContent {
                     drawContent()
-                    if (effectiveEnabled) {
+                    if (effectiveEnabled && !isSuccess) {
                         val width = size.width
                         val heightPx = size.height
                         val startX = width * sweepProgress
@@ -218,29 +242,70 @@ fun ScholarisShinyButton(
                 },
             contentAlignment = Alignment.Center
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center,
-                modifier = Modifier.padding(horizontal = 18.dp)
-            ) {
-                if (isLoading) {
-                    CircularProgressIndicator(
-                        color = contentColor,
-                        strokeWidth = 2.2.dp,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                } else if (leadingIcon != null) {
-                    leadingIcon()
-                    Spacer(modifier = Modifier.width(8.dp))
+            AnimatedContent(
+                targetState = when {
+                    isSuccess -> "success"
+                    isLoading -> "loading"
+                    else -> "idle"
+                },
+                transitionSpec = {
+                    (fadeIn(tween(180)) + scaleIn(initialScale = 0.94f, animationSpec = tween(180)))
+                        .togetherWith(fadeOut(tween(140)) + scaleOut(targetScale = 0.94f, animationSpec = tween(140)))
+                },
+                label = "ButtonMicroState"
+            ) { state ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.padding(horizontal = 18.dp)
+                ) {
+                    when (state) {
+                        "success" -> {
+                            Icon(
+                                imageVector = Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = contentColor,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = successText,
+                                color = contentColor,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                        "loading" -> {
+                            CircularProgressIndicator(
+                                color = contentColor,
+                                strokeWidth = 2.2.dp,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = text,
+                                color = contentColor,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                        else -> {
+                            if (leadingIcon != null) {
+                                leadingIcon()
+                                Spacer(modifier = Modifier.width(8.dp))
+                            }
+                            Text(
+                                text = text,
+                                color = contentColor,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 15.sp,
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    }
                 }
-                Text(
-                    text = text,
-                    color = contentColor,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 15.sp,
-                    style = MaterialTheme.typography.labelLarge
-                )
             }
         }
     }
@@ -252,36 +317,58 @@ fun ScholarisAnimatedOutlinedButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    isSuccess: Boolean = false,
+    successText: String = "Done",
     borderColor: Color = ScholarisPrimary.copy(alpha = 0.35f),
     contentColor: Color = ScholarisPrimary,
     containerColor: Color = Color.White,
     paddingValues: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
     leadingIcon: (@Composable () -> Unit)? = null
 ) {
+    val activeBorder = if (isSuccess) Color(0xFF059669).copy(alpha = 0.45f) else borderColor
+    val activeContent = if (isSuccess) Color(0xFF059669) else contentColor
+    val activeContainer = if (isSuccess) Color(0xFFECFDF5) else containerColor
+
     Surface(
         modifier = modifier
             .bounceClick(enabled = enabled, targetScale = 0.96f)
             .clip(RoundedCornerShape(14.dp))
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(enabled = enabled && !isSuccess, onClick = onClick),
         shape = RoundedCornerShape(14.dp),
-        color = if (enabled) containerColor else containerColor.copy(alpha = 0.6f),
-        border = BorderStroke(1.dp, borderColor)
+        color = if (enabled) activeContainer else activeContainer.copy(alpha = 0.6f),
+        border = BorderStroke(1.dp, activeBorder)
     ) {
         Row(
             modifier = Modifier.padding(paddingValues),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            if (leadingIcon != null) {
-                leadingIcon()
+            if (isSuccess) {
+                Icon(
+                    imageVector = Icons.Default.CheckCircle,
+                    contentDescription = null,
+                    tint = activeContent,
+                    modifier = Modifier.size(16.dp)
+                )
                 Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = successText,
+                    color = activeContent,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp
+                )
+            } else {
+                if (leadingIcon != null) {
+                    leadingIcon()
+                    Spacer(modifier = Modifier.width(8.dp))
+                }
+                Text(
+                    text = text,
+                    color = if (enabled) activeContent else activeContent.copy(alpha = 0.5f),
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 14.sp
+                )
             }
-            Text(
-                text = text,
-                color = if (enabled) contentColor else contentColor.copy(alpha = 0.5f),
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 14.sp
-            )
         }
     }
 }

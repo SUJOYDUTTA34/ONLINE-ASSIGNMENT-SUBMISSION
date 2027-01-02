@@ -788,7 +788,7 @@ export const SettingsView: React.FC = () => {
                   type="button"
                   disabled={isSavingTwoFactor}
                   onClick={() => handleToggleChannel('email')}
-                  className={`text-left p-3 rounded-xl border transition-all cursor-pointer ${
+                  className={`text-start p-3 rounded-xl border transition-all cursor-pointer ${
                     twoFactorEnabled && activeTwoFactorChannels.includes('email')
                       ? 'border-blue-500 bg-blue-50/70 dark:bg-blue-950/30 ring-1 ring-blue-500/30'
                       : 'border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/40 hover:border-slate-300 dark:hover:border-slate-700'
@@ -825,7 +825,7 @@ export const SettingsView: React.FC = () => {
                     type="button"
                     disabled={isSavingTwoFactor || isCheckingTg}
                     onClick={() => handleToggleChannel('telegram')}
-                    className="w-full text-left cursor-pointer"
+                    className="w-full text-start cursor-pointer"
                   >
                     <div className="flex items-center justify-between mb-1">
                       <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
@@ -979,12 +979,12 @@ export const SettingsView: React.FC = () => {
                     value={currentPassword}
                     onChange={(e) => setCurrentPassword(e.target.value)}
                     placeholder="Enter current password"
-                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 pr-10"
+                    className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 pe-10"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword(!showPassword)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                    className="absolute end-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
                   >
                     {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                   </button>

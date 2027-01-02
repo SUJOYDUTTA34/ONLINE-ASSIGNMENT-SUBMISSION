@@ -16,7 +16,7 @@ export default function ResourcePage({ resource }: { resource: Resource }) {
   return (
     <main className="max-w-4xl mx-auto px-4 sm:px-6 py-8 sm:py-12">
       <a href="/" className="inline-flex items-center gap-2 text-sm font-semibold text-blue-600 dark:text-blue-400 hover:underline">
-        <ArrowLeft aria-hidden="true" className="w-4 h-4" /> Back to Home
+        <ArrowLeft aria-hidden="true" className="w-4 h-4 rtl:rotate-180" /> Back to Home
       </a>
       <article className="mt-5 p-5 sm:p-10 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
         <header className="border-b border-slate-200 dark:border-slate-800 pb-6">
@@ -51,7 +51,7 @@ export default function ResourcePage({ resource }: { resource: Resource }) {
           </a>
           {related && (
             <a href={related.path} className="inline-flex items-center gap-2 hover:underline">
-              {related.title} <ArrowRight aria-hidden="true" className="w-4 h-4 shrink-0" />
+              {related.title} <ArrowRight aria-hidden="true" className="w-4 h-4 shrink-0 rtl:rotate-180" />
             </a>
           )}
         </div>

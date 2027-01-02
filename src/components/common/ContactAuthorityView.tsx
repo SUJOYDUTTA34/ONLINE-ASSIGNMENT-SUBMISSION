@@ -190,7 +190,7 @@ export const ContactAuthorityView: React.FC<ContactAuthorityViewProps> = ({
                 <button
                   type="button"
                   onClick={() => handleCopyEmail(RECIPIENT)}
-                  className="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 transition-colors cursor-pointer"
+                  className="p-2 rounded-lg hover:bg-[#ECE6FF] dark:hover:bg-[#2A1C5E] text-[#5427B4] dark:text-[#C4B5FD] transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.95] cursor-pointer"
                   title="Copy email"
                 >
                   {copiedEmail === RECIPIENT ? (
@@ -215,7 +215,7 @@ export const ContactAuthorityView: React.FC<ContactAuthorityViewProps> = ({
                 <button
                   type="button"
                   onClick={() => handleCopyEmail(MAILTO_CC)}
-                  className="p-1.5 rounded-lg hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 transition-colors cursor-pointer"
+                  className="p-2 rounded-lg hover:bg-[#ECE6FF] dark:hover:bg-[#2A1C5E] text-[#5427B4] dark:text-[#C4B5FD] transition-all duration-200 hover:-translate-y-0.5 active:scale-[0.95] cursor-pointer"
                   title="Copy email"
                 >
                   {copiedEmail === MAILTO_CC ? (
@@ -513,7 +513,7 @@ export const ContactAuthorityView: React.FC<ContactAuthorityViewProps> = ({
                         type="submit"
                         aria-describedby="inquiry-recipient"
                         disabled={isSubmitting}
-                        className="flex-1 sm:flex-none px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-xs transition-colors cursor-pointer"
+                        className="flex-1 sm:flex-none px-6 py-2.5 rounded-xl bg-[#D9480F] hover:bg-[#C2410C] disabled:opacity-50 text-white text-xs font-semibold flex items-center justify-center gap-2 shadow-md shadow-orange-600/20 transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 active:scale-[0.97] cursor-pointer"
                       >
                         {isSubmitting ? (
                           <>

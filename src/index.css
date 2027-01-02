@@ -2,7 +2,44 @@
 
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme {
+  /* 2 Brand Fonts */
+  --font-display: "Space Grotesk", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-body: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+
+  /* 3 Brand Colors (60-30-10 Scholaris Academic Dusk-Violet Palette) */
+  --color-dusk: #F8F5FF;
+  --color-dusk-night: #0B091E;
+  --color-violet: #5427B4;
+  --color-violet-bright: #874FFF;
+  --color-orange-cta: #D9480F;
+}
+
 :root {
+  /* 60-30-10 Brand Palette Tokens */
+  --brand-dusk-day: #F8F5FF;
+  --brand-dusk-mid: #ECE6FF;
+  --brand-dusk-night: #0B091E;
+  --brand-violet: #5427B4;
+  --brand-violet-accent: #874FFF;
+  --brand-violet-deep: #241054;
+  --brand-orange: #D9480F;
+  --brand-orange-hover: #C2410C;
+  --brand-orange-glow: #F97316;
+
+  /* 8-Point Spacing Scale (8, 16, 24, 32, 48) */
+  --space-8: 8px;
+  --space-16: 16px;
+  --space-24: 24px;
+  --space-32: 32px;
+  --space-48: 48px;
+
+  /* Fluid 3-Step Display Typography Scale (124px / 30px / 26px on desktop) */
+  --type-display-headline: clamp(2.75rem, 8.65vw, 7.75rem);
+  --type-display-body: clamp(1.125rem, 2.1vw, 1.875rem);
+  --type-display-label: clamp(1rem, 1.8vw, 1.625rem);
+
   --app-safe-top: max(env(safe-area-inset-top, 0px), var(--safe-area-inset-top, 0px));
   --app-safe-bottom: max(env(safe-area-inset-bottom, 0px), var(--safe-area-inset-bottom, 0px));
   --app-safe-left: max(env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px));
@@ -10,11 +47,20 @@
 }
 
 html, body {
+  font-family: var(--font-body);
   overflow-x: clip;
   overscroll-behavior-y: contain;
   touch-action: manipulation;
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-body {
+  font-family: var(--font-body);
 }
 
 .native-mobile-app,

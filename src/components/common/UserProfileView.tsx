@@ -277,7 +277,7 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({ onNavigateToSe
           <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-black/20 to-transparent pointer-events-none" />
 
           {/* Banner Action Controls */}
-          <div className="absolute right-4 top-4 flex items-center gap-2 z-10">
+          <div className="absolute end-4 top-4 flex items-center gap-2 z-10">
             <button
               id="upload-cover-photo-btn"
               onClick={() => coverInputRef.current?.click()}
@@ -383,7 +383,7 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({ onNavigateToSe
               </div>
             </div>
 
-            <div className="text-left sm:text-right">
+            <div className="text-start sm:text-end">
               <span className="text-[11px] font-mono font-semibold px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 inline-block">
                 ID: {user.studentIdNumber || user.employeeIdNumber || user.id}
               </span>
@@ -529,8 +529,8 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({ onNavigateToSe
                 <span>Contact Phone</span>
                 <span className="text-[10px] text-slate-500 font-normal">(India +91)</span>
               </label>
-              <div className="relative">
-                <div className="absolute left-3 top-2.5 flex items-center gap-1 text-xs text-slate-500 font-medium select-none pointer-events-none">
+              <div dir="ltr" className="relative">
+                <div className="absolute start-3 top-2.5 flex items-center gap-1 text-xs text-slate-500 font-medium select-none pointer-events-none">
                   <span>🇮🇳</span>
                   <span>+91</span>
                 </div>
@@ -543,7 +543,7 @@ export const UserProfileView: React.FC<UserProfileViewProps> = ({ onNavigateToSe
                     setPhone(val ? `+91 ${val}` : '');
                   }}
                   placeholder="98765 43210"
-                  className="w-full pl-16 pr-3.5 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full ps-16 pe-3.5 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
                 />
               </div>
             </div>
