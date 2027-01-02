@@ -29,12 +29,12 @@ const sizeClasses: Record<ProgressBarSize, string> = {
 };
 
 const variantClasses: Record<ProgressBarVariant, string> = {
-  default: 'bg-neutral-900 dark:bg-white',
-  primary: 'bg-blue-600 dark:bg-blue-500',
+  default: 'bg-[#1B133A] dark:bg-[#F8F5FF]',
+  primary: 'bg-[#5427B4] dark:bg-[#874FFF]',
   success: 'bg-emerald-600 dark:bg-emerald-500',
   warning: 'bg-amber-500 dark:bg-amber-400',
   error: 'bg-rose-600 dark:bg-rose-500',
-  gradient: 'bg-gradient-to-r from-blue-600 via-indigo-500 to-purple-600',
+  gradient: 'bg-gradient-to-r from-[#5427B4] via-[#874FFF] to-[#D9480F]',
 };
 
 export const ProgressBar = React.forwardRef<HTMLDivElement, ProgressBarProps>(
@@ -71,7 +71,7 @@ export const ProgressBar = React.forwardRef<HTMLDivElement, ProgressBarProps>(
 
     const statusIcons: Record<ProgressBarStatus, React.ReactNode> = {
       pending: <Clock className="w-3.5 h-3.5 text-neutral-400" />,
-      'in-progress': <Loader2 className="w-3.5 h-3.5 text-blue-500 animate-spin" />,
+      'in-progress': <Loader2 className="w-3.5 h-3.5 text-[#874FFF] animate-spin" />,
       complete: <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />,
       error: <AlertCircle className="w-3.5 h-3.5 text-rose-500" />,
     };

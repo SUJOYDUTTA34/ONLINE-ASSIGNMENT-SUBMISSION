@@ -24,6 +24,7 @@ import {
   CheckCircle2,
   Trash2,
   UploadCloud,
+  Paperclip,
 } from 'lucide-react';
 
 interface CreateAssignmentModalProps {
@@ -274,16 +275,16 @@ export const CreateAssignmentModal: React.FC<CreateAssignmentModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs overflow-y-auto">
-      <div className="relative w-full max-w-2xl rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden my-8">
+    <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-4 pt-safe pb-safe bg-[#0B091E]/75 backdrop-blur-xs overflow-y-auto">
+      <div className="relative w-full max-w-2xl max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl bg-white dark:bg-[#130E2E] border border-[#5427B4]/25 dark:border-[#874FFF]/35 shadow-2xl my-auto">
         {/* Header */}
-        <div className="p-6 border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center">
+        <div className="p-6 border-b border-[#5427B4]/15 dark:border-[#874FFF]/25 bg-[#F8F5FF]/70 dark:bg-[#181236] flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-lg bg-[#5427B4] text-white flex items-center justify-center">
               <PlusCircle className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-slate-900 dark:text-white">
+              <h2 className="font-display text-base font-bold text-[#1B133A] dark:text-[#F8F5FF]">
                 {initialAssignment ? 'Edit Assignment' : 'Create New Course Assignment'}
               </h2>
               <p className="text-xs text-slate-400">
@@ -436,10 +437,10 @@ export const CreateAssignmentModal: React.FC<CreateAssignmentModalProps> = ({
                       key={fmt}
                       type="button"
                       onClick={() => toggleFormat(fmt)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold uppercase transition-all ${
+                      className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold uppercase transition-all cursor-pointer ${
                         isChecked
-                          ? 'bg-blue-600 text-white shadow-xs'
-                          : 'bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-300'
+                          ? 'bg-[#5427B4] text-white shadow-xs'
+                          : 'bg-white dark:bg-[#181236] border border-[#5427B4]/25 dark:border-[#874FFF]/35 text-[#35177A] dark:text-[#DDD2FF]'
                       }`}
                     >
                       {fmt === 'all' ? '★ ALL (ANY FILE)' : `.${fmt}`}
@@ -471,7 +472,7 @@ export const CreateAssignmentModal: React.FC<CreateAssignmentModalProps> = ({
                   type="checkbox"
                   checked={allowLateSubmission}
                   onChange={(e) => setAllowLateSubmission(e.target.checked)}
-                  className="rounded text-blue-600 focus:ring-blue-500"
+                  className="rounded text-[#5427B4] focus:ring-[#874FFF]"
                 />
                 <span>Allow Late Submissions</span>
               </label>
@@ -498,7 +499,7 @@ export const CreateAssignmentModal: React.FC<CreateAssignmentModalProps> = ({
                   type="checkbox"
                   checked={allowResubmission}
                   onChange={(e) => setAllowResubmission(e.target.checked)}
-                  className="rounded text-blue-600 focus:ring-blue-500"
+                  className="rounded text-[#5427B4] focus:ring-[#874FFF]"
                 />
                 <span>Allow Resubmissions</span>
               </label>
@@ -521,10 +522,10 @@ export const CreateAssignmentModal: React.FC<CreateAssignmentModalProps> = ({
           </div>
 
           {/* Attach Question Paper / Photo / Resource */}
-          <div className="p-4 rounded-xl bg-blue-50/50 dark:bg-blue-950/20 border border-blue-200/80 dark:border-blue-900/50 space-y-2.5">
+          <div className="p-4 rounded-xl bg-[#ECE6FF]/65 dark:bg-[#241054]/50 border border-[#5427B4]/25 dark:border-[#874FFF]/35 space-y-2">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-semibold text-blue-900 dark:text-blue-200 flex items-center gap-1.5">
-                <UploadCloud className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+              <label className="text-xs font-semibold text-[#1B133A] dark:text-[#F8F5FF] flex items-center gap-2">
+                <UploadCloud className="w-4 h-4 text-[#5427B4] dark:text-[#C4B5FD]" />
                 <span>Attach Assignment File / Resource</span>
               </label>
               {attachedFile && (
@@ -557,11 +558,14 @@ export const CreateAssignmentModal: React.FC<CreateAssignmentModalProps> = ({
                   setAttachedFile(candidate);
                 }
               }}
-              className="block w-full text-xs text-slate-500 file:me-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-blue-600 file:text-white hover:file:bg-blue-700 cursor-pointer"
+              className="block w-full text-xs text-slate-500 file:me-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-[#5427B4] file:text-white hover:file:bg-[#431C96] cursor-pointer"
             />
             {attachedFile && (
-              <div className="text-xs font-medium text-blue-700 dark:text-blue-300 bg-white dark:bg-slate-900 p-2.5 rounded-lg border border-blue-200 dark:border-blue-800 flex items-center justify-between">
-                <span className="truncate max-w-[80%]">📎 {attachedFile.name}</span>
+              <div className="text-xs font-medium text-[#5427B4] dark:text-[#E5DAFF] bg-white dark:bg-[#130E2E] p-2 rounded-lg border border-[#5427B4]/25 dark:border-[#874FFF]/35 flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 truncate max-w-[80%]">
+                  <Paperclip className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span className="truncate">{attachedFile.name}</span>
+                </span>
                 <span className="text-slate-400 shrink-0 font-mono text-[11px]">
                   {(attachedFile.size / (1024 * 1024)).toFixed(2)} MB
                 </span>
@@ -626,7 +630,7 @@ export const CreateAssignmentModal: React.FC<CreateAssignmentModalProps> = ({
             <button
               type="submit"
               disabled={isSubmitting}
-              className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs shadow-md shadow-blue-600/20 flex items-center gap-2"
+              className="px-6 py-2 rounded-xl bg-[#D9480F] hover:bg-[#C2410C] text-white font-semibold text-xs shadow-md shadow-orange-600/25 flex items-center gap-2 cursor-pointer"
             >
               {isSubmitting ? 'Saving...' : initialAssignment ? 'Update Assignment' : 'Publish Assignment'}
               <CheckCircle2 className="w-4 h-4" />

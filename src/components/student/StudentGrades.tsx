@@ -36,9 +36,9 @@ export const StudentGrades: React.FC = () => {
       <div id="student-grades-view" className="space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h1 className="text-2xl font-black tracking-tight text-slate-900 dark:text-white flex items-center gap-2.5 font-serif">
-              <Award className="w-7 h-7 text-blue-600 dark:text-blue-400" />
-              Academic Performance & Grades
+            <h1 className="font-display text-2xl font-bold tracking-tight text-[#1B133A] dark:text-[#F8F5FF] flex items-center gap-2">
+              <Award className="w-6 h-6 text-[#5427B4] dark:text-[#C4B5FD]" />
+              Grades &amp; Performance
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 font-medium">
               Grade point averages, score breakdown and official transcript export

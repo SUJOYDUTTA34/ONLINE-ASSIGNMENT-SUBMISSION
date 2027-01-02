@@ -13,8 +13,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -47,6 +50,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -75,6 +79,7 @@ import edu.scholaris.portal.data.api.NotificationDto
 import edu.scholaris.portal.data.api.SubmissionDto
 import edu.scholaris.portal.data.api.UserDto
 import edu.scholaris.portal.ui.animation.ScholarisAnimatedOutlinedButton
+import edu.scholaris.portal.ui.animation.ScholarisCtaButton
 import edu.scholaris.portal.ui.animation.ScholarisShinyButton
 import edu.scholaris.portal.ui.animation.bounceClick
 import edu.scholaris.portal.ui.screens.auth.authFieldColors
@@ -83,7 +88,12 @@ import edu.scholaris.portal.ui.theme.ScholarisAccent
 import edu.scholaris.portal.ui.theme.ScholarisBorder
 import edu.scholaris.portal.ui.theme.ScholarisCardBorder
 import edu.scholaris.portal.ui.theme.ScholarisError
+import edu.scholaris.portal.ui.theme.ScholarisMinTouchTarget
+import edu.scholaris.portal.ui.theme.ScholarisOrangeCta
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
+import edu.scholaris.portal.ui.theme.ScholarisSpace16
+import edu.scholaris.portal.ui.theme.ScholarisSpace24
+import edu.scholaris.portal.ui.theme.ScholarisSpace8
 import edu.scholaris.portal.ui.theme.ScholarisSuccess
 import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
 import edu.scholaris.portal.ui.theme.ScholarisSurface
@@ -104,14 +114,14 @@ fun ScholarisTopHeader(
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
-        color = ScholarisSurface,
+        color = MaterialTheme.colorScheme.surface,
         shadowElevation = 3.dp
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+                .padding(horizontal = ScholarisSpace16, vertical = ScholarisSpace8),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -132,23 +142,23 @@ fun ScholarisTopHeader(
                             .clip(CircleShape)
                     )
                 }
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(ScholarisSpace8))
                 Column {
                     Text(
                         text = "Scholaris",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = ScholarisTextPrimary
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = when (user?.role) {
                             "admin" -> "Admin Console"
                             "faculty" -> "Faculty Portal"
                             else -> "Student Portal"
-                        } + if (isSyncing) " • Syncing..." else "",
+                        } + if (isSyncing) " · Syncing..." else "",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = ScholarisPrimary,
+                        color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -156,27 +166,39 @@ fun ScholarisTopHeader(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = onRefreshClick, modifier = Modifier.size(38.dp)) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Sync Portal", tint = ScholarisTextSecondary, modifier = Modifier.size(20.dp))
+                IconButton(
+                    onClick = onRefreshClick,
+                    modifier = Modifier.sizeIn(minWidth = ScholarisMinTouchTarget, minHeight = ScholarisMinTouchTarget).bounceClick()
+                ) {
+                    Icon(Icons.Default.Refresh, contentDescription = "Sync Portal", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                 }
-                IconButton(onClick = onContactSupportClick, modifier = Modifier.size(38.dp)) {
-                    Icon(Icons.Default.MailOutline, contentDescription = "Contact Authority", tint = ScholarisPrimary, modifier = Modifier.size(20.dp))
+                IconButton(
+                    onClick = onContactSupportClick,
+                    modifier = Modifier.sizeIn(minWidth = ScholarisMinTouchTarget, minHeight = ScholarisMinTouchTarget).bounceClick()
+                ) {
+                    Icon(Icons.Default.MailOutline, contentDescription = "Contact Authority", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                 }
-                IconButton(onClick = onNotificationsClick, modifier = Modifier.size(38.dp)) {
+                IconButton(
+                    onClick = onNotificationsClick,
+                    modifier = Modifier.sizeIn(minWidth = ScholarisMinTouchTarget, minHeight = ScholarisMinTouchTarget).bounceClick()
+                ) {
                     BadgedBox(
                         badge = {
                             if (unreadCount > 0) {
-                                Badge(containerColor = ScholarisError, contentColor = Color.White) {
+                                Badge(containerColor = ScholarisOrangeCta, contentColor = Color.White) {
                                     Text(if (unreadCount > 99) "99+" else "$unreadCount", fontSize = 9.sp)
                                 }
                             }
                         }
                     ) {
-                        Icon(Icons.Default.Notifications, contentDescription = "Notifications", tint = ScholarisPrimary, modifier = Modifier.size(21.dp))
+                        Icon(Icons.Default.Notifications, contentDescription = "Notifications", tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                     }
                 }
-                IconButton(onClick = onSettingsClick, modifier = Modifier.size(38.dp)) {
-                    Icon(Icons.Default.Settings, contentDescription = "Settings", tint = ScholarisTextSecondary, modifier = Modifier.size(20.dp))
+                IconButton(
+                    onClick = onSettingsClick,
+                    modifier = Modifier.sizeIn(minWidth = ScholarisMinTouchTarget, minHeight = ScholarisMinTouchTarget).bounceClick()
+                ) {
+                    Icon(Icons.Default.Settings, contentDescription = "Settings", tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                 }
             }
         }
@@ -194,20 +216,21 @@ fun NotificationsSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = ScholarisSurface,
+        containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .navigationBarsPadding()
+                .padding(horizontal = ScholarisSpace16, vertical = ScholarisSpace8)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Notifications", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = ScholarisTextPrimary)
+                Text("Notifications", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
                 if (notifications.any { !it.read }) {
                     TextButton(onClick = onMarkAllRead) {
                         Icon(Icons.Default.DoneAll, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -217,29 +240,29 @@ fun NotificationsSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(ScholarisSpace8))
 
             if (notifications.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 36.dp),
+                        .padding(vertical = 32.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("You're all caught up!", color = ScholarisTextSecondary, fontSize = 14.sp)
+                    Text("You're all caught up!", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
                 }
             } else {
                 LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(ScholarisSpace8),
                     modifier = Modifier.height(380.dp)
                 ) {
                     items(notifications, key = { it.id }) { notif ->
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = if (notif.read) Color.White else ScholarisSurfaceVariant,
+                            shape = RoundedCornerShape(ScholarisSpace16),
+                            color = if (notif.read) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant,
                             border = BorderStroke(
                                 1.dp,
-                                if (notif.read) ScholarisCardBorder else ScholarisPrimary.copy(alpha = 0.35f)
+                                if (notif.read) MaterialTheme.colorScheme.outlineVariant else MaterialTheme.colorScheme.primary.copy(alpha = 0.4f)
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -248,48 +271,51 @@ fun NotificationsSheet(
                                 }
                         ) {
                             Row(
-                                modifier = Modifier.padding(14.dp),
+                                modifier = Modifier.padding(ScholarisSpace16),
                                 verticalAlignment = Alignment.Top
                             ) {
                                 Box(
                                     modifier = Modifier
                                         .padding(top = 4.dp)
-                                        .size(9.dp)
+                                        .size(8.dp)
                                         .clip(CircleShape)
-                                        .background(if (notif.read) Color.LightGray else ScholarisPrimary)
+                                        .background(if (notif.read) Color.LightGray else MaterialTheme.colorScheme.primary)
                                 )
-                                Spacer(modifier = Modifier.width(12.dp))
+                                Spacer(modifier = Modifier.width(ScholarisSpace8))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = notif.title,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 14.sp,
-                                        color = ScholarisTextPrimary
+                                        color = MaterialTheme.colorScheme.onSurface
                                     )
-                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Spacer(modifier = Modifier.height(4.dp))
                                     Text(
                                         text = notif.message,
                                         fontSize = 12.sp,
-                                        color = ScholarisTextSecondary
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     if (notif.createdAt.isNotBlank()) {
                                         Text(
                                             text = notif.createdAt.take(16).replace("T", " "),
                                             fontSize = 10.sp,
-                                            color = ScholarisTextSecondary.copy(alpha = 0.7f),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                                             modifier = Modifier.padding(top = 4.dp)
                                         )
                                     }
                                 }
-                                IconButton(onClick = { onDelete(notif.id) }, modifier = Modifier.size(30.dp)) {
-                                    Icon(Icons.Default.DeleteOutline, contentDescription = "Remove", tint = ScholarisError, modifier = Modifier.size(18.dp))
+                                IconButton(
+                                    onClick = { onDelete(notif.id) },
+                                    modifier = Modifier.sizeIn(minWidth = ScholarisMinTouchTarget, minHeight = ScholarisMinTouchTarget)
+                                ) {
+                                    Icon(Icons.Default.DeleteOutline, contentDescription = "Delete notification", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                                 }
                             }
                         }
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(ScholarisSpace16))
         }
     }
 }
@@ -316,18 +342,20 @@ fun ContactAuthoritySheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = ScholarisSurface,
+        containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = ScholarisSpace24, vertical = ScholarisSpace16),
+            verticalArrangement = Arrangement.spacedBy(ScholarisSpace16)
         ) {
-            Text("Contact Institutional Authority", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = ScholarisTextPrimary)
-            Text("Official academic desk & emergency technical support", fontSize = 12.sp, color = ScholarisTextSecondary)
+            Text("Contact Authority", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
+            Text("Academic desk & technical support", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
 
             OutlinedTextField(
                 value = fullName,
@@ -404,10 +432,10 @@ fun ContactAuthoritySheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            ScholarisShinyButton(
+            ScholarisCtaButton(
                 text = if (viewModel.isActionRunning) "Sending Inquiry..." else "Submit Inquiry",
                 isLoading = viewModel.isActionRunning,
-                enabled = fullName.isNotBlank() && email.isNotBlank() && subject.isNotBlank() && message.isNotBlank(),
+                enabled = !viewModel.isActionRunning && fullName.isNotBlank() && email.isNotBlank() && subject.isNotBlank() && message.isNotBlank(),
                 onClick = {
                     viewModel.sendInquiry(fullName, email, idNum, category, urgency, subject, message) {
                         onDismiss()
@@ -456,20 +484,22 @@ fun GradingBottomSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = ScholarisSurface,
+        containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = ScholarisSpace24, vertical = ScholarisSpace16),
+            verticalArrangement = Arrangement.spacedBy(ScholarisSpace16)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Grade, contentDescription = null, tint = ScholarisPrimary, modifier = Modifier.size(24.dp))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text("Grade Coursework", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = ScholarisTextPrimary)
+                Icon(Icons.Default.Grade, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(24.dp))
+                Spacer(modifier = Modifier.width(ScholarisSpace8))
+                Text("Grade Coursework", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
             }
 
             Surface(
@@ -548,10 +578,10 @@ fun GradingBottomSheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            ScholarisShinyButton(
+            ScholarisCtaButton(
                 text = if (viewModel.isActionRunning) "Publishing Grade..." else "Publish Grade & Feedback",
                 isLoading = viewModel.isActionRunning,
-                enabled = marksText.toDoubleOrNull() != null && parsedMarks in 0.0..parsedMax,
+                enabled = !viewModel.isActionRunning && marksText.toDoubleOrNull() != null && parsedMarks in 0.0..parsedMax,
                 onClick = {
                     viewModel.gradeSubmission(
                         submission = submission,
@@ -606,17 +636,19 @@ fun CreateAssignmentDialog(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = ScholarisSurface,
+        containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = ScholarisSpace24, vertical = ScholarisSpace16),
+            verticalArrangement = Arrangement.spacedBy(ScholarisSpace16)
         ) {
-            Text("Publish New Assignment", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = ScholarisTextPrimary)
+            Text("Create Assignment", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
 
             ExposedDropdownMenuBox(expanded = courseExpanded, onExpandedChange = { courseExpanded = !courseExpanded }) {
                 OutlinedTextField(
@@ -716,10 +748,10 @@ fun CreateAssignmentDialog(
                 Text("Allow student resubmissions (up to 3 versions)", fontSize = 12.sp, color = ScholarisTextPrimary)
             }
 
-            ScholarisShinyButton(
+            ScholarisCtaButton(
                 text = if (viewModel.isActionRunning) "Publishing..." else "Publish Assignment",
                 isLoading = viewModel.isActionRunning,
-                enabled = title.isNotBlank() && description.isNotBlank(),
+                enabled = !viewModel.isActionRunning && title.isNotBlank() && description.isNotBlank(),
                 onClick = {
                     val types = when (selectedType) {
                         "pdf" -> listOf("pdf")

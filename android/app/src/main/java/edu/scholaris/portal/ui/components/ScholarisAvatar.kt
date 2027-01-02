@@ -7,6 +7,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -88,7 +89,7 @@ fun ScholarisAvatar(
     }
 
     Surface(
-        modifier = modifier.size(size),
+        modifier = modifier.size(size).aspectRatio(1f),
         shape = CircleShape,
         color = Color.White,
         border = BorderStroke(1.5.dp, ScholarisBorder),

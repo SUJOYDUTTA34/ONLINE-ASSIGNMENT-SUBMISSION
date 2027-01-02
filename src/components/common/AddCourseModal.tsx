@@ -199,18 +199,18 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs overflow-y-auto">
-      <div className="relative w-full max-w-lg rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-6 text-xs my-8">
+    <div className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-4 pt-safe pb-safe bg-[#0B091E]/75 backdrop-blur-xs overflow-y-auto">
+      <div className="relative w-full max-w-lg max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl bg-white dark:bg-[#130E2E] border border-[#5427B4]/25 dark:border-[#874FFF]/35 shadow-2xl p-6 text-xs my-auto">
         {/* Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 mb-4">
-          <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-xl bg-blue-100 dark:bg-blue-950/80 text-blue-600 dark:text-blue-400 flex items-center justify-center font-bold">
+        <div className="flex items-center justify-between pb-4 border-b border-[#5427B4]/15 dark:border-[#874FFF]/20 mb-4">
+          <div className="flex items-center gap-2">
+            <div className="w-9 h-9 rounded-xl bg-[#ECE6FF] dark:bg-[#241054] text-[#5427B4] dark:text-[#C4B5FD] flex items-center justify-center font-bold">
               <BookOpen className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-sm font-bold text-slate-900 dark:text-white flex items-center gap-1.5">
-                {isStudent ? 'Enroll in Elective Course' : 'Add New Course'}
-                <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-900/40 text-blue-600 dark:text-blue-300 capitalize">
+              <h3 className="font-display text-sm font-bold text-[#1B133A] dark:text-[#F8F5FF] flex items-center gap-2">
+                {isStudent ? 'Enroll in Elective' : 'Add Course'}
+                <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-[#ECE6FF] dark:bg-[#241054] text-[#5427B4] dark:text-[#C4B5FD] capitalize">
                   {currentUser.role} Portal
                 </span>
               </h3>
@@ -437,7 +437,7 @@ export const AddCourseModal: React.FC<AddCourseModalProps> = ({
             <button
               type="submit"
               disabled={isSubmitting || (isStudent && availableElectives.length === 0)}
-              className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold flex items-center gap-1.5 shadow-sm cursor-pointer disabled:opacity-50 transition-colors"
+              className="px-6 py-2 rounded-xl bg-[#D9480F] hover:bg-[#C2410C] text-white font-semibold flex items-center gap-2 shadow-sm cursor-pointer disabled:opacity-50 transition-colors"
             >
               <Sparkles className="w-4 h-4" />
               <span>

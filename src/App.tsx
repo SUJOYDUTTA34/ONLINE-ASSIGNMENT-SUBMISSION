@@ -49,10 +49,10 @@ class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, Er
   render() {
     if (this.state.hasError) {
       return (
-        <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 p-4 text-slate-900 dark:text-slate-100">
-          <div className="max-w-md w-full rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 shadow-xl space-y-4 text-center">
-            <h1 className="text-lg font-bold">Unable to display page</h1>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+        <div className="min-h-screen flex items-center justify-center bg-[#F8F5FF] dark:bg-[#0B091E] p-4 text-[#1B133A] dark:text-[#F8F5FF] font-body">
+          <div className="max-w-md w-full rounded-2xl border border-[#5427B4]/20 dark:border-[#874FFF]/30 bg-white dark:bg-[#130E2E] p-6 shadow-xl space-y-4 text-center">
+            <h1 className="font-display text-lg font-bold">Unable to display page</h1>
+            <p className="text-xs text-[#4C3F78] dark:text-[#CFC3F7]">
               A browser cache or rendering issue interrupted loading. Reloading or resetting local cache should restore the portal.
             </p>
             {this.state.errorMessage && (
@@ -60,11 +60,11 @@ class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, Er
                 {this.state.errorMessage}
               </p>
             )}
-            <div className="flex flex-col sm:flex-row gap-2 pt-1">
+            <div className="flex flex-col sm:flex-row gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => window.location.reload()}
-                className="flex-1 py-2 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+                className="flex-1 py-2 px-4 rounded-xl bg-[#D9480F] hover:bg-[#C2410C] text-white text-xs font-semibold cursor-pointer"
               >
                 Reload Page
               </button>
@@ -77,7 +77,7 @@ class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, Er
                   } catch {}
                   window.location.reload();
                 }}
-                className="flex-1 py-2 px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="flex-1 py-2 px-4 rounded-xl border border-[#5427B4]/25 dark:border-[#874FFF]/35 text-xs font-semibold hover:bg-[#ECE6FF] dark:hover:bg-[#241054] cursor-pointer"
               >
                 Reset Cache & Reload
               </button>
@@ -203,13 +203,13 @@ const AppContent: React.FC = () => {
   if (isRestoring) {
     if (isNativeApp) {
       // Keep native Capacitor splash screen covering viewport until auth check resolves
-      return <div className="min-h-dvh bg-[#070b14]" aria-hidden="true" />;
+      return <div className="min-h-dvh bg-[#0B091E]" aria-hidden="true" />;
     }
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-200">
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-9 h-9 rounded-full border-3 border-blue-600 border-t-transparent animate-spin" />
-          <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+      <div className="min-h-screen flex items-center justify-center bg-[#F8F5FF] dark:bg-[#0B091E] text-[#1B133A] dark:text-[#F8F5FF] font-body">
+        <div className="flex flex-col items-center gap-4">
+          <div className="w-10 h-10 rounded-full border-3 border-[#5427B4] border-t-transparent animate-spin" />
+          <p className="text-xs font-medium text-[#4C3F78] dark:text-[#CFC3F7]">
             Restoring your portal session...
           </p>
         </div>
@@ -233,8 +233,8 @@ const AppContent: React.FC = () => {
       <div className="relative min-h-screen">
         <Suspense
           fallback={
-            <div className="min-h-screen flex items-center justify-center bg-slate-50 dark:bg-slate-950">
-              <div className="w-8 h-8 rounded-full border-3 border-blue-600 border-t-transparent animate-spin" />
+            <div className="min-h-screen flex items-center justify-center bg-[#F8F5FF] dark:bg-[#0B091E]">
+              <div className="w-8 h-8 rounded-full border-3 border-[#5427B4] border-t-transparent animate-spin" />
             </div>
           }
         >
@@ -254,10 +254,10 @@ const AppContent: React.FC = () => {
           <div className="hidden lg:block fixed bottom-4 start-4 z-40">
             <button
               onClick={() => setViewLandingWhenAuth(true)}
-              className="px-3 py-1.5 rounded-full bg-slate-900/90 hover:bg-slate-800 text-white dark:bg-slate-800 dark:hover:bg-slate-700 text-xs font-semibold shadow-lg border border-slate-700 flex items-center gap-1.5 backdrop-blur-xs transition-all hover:scale-105 cursor-pointer"
+              className="px-4 py-2 rounded-full bg-[#1B123F]/95 hover:bg-[#5427B4] text-[#F8F5FF] text-xs font-semibold shadow-lg border border-[#874FFF]/40 flex items-center gap-2 backdrop-blur-xs transition-all hover:scale-105 cursor-pointer"
               title="Preview public university landing page"
             >
-              <Eye className="w-3.5 h-3.5 text-blue-400" />
+              <Eye className="w-3.5 h-3.5 text-[#FDBA74]" />
               View University Portal Home
             </button>
           </div>
@@ -267,7 +267,7 @@ const AppContent: React.FC = () => {
   }
 
   return (
-    <div className="min-h-dvh bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors">
+    <div className="min-h-dvh bg-[#F8F5FF] dark:bg-[#0B091E] text-[#1B133A] dark:text-[#F8F5FF] flex flex-col font-body transition-colors">
       {/* Main Landing Page */}
       {isNativeApp && !isAuthenticated && !showPublicPortal ? (
         <MobileAppEntry

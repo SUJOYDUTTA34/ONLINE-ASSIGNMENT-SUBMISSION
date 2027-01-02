@@ -475,7 +475,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
   const registerAge = calculateAge(dob);
 
   return (
-    <div className="w-full max-w-lg mx-auto p-4 sm:p-5 rounded-[24px] bg-white dark:bg-neutral-900 border border-neutral-200/90 dark:border-neutral-800 shadow-xl transition-all">
+    <div className="w-full max-w-lg mx-auto p-4 sm:p-6 rounded-3xl bg-white dark:bg-[#130E2E] border border-[#5427B4]/20 dark:border-[#874FFF]/35 shadow-xl transition-all font-body">
       {/* Top Header */}
       <div className="relative mb-4 text-center">
         {showThemeToggle && (
@@ -509,7 +509,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
           </div>
         )}
 
-        <h2 className="text-xl sm:text-2xl font-extrabold text-neutral-900 dark:text-white tracking-tight">
+        <h2 className="font-display text-xl sm:text-2xl font-bold text-[#1B133A] dark:text-[#F8F5FF] tracking-tight">
           {registeredInfo
             ? 'Welcome to Scholaris'
             : twoFactorState
@@ -537,7 +537,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
 
       {/* Mode Switcher */}
       {!registeredInfo && !twoFactorState && (
-        <div className="p-1 rounded-xl bg-neutral-100 dark:bg-neutral-800/90 flex items-center mb-3">
+        <div className="p-1 rounded-xl bg-[#ECE6FF] dark:bg-[#241054]/80 flex items-center mb-4">
           <button
             type="button"
             onClick={() => {
@@ -545,10 +545,10 @@ export const AuthForm: React.FC<AuthFormProps> = ({
               setRegisterStep(1);
               setMode('login');
             }}
-            className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+            className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
               mode === 'login'
-                ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white shadow-xs'
-                : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200'
+                ? 'bg-[#5427B4] text-white shadow-xs'
+                : 'text-[#4C3F78] dark:text-[#CFC3F7] hover:text-[#1B133A] dark:hover:text-white'
             }`}
           >
             Login
@@ -560,10 +560,10 @@ export const AuthForm: React.FC<AuthFormProps> = ({
               setRegisterStep(1);
               setMode('register');
             }}
-            className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
+            className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all cursor-pointer ${
               mode === 'register'
-                ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white shadow-xs'
-                : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200'
+                ? 'bg-[#5427B4] text-white shadow-xs'
+                : 'text-[#4C3F78] dark:text-[#CFC3F7] hover:text-[#1B133A] dark:hover:text-white'
             }`}
           >
             Sign Up
@@ -573,7 +573,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
 
       {/* Server Cold-Start Status */}
       {loading && isServerWaking && (
-        <div className="mb-3 px-3 py-2 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-800/60 text-xs text-blue-700 dark:text-blue-300 flex items-center gap-2">
+        <div className="mb-4 px-4 py-2 rounded-xl bg-[#ECE6FF] dark:bg-[#241054]/70 border border-[#5427B4]/25 dark:border-[#874FFF]/35 text-xs text-[#5427B4] dark:text-[#E5DAFF] flex items-center gap-2">
           <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
           <span>Waking up portal server...</span>
         </div>
@@ -626,7 +626,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
           <ShinyButton
             id="premium-proceed-btn"
             type="button"
-            variant="dark"
+            variant="cta"
             onClick={() => {
               if (onSuccess) onSuccess();
               if (onClose) onClose();
@@ -673,9 +673,9 @@ export const AuthForm: React.FC<AuthFormProps> = ({
               </p>
             </div>
           )}
-          <div className="p-3 rounded-xl bg-blue-50/80 dark:bg-blue-950/40 border border-blue-200/80 dark:border-blue-800/60 space-y-1.5">
+          <div className="p-4 rounded-xl bg-[#ECE6FF]/85 dark:bg-[#241054]/70 border border-[#5427B4]/25 dark:border-[#874FFF]/35 space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-blue-700 dark:text-blue-300 uppercase tracking-wider">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#5427B4] dark:text-[#C4B5FD] uppercase tracking-wider">
                 {twoFactorState.method.includes('telegram') && twoFactorState.method.includes('email') ? (
                   <>
                     <Send className="w-3.5 h-3.5" />
@@ -700,7 +700,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
               )}
             </div>
             {twoFactorState.deliveryNote && (
-              <p className="text-[11px] text-blue-700/90 dark:text-blue-300/90 leading-snug">
+              <p className="text-[11px] text-[#35177A] dark:text-[#DDD2FF] leading-snug">
                 {twoFactorState.deliveryNote}
               </p>
             )}
@@ -712,7 +712,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                 6-Digit Security Code *
               </label>
               {twoFactorStatus === 'checking' && (
-                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-blue-600 dark:text-blue-400">
+                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#5427B4] dark:text-[#C4B5FD]">
                   <Loader2 className="w-3 h-3 animate-spin" />
                   Verifying...
                 </span>
@@ -764,7 +764,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
               type="button"
               disabled={twoFactorCooldown > 0 || twoFactorState.remainingResends <= 0 || loading}
               onClick={() => void handleResendTwoFactor()}
-              className="inline-flex items-center gap-1.5 font-semibold text-blue-600 dark:text-blue-400 hover:underline disabled:opacity-50 disabled:no-underline cursor-pointer disabled:cursor-not-allowed"
+              className="inline-flex items-center gap-1.5 font-semibold text-[#5427B4] dark:text-[#FDBA74] hover:underline disabled:opacity-50 disabled:no-underline cursor-pointer disabled:cursor-not-allowed"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               {twoFactorState.remainingResends <= 0
@@ -789,10 +789,11 @@ export const AuthForm: React.FC<AuthFormProps> = ({
           <ShinyButton
             id="premium-2fa-submit-btn"
             type="submit"
-            variant="dark"
+            variant="cta"
+            isLoading={loading}
             disabled={loading || twoFactorCode.replace(/\D/g, '').length !== 6}
             className="w-full"
-            icon={loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Shield className="w-4 h-4" />}
+            icon={<Shield className="w-4 h-4" />}
           >
             {loading ? 'Verifying Code...' : 'Verify & Sign In'}
           </ShinyButton>
@@ -916,7 +917,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                   Password / Birth Date *
                 </label>
                 {loginAge !== null && (
-                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300">
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-[#ECE6FF] dark:bg-[#241054] text-[#5427B4] dark:text-[#C4B5FD]">
                     Age: {loginAge} yrs
                   </span>
                 )}
@@ -979,10 +980,10 @@ export const AuthForm: React.FC<AuthFormProps> = ({
           <ShinyButton
             id="premium-login-submit-btn"
             type="submit"
-            variant="dark"
+            variant="cta"
+            isLoading={loading}
             disabled={loading}
             className="w-full mt-2"
-            icon={loading ? <Loader2 className="w-4 h-4 animate-spin" /> : undefined}
           >
             {loading ? (isServerWaking ? 'Waking up server...' : 'Signing in...') : 'Sign In'}
           </ShinyButton>
@@ -1039,13 +1040,13 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                 {registerStep === 1 ? 'Account & Personal' : 'Academic & Password'}
               </span>
             </div>
-            <div className="grid grid-cols-2 gap-1.5">
-              <div className="h-1.5 rounded-full bg-blue-600 dark:bg-blue-500 transition-colors" />
+            <div className="grid grid-cols-2 gap-2">
+              <div className="h-1.5 rounded-full bg-[#5427B4] dark:bg-[#874FFF] transition-colors" />
               <div
                 className={`h-1.5 rounded-full transition-colors ${
                   registerStep === 2
-                    ? 'bg-blue-600 dark:bg-blue-500'
-                    : 'bg-neutral-200 dark:bg-neutral-800'
+                    ? 'bg-[#5427B4] dark:bg-[#874FFF]'
+                    : 'bg-[#ECE6FF] dark:bg-[#241054]'
                 }`}
               />
             </div>
@@ -1088,8 +1089,8 @@ export const AuthForm: React.FC<AuthFormProps> = ({
               </div>
 
               {registerRoleTab === 'faculty_admin' && (
-                <div className="px-2.5 py-2 rounded-xl bg-blue-50 dark:bg-blue-950/35 border border-blue-200/80 dark:border-blue-800/50 text-[11px] text-blue-800 dark:text-blue-200 leading-snug flex items-start gap-2">
-                  <KeyRound className="w-3.5 h-3.5 shrink-0 mt-0.5 text-blue-600 dark:text-blue-400" />
+                <div className="px-4 py-2 rounded-xl bg-[#ECE6FF] dark:bg-[#241054]/70 border border-[#5427B4]/25 dark:border-[#874FFF]/35 text-[11px] text-[#35177A] dark:text-[#E5DAFF] leading-snug flex items-start gap-2">
+                  <KeyRound className="w-3.5 h-3.5 shrink-0 mt-0.5 text-[#5427B4] dark:text-[#FDBA74]" />
                   <span>
                     Teacher / Faculty registration requires a valid Invite Code generated by an Administrator (entered in Step 2).
                   </span>
@@ -1148,7 +1149,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                       Birth Date *
                     </label>
                     {registerAge !== null && (
-                      <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300">
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#ECE6FF] dark:bg-[#241054] text-[#5427B4] dark:text-[#C4B5FD]">
                         Age: {registerAge} yrs
                       </span>
                     )}
@@ -1198,7 +1199,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
               <ShinyButton
                 id="register-continue-btn"
                 type="button"
-                variant="dark"
+                variant="cta"
                 onClick={handleNextRegisterStep}
                 icon={<ArrowRight className="w-4 h-4" />}
                 iconPosition="right"
@@ -1329,7 +1330,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                       setIdentifier(createUniqueRoleId(registerRoleTab === 'student' ? 'student' : 'faculty'))
                     }
                     title="Generate another ID"
-                    className="text-neutral-400 hover:text-blue-600 dark:hover:text-blue-400 ms-1 shrink-0 cursor-pointer"
+                    className="text-[#5427B4] hover:text-[#D9480F] dark:text-[#C4B5FD] dark:hover:text-[#FDBA74] ms-1 shrink-0 cursor-pointer"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
                   </button>
@@ -1358,7 +1359,7 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                         } catch {}
                         setTimeout(() => setPasswordGeneratedNotice(false), 3000);
                       }}
-                      className="inline-flex items-center gap-1 text-[9px] font-bold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                      className="inline-flex items-center gap-1 text-[9px] font-bold text-[#5427B4] dark:text-[#FDBA74] hover:underline cursor-pointer"
                       title="Automatically generate a strong password"
                     >
                       <Sparkles className="w-2.5 h-2.5" />
@@ -1447,10 +1448,10 @@ export const AuthForm: React.FC<AuthFormProps> = ({
                 <ShinyButton
                   id="premium-register-submit-btn"
                   type="submit"
-                  variant="dark"
+                  variant="cta"
+                  isLoading={loading}
                   disabled={loading}
                   className="flex-1"
-                  icon={loading ? <Loader2 className="w-4 h-4 animate-spin" /> : undefined}
                 >
                   {loading
                     ? isServerWaking

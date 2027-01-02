@@ -16,12 +16,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Block
@@ -42,12 +46,14 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,17 +71,24 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import edu.scholaris.portal.ui.animation.ScholarisAnimatedOutlinedButton
+import edu.scholaris.portal.ui.animation.ScholarisCtaButton
 import edu.scholaris.portal.ui.animation.ScholarisShinyButton
 import edu.scholaris.portal.ui.animation.StaggeredEntrance
 import edu.scholaris.portal.ui.animation.bounceClick
+import edu.scholaris.portal.ui.components.Scholaris3DGlassHeroCard
 import edu.scholaris.portal.ui.components.ScholarisAvatar
+import edu.scholaris.portal.ui.components.ScholarisNightToDayBridge
 import edu.scholaris.portal.ui.screens.auth.authFieldColors
 import edu.scholaris.portal.ui.theme.ScholarisAccent
 import edu.scholaris.portal.ui.theme.ScholarisCardBorder
+import edu.scholaris.portal.ui.theme.ScholarisDuskNight
 import edu.scholaris.portal.ui.theme.ScholarisError
 import edu.scholaris.portal.ui.theme.ScholarisPendingBadge
 import edu.scholaris.portal.ui.theme.ScholarisPendingText
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
+import edu.scholaris.portal.ui.theme.ScholarisSpace16
+import edu.scholaris.portal.ui.theme.ScholarisSpace24
+import edu.scholaris.portal.ui.theme.ScholarisSpace8
 import edu.scholaris.portal.ui.theme.ScholarisSuccess
 import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
 import edu.scholaris.portal.ui.theme.ScholarisSurface
@@ -122,37 +135,63 @@ fun AdminDashboard(
         AdminCreateDeptDialog(viewModel = viewModel) { showAddDeptDialog = false }
     }
 
+    val listState = rememberLazyListState()
+    val scrollDayProgress by remember {
+        derivedStateOf {
+            ((listState.firstVisibleItemIndex * 240f + listState.firstVisibleItemScrollOffset) / 520f).coerceIn(0f, 1f)
+        }
+    }
+
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(horizontal = ScholarisSpace16, vertical = ScholarisSpace16),
+        verticalArrangement = Arrangement.spacedBy(ScholarisSpace16)
     ) {
         item {
             StaggeredEntrance(index = 0) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(Brush.linearGradient(listOf(ScholarisPrimary, Color(0xFF4338CA), ScholarisAccent)))
-                        .padding(18.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            ScholarisAvatar(name = user?.name, avatarUrlOrBase64 = user?.avatarUrl, size = 48.dp)
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Administration Control", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
-                                Text(user?.email ?: "System Admin", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
-                            }
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            AdminHeroPill("Students", "$totalStudents", Modifier.weight(1f))
-                            AdminHeroPill("Faculty", "$totalFaculty", Modifier.weight(1f))
-                            AdminHeroPill("Courses", "${viewModel.courses.size}", Modifier.weight(1f))
-                            AdminHeroPill("Submissions", "${viewModel.submissions.size}", Modifier.weight(1f))
-                        }
+                    ScholarisAvatar(name = user?.name, avatarUrlOrBase64 = user?.avatarUrl, size = 48.dp)
+                    Spacer(modifier = Modifier.width(ScholarisSpace16))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "Admin Console",
+                            color = MaterialTheme.colorScheme.onBackground,
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            user?.email ?: "System Admin",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
                     }
+                }
+            }
+        }
+
+        item {
+            StaggeredEntrance(index = 1) {
+                Column(verticalArrangement = Arrangement.spacedBy(ScholarisSpace16)) {
+                    Scholaris3DGlassHeroCard(
+                        title = "System Telemetry 3D",
+                        subtitle = "Institutional Operations Ledger",
+                        badgeText = if (pendingDeletions > 0) "$pendingDeletions Alerts" else "Live DB",
+                        primaryMetricLabel = "Submissions",
+                        primaryMetricValue = "${viewModel.submissions.size}",
+                        secondaryMetricLabel = "Courses / Depts",
+                        secondaryMetricValue = "${viewModel.courses.size} / ${viewModel.departments.size}",
+                        footerLabel = "$totalStudents Students · $totalFaculty Faculty",
+                        dayProgress = scrollDayProgress
+                    )
+                    ScholarisNightToDayBridge(
+                        dayProgress = scrollDayProgress,
+                        title = "Night Ops to Daytime Oversight",
+                        subtitle = "Scroll console to reveal directory & logs"
+                    )
                 }
             }
         }
@@ -195,7 +234,7 @@ fun AdminDashboard(
                                 ScholarisAnimatedOutlinedButton(text = "+ New User", onClick = { showAddUserDialog = true }, modifier = Modifier.weight(1f))
                                 ScholarisAnimatedOutlinedButton(text = "+ Department", onClick = { showAddDeptDialog = true }, modifier = Modifier.weight(1f))
                             }
-                            ScholarisShinyButton(
+                            ScholarisCtaButton(
                                 text = "Generate Faculty Invite Code",
                                 onClick = { activeSection = "invites" },
                                 leadingIcon = { Icon(Icons.Default.VpnKey, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) }
@@ -507,7 +546,13 @@ private fun AdminCreateUserDialog(viewModel: DashboardViewModel, onDismiss: () -
         onDismissRequest = onDismiss,
         title = { Text("Create Institutional Account", fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .imePadding(),
+                verticalArrangement = Arrangement.spacedBy(ScholarisSpace8)
+            ) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Full Name") }, singleLine = true, colors = authFieldColors())
                 OutlinedTextField(value = email, onValueChange = { email = it }, label = { Text("Email") }, singleLine = true, colors = authFieldColors())
                 OutlinedTextField(
@@ -565,7 +610,13 @@ private fun AdminCreateDeptDialog(viewModel: DashboardViewModel, onDismiss: () -
         onDismissRequest = onDismiss,
         title = { Text("Add Academic Department", fontWeight = FontWeight.Bold) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .imePadding(),
+                verticalArrangement = Arrangement.spacedBy(ScholarisSpace8)
+            ) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Department Name *") }, singleLine = true, colors = authFieldColors())
                 OutlinedTextField(value = code, onValueChange = { code = it.uppercase() }, label = { Text("Short Code * (e.g. AI)") }, singleLine = true, colors = authFieldColors())
                 OutlinedTextField(value = head, onValueChange = { head = it }, label = { Text("Head of Department") }, singleLine = true, colors = authFieldColors())

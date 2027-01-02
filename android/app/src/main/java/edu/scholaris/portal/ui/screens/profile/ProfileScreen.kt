@@ -14,8 +14,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -38,6 +40,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -58,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import edu.scholaris.portal.data.api.UserDto
 import edu.scholaris.portal.ui.animation.ScholarisAnimatedOutlinedButton
+import edu.scholaris.portal.ui.animation.ScholarisCtaButton
 import edu.scholaris.portal.ui.animation.ScholarisShinyButton
 import edu.scholaris.portal.ui.animation.StaggeredEntrance
 import edu.scholaris.portal.ui.components.ScholarisAvatar
@@ -67,7 +71,11 @@ import edu.scholaris.portal.ui.screens.dashboard.DashboardViewModel
 import edu.scholaris.portal.ui.theme.ScholarisAccent
 import edu.scholaris.portal.ui.theme.ScholarisCardBorder
 import edu.scholaris.portal.ui.theme.ScholarisError
+import edu.scholaris.portal.ui.theme.ScholarisMinTouchTarget
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
+import edu.scholaris.portal.ui.theme.ScholarisSpace16
+import edu.scholaris.portal.ui.theme.ScholarisSpace24
+import edu.scholaris.portal.ui.theme.ScholarisSpace8
 import edu.scholaris.portal.ui.theme.ScholarisSuccess
 import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
 import edu.scholaris.portal.ui.theme.ScholarisSurface
@@ -125,19 +133,20 @@ fun ProfileScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .imePadding()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(ScholarisSpace16),
+        verticalArrangement = Arrangement.spacedBy(ScholarisSpace16)
     ) {
         StaggeredEntrance(index = 0) {
             Card(
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
-                border = BorderStroke(1.dp, ScholarisCardBorder),
+                shape = RoundedCornerShape(ScholarisSpace24),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(modifier = Modifier.padding(ScholarisSpace24), horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(contentAlignment = Alignment.BottomEnd) {
                         ScholarisAvatar(
                             name = user?.name,
@@ -145,16 +154,19 @@ fun ProfileScreen(
                             size = 92.dp
                         )
                         if (viewModel != null) {
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = ScholarisPrimary,
-                                shadowElevation = 4.dp,
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clickable { avatarPicker.launch("image/*") }
+                            IconButton(
+                                onClick = { avatarPicker.launch("image/*") },
+                                modifier = Modifier.sizeIn(minWidth = ScholarisMinTouchTarget, minHeight = ScholarisMinTouchTarget)
                             ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(Icons.Default.CameraAlt, contentDescription = "Change Photo", tint = Color.White, modifier = Modifier.size(16.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = MaterialTheme.colorScheme.primary,
+                                    shadowElevation = 4.dp,
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Default.CameraAlt, contentDescription = "Change Photo", tint = Color.White, modifier = Modifier.size(16.dp))
+                                    }
                                 }
                             }
                         }
@@ -299,10 +311,10 @@ fun ProfileScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    ScholarisShinyButton(
+                    ScholarisCtaButton(
                         text = if (viewModel?.isActionRunning == true) "Saving Changes..." else "Save Profile Changes",
                         isLoading = viewModel?.isActionRunning == true,
-                        enabled = nameDraft.isNotBlank(),
+                        enabled = viewModel?.isActionRunning != true && nameDraft.isNotBlank(),
                         onClick = {
                             viewModel?.saveOwnProfile(
                                 name = nameDraft,

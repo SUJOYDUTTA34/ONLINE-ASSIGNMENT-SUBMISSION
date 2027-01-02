@@ -4,6 +4,8 @@ import { useAuth } from '../../context/AuthContext';
 import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
 import { PullToRefresh } from '../common/PullToRefresh';
+import { DuskScrollStage } from '../common/DuskScrollStage';
+import { ShinyButton } from '@/components/ui/shiny-button';
 import {
   fetchAccountDeletionRequests,
   fetchLoginSessions,
@@ -60,6 +62,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   const { user } = useAuth();
   const { showToast } = useNotifications();
   const [syncing, setSyncing] = useState(false);
+  const [syncSuccess, setSyncSuccess] = useState(false);
   const [pendingDeletions, setPendingDeletions] = useState<AccountDeletionRequestRecord[]>([]);
   const [loginSessions, setLoginSessions] = useState<LoginSessionRecord[]>([]);
   const [visitorLogs, setVisitorLogs] = useState<VisitorLogRecord[]>([]);
@@ -95,6 +98,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             message: 'Your server auth token is missing or expired. Please Sign Out and Sign In again to sync live DB records.',
           });
         } else {
+          setSyncSuccess(true);
+          window.setTimeout(() => setSyncSuccess(false), 1800);
           showToast({
             type: 'success',
             title: 'Database Synced',
@@ -151,9 +156,9 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
   const adminCount = users.filter((u) => u.role === 'admin').length;
   const roleData = [
-    { name: 'Students', value: stats.totalStudents, color: '#10b981' },
-    { name: 'Faculty', value: stats.totalFaculty, color: '#3b82f6' },
-    { name: 'Admins', value: adminCount, color: '#8b5cf6' },
+    { name: 'Students', value: stats.totalStudents, color: '#874FFF' },
+    { name: 'Faculty', value: stats.totalFaculty, color: '#5427B4' },
+    { name: 'Admins', value: adminCount, color: '#D9480F' },
   ].filter((d) => d.value > 0);
 
   const departmentChartData = departments.map((dept) => {
@@ -182,8 +187,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       value: stats.totalFaculty,
       sub: 'Active instructors',
       icon: Shield,
-      iconColor: 'text-blue-500',
-      textColor: 'text-blue-600 dark:text-blue-400',
+      iconColor: 'text-[#5427B4] dark:text-[#C4B5FD]',
+      textColor: 'text-[#5427B4] dark:text-[#C4B5FD]',
       onClick: () => onNavigateTab('users'),
     },
     {
@@ -191,8 +196,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       value: stats.totalCourses,
       sub: `${stats.totalDepartments || departments.length} departments`,
       icon: BookOpen,
-      iconColor: 'text-indigo-500',
-      textColor: 'text-indigo-600 dark:text-indigo-400',
+      iconColor: 'text-[#874FFF]',
+      textColor: 'text-[#5427B4] dark:text-[#C4B5FD]',
       onClick: () => onNavigateTab('courses'),
     },
     {
@@ -200,8 +205,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       value: stats.totalAssignments,
       sub: 'Published & draft',
       icon: FileText,
-      iconColor: 'text-purple-500',
-      textColor: 'text-purple-600 dark:text-purple-400',
+      iconColor: 'text-[#874FFF]',
+      textColor: 'text-[#1B133A] dark:text-[#F8F5FF]',
       onClick: () => onNavigateTab('assignments-admin'),
     },
     {
@@ -209,8 +214,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       value: stats.totalSubmissions,
       sub: `${stats.gradedSubmissions} graded`,
       icon: UploadCloud,
-      iconColor: 'text-cyan-500',
-      textColor: 'text-cyan-600 dark:text-cyan-400',
+      iconColor: 'text-[#5427B4] dark:text-[#C4B5FD]',
+      textColor: 'text-[#1B133A] dark:text-[#F8F5FF]',
       onClick: () => onNavigateTab('submissions-admin'),
     },
     {
@@ -218,83 +223,81 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       value: stats.pendingReviews,
       sub: 'Awaiting grading',
       icon: Clock,
-      iconColor: 'text-amber-500',
-      textColor: 'text-amber-600 dark:text-amber-400',
+      iconColor: 'text-[#D9480F]',
+      textColor: 'text-[#D9480F] dark:text-[#FDBA74]',
       onClick: () => onNavigateTab('submissions-admin'),
     },
   ];
 
   return (
     <PullToRefresh onRefresh={() => loadLiveAdminFeeds(true)}>
-    <div id="admin-dashboard" className="space-y-6">
-      {/* Admin Hero Banner */}
-      <motion.div
-        initial={{ opacity: 0, y: 15 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.35, ease: 'easeOut' }}
-        className="p-6 rounded-2xl bg-gradient-to-r from-slate-900 via-purple-950 to-indigo-950 text-white shadow-lg relative overflow-hidden"
-      >
-        <div className="absolute right-0 top-0 w-80 h-80 bg-purple-500/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-purple-500/20 text-purple-200 text-xs font-semibold mb-3 border border-purple-400/20">
-              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-              System Administration • Academic Year 2026–2027
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-black tracking-tight">
-              Welcome, {user.name}
-            </h1>
-            <div className="flex flex-wrap items-center gap-3 text-xs text-slate-300 mt-2 font-medium">
-              <span>
-                Admin ID:{' '}
-                <strong className="font-mono text-white">{user.employeeIdNumber || 'ADM-001'}</strong>
-              </span>
-              <span>•</span>
-              <span>{user.email}</span>
-              <span>•</span>
-              <span>{departments.length} Departments Managed</span>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <motion.button
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
-              onClick={onOpenAddUser}
-              className="px-4 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-500 text-xs font-semibold text-white shadow-md shadow-purple-600/30 flex items-center gap-2 transition-all cursor-pointer"
-            >
-              <UserPlus className="w-4 h-4" />
-              Add User
-            </motion.button>
-            <motion.button
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
-              onClick={onOpenAddCourse}
-              className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white transition-all backdrop-blur-xs flex items-center gap-2 cursor-pointer"
-            >
-              <PlusCircle className="w-4 h-4" />
-              Add Course
-            </motion.button>
-            <motion.button
-              id="admin-sync-db-btn"
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
-              onClick={() => void loadLiveAdminFeeds(true)}
-              disabled={syncing}
-              className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white transition-all backdrop-blur-xs flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
-              {syncing ? 'Syncing...' : 'Sync DB'}
-            </motion.button>
-          </div>
-        </div>
-      </motion.div>
-
+    <DuskScrollStage
+      id="admin-dashboard"
+      eyebrow="System Administration · Academic Year 2026–2027"
+      headline="Admin Console"
+      subtitle={`Welcome, ${user.name} · ${departments.length} Departments Managed`}
+      meta={
+        <>
+          <span>
+            Admin ID:{' '}
+            <strong className="font-mono text-[#F8F5FF]">{user.employeeIdNumber || 'ADM-001'}</strong>
+          </span>
+          <span>·</span>
+          <span>{user.email}</span>
+        </>
+      }
+      horizonTitle="Institutional Operations · Night to Day"
+      horizonSubtitle="Directory metrics, visitor telemetry, and database audit streams."
+      hero3D={{
+        title: 'System Telemetry 3D',
+        subtitle: 'Directory & Audit Matrix',
+        badgeLabel: pendingDeletions.length > 0 ? `${pendingDeletions.length} Requests` : 'Healthy',
+        primaryMetricLabel: 'Total Submissions',
+        primaryMetricValue: stats.totalSubmissions,
+        secondaryMetricLabel: 'Courses',
+        secondaryMetricValue: stats.totalCourses,
+        footerLeft: `${stats.totalStudents} Students · ${stats.totalFaculty} Faculty`,
+        onCardAction: () => void loadLiveAdminFeeds(true),
+      }}
+      actions={
+        <>
+          <ShinyButton
+            variant="cta"
+            size="md"
+            onClick={onOpenAddUser}
+            icon={<UserPlus className="w-4 h-4" />}
+          >
+            Add User
+          </ShinyButton>
+          <ShinyButton
+            variant="primary"
+            size="md"
+            onClick={onOpenAddCourse}
+            icon={<PlusCircle className="w-4 h-4" />}
+          >
+            Add Course
+          </ShinyButton>
+          <ShinyButton
+            id="admin-sync-db-btn"
+            variant="outline"
+            size="md"
+            isLoading={syncing}
+            isSuccess={syncSuccess}
+            successText="Synced"
+            onClick={() => void loadLiveAdminFeeds(true)}
+            icon={<RefreshCw className={`w-4 h-4 ${syncing ? 'animate-spin' : ''}`} />}
+            className="bg-white/10 hover:bg-white/20 text-[#F8F5FF] border-[#874FFF]/50 hover:border-[#F8F5FF]/70"
+          >
+            {syncing ? 'Syncing...' : 'Sync DB'}
+          </ShinyButton>
+        </>
+      }
+    >
       {/* Pending Student Deletion Requests Alert */}
       {pendingDeletions.length > 0 && (
-        <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start sm:items-center gap-3">
-            <div className="w-9 h-9 rounded-xl bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
+        <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start sm:items-center gap-4">
+            <div className="w-10 h-10 rounded-xl bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300 flex items-center justify-center shrink-0">
               <AlertCircle className="w-5 h-5" />
             </div>
             <div>
@@ -306,13 +309,16 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </p>
             </div>
           </div>
-          <button
+          <ShinyButton
             type="button"
+            variant="cta"
+            size="sm"
             onClick={() => onNavigateTab('users')}
-            className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
+            icon={<ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />}
+            iconPosition="right"
           >
-            Review Requests <ChevronRight className="w-3.5 h-3.5" />
-          </button>
+            Review Requests
+          </ShinyButton>
         </div>
       )}
 
@@ -328,14 +334,14 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               transition={{ duration: 0.25, delay: 0.04 * i }}
               whileHover={{ y: -3, transition: { duration: 0.15 } }}
               onClick={stat.onClick}
-              className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs hover:shadow-md transition-all cursor-pointer"
+              className="p-4 rounded-2xl bg-white dark:bg-[#130E2E] border border-[#5427B4]/20 dark:border-[#874FFF]/30 shadow-xs hover:shadow-md transition-all cursor-pointer"
             >
-              <div className="flex items-center justify-between text-slate-400 mb-2">
+              <div className="flex items-center justify-between text-[#4C3F78] dark:text-[#B8A9E8] mb-2">
                 <span className="text-xs font-semibold">{stat.label}</span>
                 <StatIcon className={`w-4 h-4 ${stat.iconColor}`} />
               </div>
-              <p className={`text-2xl font-black ${stat.textColor}`}>{stat.value}</p>
-              <p className="text-[11px] text-slate-400 mt-0.5">{stat.sub}</p>
+              <p className={`font-display text-2xl font-bold tabular-nums ${stat.textColor}`}>{stat.value}</p>
+              <p className="text-[11px] text-[#4C3F78]/80 dark:text-[#B8A9E8] mt-1">{stat.sub}</p>
             </motion.div>
           );
         })}
@@ -343,21 +349,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
       {/* Analytics Charts Row */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs">
+        <div className="lg:col-span-2 p-6 rounded-2xl bg-white dark:bg-[#130E2E] border border-[#5427B4]/20 dark:border-[#874FFF]/30 shadow-xs">
           <div className="flex items-center justify-between mb-4">
             <div>
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+              <h2 className="font-display text-sm font-bold text-[#1B133A] dark:text-[#F8F5FF]">
                 Department Courses & Assignments
               </h2>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-[#4C3F78] dark:text-[#B8A9E8]">
                 Live breakdown across academic departments
               </p>
             </div>
             <button
               onClick={() => onNavigateTab('departments')}
-              className="text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 cursor-pointer"
+              className="text-xs font-semibold text-[#5427B4] dark:text-[#FDBA74] hover:underline flex items-center gap-1 cursor-pointer"
             >
-              Departments <ChevronRight className="w-3.5 h-3.5" />
+              Departments <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />
             </button>
           </div>
           <div className="h-56 w-full">
@@ -367,17 +373,17 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                 <XAxis dataKey="code" tick={{ fontSize: 11, fill: '#94a3b8' }} />
                 <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#94a3b8' }} />
                 <Tooltip />
-                <Bar dataKey="Courses" fill="#6366f1" radius={[6, 6, 0, 0]} />
-                <Bar dataKey="Assignments" fill="#10b981" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="Courses" fill="#5427B4" radius={[6, 6, 0, 0]} />
+                <Bar dataKey="Assignments" fill="#D9480F" radius={[6, 6, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
         </div>
 
-        <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs flex flex-col justify-between">
+        <div className="p-6 rounded-2xl bg-white dark:bg-[#130E2E] border border-[#5427B4]/20 dark:border-[#874FFF]/30 shadow-xs flex flex-col justify-between">
           <div>
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">User Distribution</h2>
-            <p className="text-xs text-slate-400">Students, Faculty & Administrators</p>
+            <h2 className="font-display text-sm font-bold text-[#1B133A] dark:text-[#F8F5FF]">User Distribution</h2>
+            <p className="text-xs text-[#4C3F78] dark:text-[#B8A9E8]">Students, Faculty & Administrators</p>
           </div>
           <div className="h-44 w-full">
             <ResponsiveContainer width="100%" height="100%">
@@ -400,25 +406,25 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
               </PieChart>
             </ResponsiveContainer>
           </div>
-          <div className="grid grid-cols-3 gap-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-center text-xs">
-            <div className="p-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/40">
-              <span className="text-[10px] text-slate-500 dark:text-slate-400 block">Students</span>
-              <span className="font-bold text-emerald-600 dark:text-emerald-400">{stats.totalStudents}</span>
+          <div className="grid grid-cols-3 gap-2 pt-2 border-t border-[#5427B4]/15 dark:border-[#874FFF]/20 text-center text-xs">
+            <div className="p-2 rounded-xl bg-[#ECE6FF] dark:bg-[#241054]/60">
+              <span className="text-[10px] text-[#4C3F78] dark:text-[#B8A9E8] block">Students</span>
+              <span className="font-bold text-[#874FFF]">{stats.totalStudents}</span>
             </div>
-            <div className="p-2 rounded-xl bg-blue-50 dark:bg-blue-950/40">
-              <span className="text-[10px] text-slate-500 dark:text-slate-400 block">Faculty</span>
-              <span className="font-bold text-blue-600 dark:text-blue-400">{stats.totalFaculty}</span>
+            <div className="p-2 rounded-xl bg-[#ECE6FF] dark:bg-[#241054]/60">
+              <span className="text-[10px] text-[#4C3F78] dark:text-[#B8A9E8] block">Faculty</span>
+              <span className="font-bold text-[#5427B4] dark:text-[#C4B5FD]">{stats.totalFaculty}</span>
             </div>
-            <div className="p-2 rounded-xl bg-purple-50 dark:bg-purple-950/40">
-              <span className="text-[10px] text-slate-500 dark:text-slate-400 block">Admins</span>
-              <span className="font-bold text-purple-600 dark:text-purple-400">{adminCount}</span>
+            <div className="p-2 rounded-xl bg-orange-50 dark:bg-orange-950/40">
+              <span className="text-[10px] text-[#4C3F78] dark:text-[#B8A9E8] block">Admins</span>
+              <span className="font-bold text-[#D9480F] dark:text-[#FDBA74]">{adminCount}</span>
             </div>
           </div>
         </div>
       </div>
 
       {/* Quick Admin Actions */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         {[
           { label: 'Users', desc: 'Add, delete & approve users', icon: Users, tab: 'users' },
           { label: 'Courses', desc: 'Manage courses & faculty', icon: BookOpen, tab: 'courses' },
@@ -429,11 +435,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             key={item.tab}
             type="button"
             onClick={() => onNavigateTab(item.tab)}
-            className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 hover:border-purple-400 dark:hover:border-purple-600 text-start transition-all shadow-xs cursor-pointer group"
+            className="p-4 rounded-2xl bg-white dark:bg-[#130E2E] border border-[#5427B4]/20 dark:border-[#874FFF]/30 hover:border-[#874FFF] text-start transition-all shadow-xs cursor-pointer group hover:-translate-y-0.5"
           >
-            <item.icon className="w-5 h-5 text-purple-600 dark:text-purple-400 mb-2 group-hover:scale-110 transition-transform" />
-            <p className="text-xs font-bold text-slate-900 dark:text-white">{item.label}</p>
-            <p className="text-[11px] text-slate-400 mt-0.5">{item.desc}</p>
+            <item.icon className="w-5 h-5 text-[#5427B4] dark:text-[#C4B5FD] mb-2 group-hover:scale-110 transition-transform" />
+            <p className="font-display text-xs font-bold text-[#1B133A] dark:text-[#F8F5FF]">{item.label}</p>
+            <p className="text-[11px] text-[#4C3F78] dark:text-[#B8A9E8] mt-1">{item.desc}</p>
           </button>
         ))}
       </div>
@@ -444,62 +450,62 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       {/* Live Login Sessions (IP & Login/Logout Time) + Audit Logs */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Login & IP Sessions */}
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">
-          <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+        <div className="rounded-2xl bg-white dark:bg-[#130E2E] border border-[#5427B4]/20 dark:border-[#874FFF]/30 shadow-xs overflow-hidden">
+          <div className="p-4 border-b border-[#5427B4]/15 dark:border-[#874FFF]/20 flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Globe className="w-4 h-4 text-blue-600 dark:text-blue-400" />
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+              <Globe className="w-4 h-4 text-[#5427B4] dark:text-[#C4B5FD]" />
+              <h2 className="font-display text-sm font-bold text-[#1B133A] dark:text-[#F8F5FF]">
                 Recent Login & IP Sessions
               </h2>
             </div>
             <button
               type="button"
               onClick={() => void loadLiveAdminFeeds(true)}
-              className="text-xs text-blue-600 dark:text-blue-400 font-semibold hover:underline cursor-pointer"
+              className="text-xs text-[#5427B4] dark:text-[#FDBA74] font-semibold hover:underline cursor-pointer"
             >
               Refresh
             </button>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-start text-xs">
-              <thead className="bg-slate-50 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400 uppercase text-[10px] font-bold">
+              <thead className="bg-[#F8F5FF] dark:bg-[#1B123F] text-[#4C3F78] dark:text-[#C4B5FD] uppercase text-[10px] font-bold">
                 <tr>
-                  <th className="py-2.5 px-4">User</th>
-                  <th className="py-2.5 px-4">IP / Location</th>
-                  <th className="py-2.5 px-4">Status</th>
-                  <th className="py-2.5 px-4 text-end">Login Time</th>
+                  <th className="py-2 px-4">User</th>
+                  <th className="py-2 px-4">IP / Location</th>
+                  <th className="py-2 px-4">Status</th>
+                  <th className="py-2 px-4 text-end">Login Time</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              <tbody className="divide-y divide-[#5427B4]/10 dark:divide-[#874FFF]/15">
                 {loginSessions.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="py-8 text-center text-slate-400">
+                    <td colSpan={4} className="py-8 text-center text-[#4C3F78] dark:text-[#B8A9E8]">
                       No login sessions recorded yet.
                     </td>
                   </tr>
                 ) : (
                   loginSessions.map((s) => (
-                    <tr key={s.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
-                      <td className="py-2.5 px-4">
-                        <p className="font-semibold text-slate-900 dark:text-white">{s.user_name}</p>
-                        <p className="text-[10px] text-slate-400 uppercase">{s.user_role}</p>
+                    <tr key={s.id} className="hover:bg-[#F8F5FF]/70 dark:hover:bg-[#1B123F]/50">
+                      <td className="py-2 px-4">
+                        <p className="font-semibold text-[#1B133A] dark:text-[#F8F5FF]">{s.user_name}</p>
+                        <p className="text-[10px] text-[#4C3F78] dark:text-[#B8A9E8] uppercase">{s.user_role}</p>
                       </td>
-                      <td className="py-2.5 px-4">
-                        <p className="font-mono text-[11px] text-blue-600 dark:text-blue-400">{s.ip_address}</p>
-                        <p className="text-[10px] text-slate-400">{s.location || 'Unknown'}</p>
+                      <td className="py-2 px-4">
+                        <p className="font-mono text-[11px] text-[#5427B4] dark:text-[#C4B5FD]">{s.ip_address}</p>
+                        <p className="text-[10px] text-[#4C3F78] dark:text-[#B8A9E8]">{s.location || 'Unknown'}</p>
                       </td>
-                      <td className="py-2.5 px-4">
+                      <td className="py-2 px-4">
                         <span
                           className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
                             s.session_status === 'active'
                               ? 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
-                              : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400'
+                              : 'bg-[#ECE6FF] dark:bg-[#241054] text-[#4C3F78] dark:text-[#B8A9E8]'
                           }`}
                         >
                           {s.session_status === 'active' ? 'Active' : 'Logged Out'}
                         </span>
                       </td>
-                      <td className="py-2.5 px-4 text-end text-[11px] text-slate-500 dark:text-slate-400">
+                      <td className="py-2 px-4 text-end text-[11px] text-[#4C3F78] dark:text-[#CFC3F7]">
                         {new Date(s.login_at).toLocaleString()}
                       </td>
                     </tr>
@@ -511,43 +517,43 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
         </div>
 
         {/* Recent Security Audit Logs */}
-        <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">
-          <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+        <div className="rounded-2xl bg-white dark:bg-[#130E2E] border border-[#5427B4]/20 dark:border-[#874FFF]/30 shadow-xs overflow-hidden">
+          <div className="p-4 border-b border-[#5427B4]/15 dark:border-[#874FFF]/20 flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <ScrollText className="w-4 h-4 text-purple-600 dark:text-purple-400" />
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+              <ScrollText className="w-4 h-4 text-[#5427B4] dark:text-[#C4B5FD]" />
+              <h2 className="font-display text-sm font-bold text-[#1B133A] dark:text-[#F8F5FF]">
                 Recent Audit Logs
               </h2>
             </div>
             <button
               type="button"
               onClick={() => onNavigateTab('audit-logs')}
-              className="text-xs text-purple-600 dark:text-purple-400 font-semibold hover:underline flex items-center gap-1 cursor-pointer"
+              className="text-xs text-[#5427B4] dark:text-[#FDBA74] font-semibold hover:underline flex items-center gap-1 cursor-pointer"
             >
-              View All <ChevronRight className="w-3.5 h-3.5" />
+              View All <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />
             </button>
           </div>
-          <div className="divide-y divide-slate-100 dark:divide-slate-800">
+          <div className="divide-y divide-[#5427B4]/10 dark:divide-[#874FFF]/15">
             {auditLogs.length === 0 ? (
-              <div className="py-8 text-center text-xs text-slate-400">
+              <div className="py-8 text-center text-xs text-[#4C3F78] dark:text-[#B8A9E8]">
                 No audit events recorded yet.
               </div>
             ) : (
               auditLogs.map((log) => (
-                <div key={log.id} className="p-3.5 flex items-start justify-between gap-3 text-xs">
+                <div key={log.id} className="p-4 flex items-start justify-between gap-4 text-xs">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
-                      <span className="font-mono font-semibold text-purple-600 dark:text-purple-400 text-[11px]">
+                      <span className="font-mono font-semibold text-[#5427B4] dark:text-[#C4B5FD] text-[11px]">
                         {log.action}
                       </span>
                     </div>
-                    <p className="text-slate-600 dark:text-slate-300 mt-1 line-clamp-1">{log.details}</p>
-                    <p className="text-[10px] text-slate-400 mt-0.5">
-                      {log.userName} ({log.userRole}) • {log.ipAddress}
+                    <p className="text-[#4C3F78] dark:text-[#CFC3F7] mt-1 line-clamp-1">{log.details}</p>
+                    <p className="text-[10px] text-[#4C3F78]/80 dark:text-[#B8A9E8] mt-0.5">
+                      {log.userName} ({log.userRole}) · {log.ipAddress}
                     </p>
                   </div>
-                  <span className="text-[10px] text-slate-400 shrink-0">
+                  <span className="text-[10px] text-[#4C3F78] dark:text-[#B8A9E8] shrink-0">
                     {new Date(log.timestamp).toLocaleTimeString()}
                   </span>
                 </div>
@@ -558,34 +564,34 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
       </div>
 
       {/* Live Website Visitors Compact Table (All Visitors: Guest, Student, Faculty, Admin) */}
-      <div className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden">
-        <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+      <div className="rounded-2xl bg-white dark:bg-[#130E2E] border border-[#5427B4]/20 dark:border-[#874FFF]/30 shadow-xs overflow-hidden">
+        <div className="p-4 border-b border-[#5427B4]/15 dark:border-[#874FFF]/20 flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Globe className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+            <h2 className="font-display text-sm font-bold text-[#1B133A] dark:text-[#F8F5FF]">
               Live Website Visitors (IP, Coordinates, Maps, Browser &amp; Duration)
             </h2>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-4">
             <button
               type="button"
               onClick={() => void loadLiveAdminFeeds(true)}
-              className="text-xs text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 font-semibold cursor-pointer"
+              className="text-xs text-[#4C3F78] hover:text-[#1B133A] dark:text-[#CFC3F7] dark:hover:text-white font-semibold cursor-pointer"
             >
               Refresh
             </button>
             <button
               type="button"
               onClick={() => onNavigateTab('visitor-logs')}
-              className="text-xs text-blue-600 dark:text-blue-400 font-semibold hover:underline flex items-center gap-1 cursor-pointer"
+              className="text-xs text-[#5427B4] dark:text-[#FDBA74] font-semibold hover:underline flex items-center gap-1 cursor-pointer"
             >
-              View All <ChevronRight className="w-3.5 h-3.5" />
+              View All <ChevronRight className="w-3.5 h-3.5 rtl:rotate-180" />
             </button>
           </div>
         </div>
         <VisitorCompactTable visitors={visitorLogs} maxRows={8} />
       </div>
-    </div>
+    </DuskScrollStage>
     </PullToRefresh>
   );
 };

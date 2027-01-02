@@ -4,7 +4,7 @@ const config: CapacitorConfig = {
   appId: 'edu.scholaris.portal',
   appName: 'Scholaris',
   webDir: 'dist-mobile',
-  backgroundColor: '#070b14',
+  backgroundColor: '#0B091E',
   server: {
     errorPath: 'offline.html',
     androidScheme: 'https',
@@ -21,13 +21,13 @@ const config: CapacitorConfig = {
       launchShowDuration: 3000,
       launchAutoHide: false,
       launchFadeOutDuration: 250,
-      backgroundColor: '#070b14',
+      backgroundColor: '#0B091E',
       showSpinner: false,
     },
     StatusBar: {
       overlaysWebView: true,
       style: 'DARK',
-      backgroundColor: '#0f172a',
+      backgroundColor: '#0B091E',
     },
     SystemBars: {
       insetsHandling: 'css',

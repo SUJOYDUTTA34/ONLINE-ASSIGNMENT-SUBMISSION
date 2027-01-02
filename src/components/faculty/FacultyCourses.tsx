@@ -104,34 +104,34 @@ export const FacultyCourses: React.FC = () => {
     <div id="faculty-courses-view" className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-white">Assigned Course Sections</h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Curriculum offerings, student enrollment directories, and course syllabus details
+          <h1 className="font-display text-xl font-bold text-[#1B133A] dark:text-[#F8F5FF]">Assigned Courses</h1>
+          <p className="text-xs text-[#4C3F78] dark:text-[#CFC3F7] mt-1">
+            Course sections, student rosters, and syllabi
           </p>
         </div>
         <div className="flex items-center gap-2">
           <button
             onClick={() => setIsAddCourseModalOpen(true)}
-            className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+            className="px-4 py-2 rounded-xl bg-[#D9480F] hover:bg-[#C2410C] text-white text-xs font-bold flex items-center gap-2 shadow-sm transition-colors cursor-pointer"
           >
             <PlusCircle className="w-4 h-4" />
-            <span>Add New Course</span>
+            <span>Add Course</span>
           </button>
         </div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
         {courses.length === 0 ? (
-          <div className="col-span-full p-12 text-center border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-2xl bg-white dark:bg-slate-900">
-            <BookOpen className="w-10 h-10 text-slate-400 mx-auto mb-3" />
-            <p className="font-bold text-slate-800 dark:text-slate-200 text-sm">No courses assigned or created yet</p>
-            <p className="text-xs text-slate-500 mt-1 mb-4">You can add any new course offering to your schedule.</p>
+          <div className="col-span-full p-8 text-center border-2 border-dashed border-[#5427B4]/25 dark:border-[#874FFF]/35 rounded-2xl bg-white dark:bg-[#130E2E]">
+            <BookOpen className="w-10 h-10 text-[#5427B4] dark:text-[#C4B5FD] mx-auto mb-4" />
+            <p className="font-bold text-[#1B133A] dark:text-[#F8F5FF] text-sm">No courses assigned yet</p>
+            <p className="text-xs text-[#4C3F78] dark:text-[#CFC3F7] mt-1 mb-4">Add a new course offering to your schedule.</p>
             <button
               onClick={() => setIsAddCourseModalOpen(true)}
-              className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              className="px-4 py-2 rounded-xl bg-[#D9480F] hover:bg-[#C2410C] text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
             >
               <PlusCircle className="w-4 h-4" />
-              <span>Add Your First Course</span>
+              <span>Add First Course</span>
             </button>
           </div>
         ) : (

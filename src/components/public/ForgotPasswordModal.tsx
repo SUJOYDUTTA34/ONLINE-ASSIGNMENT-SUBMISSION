@@ -303,24 +303,24 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.2 }}
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex items-start sm:items-center justify-center p-4 pt-safe pb-safe bg-[#0B091E]/75 backdrop-blur-xs overflow-y-auto"
         >
           <motion.div
             initial={{ opacity: 0, scale: 0.95, y: 16 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 16 }}
             transition={{ type: 'spring', damping: 25, stiffness: 350 }}
-            className="relative w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-5 sm:p-6"
+            className="relative w-full max-w-md max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl bg-white dark:bg-[#130E2E] border border-[#5427B4]/25 dark:border-[#874FFF]/35 shadow-2xl p-6 my-auto"
           >
-            <div className="flex items-center justify-between pb-4 border-b border-slate-100 dark:border-slate-800 mb-4">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-lg bg-blue-100 dark:bg-blue-950/60 text-blue-600 flex items-center justify-center font-bold">
+            <div className="flex items-center justify-between pb-4 border-b border-[#5427B4]/15 dark:border-[#874FFF]/20 mb-4">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-lg bg-[#ECE6FF] dark:bg-[#241054] text-[#5427B4] dark:text-[#C4B5FD] flex items-center justify-center font-bold">
                   <KeyRound className="w-4 h-4" />
                 </div>
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-                  {step === 1 && 'Reset Institutional Password'}
-                  {step === 2 && 'Enter Verification Code'}
-                  {step === 3 && 'Choose New Password'}
+                <h3 className="font-display text-sm font-bold text-[#1B133A] dark:text-[#F8F5FF]">
+                  {step === 1 && 'Reset Password'}
+                  {step === 2 && 'Verification Code'}
+                  {step === 3 && 'New Password'}
                 </h3>
               </div>
               <div className="flex items-center gap-1.5">
@@ -404,7 +404,8 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
                   />
                   <ShinyButton
                     type="submit"
-                    variant="primary"
+                    variant="cta"
+                    isLoading={loading}
                     disabled={loading || !humanProof}
                     icon={<ArrowRight className="w-4 h-4" />}
                     iconPosition="right"
@@ -425,11 +426,11 @@ export const ForgotPasswordModal: React.FC<ForgotPasswordModalProps> = ({
                   onSubmit={handleStep2}
                   className="space-y-4"
                 >
-                  <div className="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900/50 space-y-1">
-                    <p className="text-xs text-blue-900 dark:text-blue-200">
+                  <div className="p-4 rounded-xl bg-[#ECE6FF]/85 dark:bg-[#241054]/70 border border-[#5427B4]/25 dark:border-[#874FFF]/35 space-y-1">
+                    <p className="text-xs text-[#1B133A] dark:text-[#F8F5FF]">
                       A 6-digit verification code was sent to <span className="font-semibold">{deliveredTo || email}</span>.
                     </p>
-                    <p className="text-[11px] text-blue-700 dark:text-blue-300">
+                    <p className="text-[11px] text-[#4C3F78] dark:text-[#CFC3F7]">
                       Valid for <span className="font-semibold">15 minutes</span> (up to 3 verification attempts). Please check your inbox and Spam/Junk folder.
                     </p>
                   </div>

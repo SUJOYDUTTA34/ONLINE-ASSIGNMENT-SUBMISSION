@@ -10,17 +10,28 @@ val ScholarisVioletGlow = Color(0xFF874FFF)
 val ScholarisOrangeCta = Color(0xFFD9480F)
 val ScholarisOrangeCtaPressed = Color(0xFFC2410C)
 
+// Semantic Light Tokens
 val ScholarisPrimary = ScholarisDeepViolet
 val ScholarisAccent = ScholarisVioletGlow
+val ScholarisFocus = ScholarisVioletGlow
 val ScholarisBackground = ScholarisDuskSky
 val ScholarisBorder = Color(0xFFDCCCFF)
 val ScholarisSuccess = Color(0xFFC6FAF6)
 val ScholarisSuccessDark = Color(0xFF00796B)
-val ScholarisTextPrimary = Color(0xFF1E1E1E)
-val ScholarisTextSecondary = Color(0xFF5E5E5E)
+val ScholarisTextPrimary = Color(0xFF1B133A)
+val ScholarisTextSecondary = Color(0xFF4C3F78)
 val ScholarisSurface = Color(0xFFFFFFFF)
 val ScholarisSurfaceVariant = Color(0xFFF3EDFF)
 val ScholarisCardBorder = Color(0xFFE5DAFF)
+
+// Semantic Dark Tokens
+val ScholarisDarkBackground = ScholarisDuskNight
+val ScholarisDarkSurface = Color(0xFF130E2E)
+val ScholarisDarkSurfaceVariant = Color(0xFF1B123F)
+val ScholarisDarkTextPrimary = ScholarisDuskSky
+val ScholarisDarkTextSecondary = Color(0xFFCFC3F7)
+val ScholarisDarkBorder = Color(0xFF3E228C)
+val ScholarisDarkCardBorder = Color(0xFF2B1760)
 
 val ScholarisError = Color(0xFFD32F2F)
 val ScholarisWarning = Color(0xFFED6C02)

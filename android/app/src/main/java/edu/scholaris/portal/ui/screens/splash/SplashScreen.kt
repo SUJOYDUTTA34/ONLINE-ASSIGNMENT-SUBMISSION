@@ -44,7 +44,10 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -54,7 +57,14 @@ import edu.scholaris.portal.R
 import edu.scholaris.portal.ui.theme.ScholarisAccent
 import edu.scholaris.portal.ui.theme.ScholarisBackground
 import edu.scholaris.portal.ui.theme.ScholarisBorder
+import edu.scholaris.portal.ui.theme.ScholarisDuskNight
+import edu.scholaris.portal.ui.theme.ScholarisDuskSky
+import edu.scholaris.portal.ui.theme.ScholarisOrangeCta
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
+import edu.scholaris.portal.ui.theme.ScholarisSpace16
+import edu.scholaris.portal.ui.theme.ScholarisSpace24
+import edu.scholaris.portal.ui.theme.ScholarisSpace32
+import edu.scholaris.portal.ui.theme.ScholarisSpace8
 import edu.scholaris.portal.ui.theme.ScholarisTextPrimary
 import edu.scholaris.portal.ui.theme.ScholarisTextSecondary
 import kotlinx.coroutines.delay
@@ -106,30 +116,30 @@ fun SplashScreen(
         onSplashFinished()
     }
 
+    val density = LocalDensity.current.density
+    val dawnProgress = progressWidth.value.coerceIn(0f, 1f)
+    val skyTop = lerp(ScholarisDuskNight, ScholarisBackground, dawnProgress)
+    val skyMid = lerp(Color(0xFF241054), Color(0xFFEDE4FF), dawnProgress)
+    val skyBottom = lerp(ScholarisPrimary.copy(alpha = 0.85f), ScholarisDuskSky, dawnProgress)
+    val titleColor = lerp(ScholarisDuskSky, ScholarisTextPrimary, dawnProgress)
+    val subtitleColor = lerp(Color(0xFFD8CCFF), ScholarisTextSecondary, dawnProgress)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        ScholarisBackground,
-                        Color(0xFFEDE4FF),
-                        Color.White
-                    )
-                )
-            ),
+            .background(Brush.verticalGradient(colors = listOf(skyTop, skyMid, skyBottom))),
         contentAlignment = Alignment.Center
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(horizontal = 32.dp)
+            modifier = Modifier.padding(horizontal = ScholarisSpace32)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
-                modifier = Modifier.size(164.dp)
+                modifier = Modifier.size(168.dp)
             ) {
-                // Rotating iridescent orbital halo
+                // Rotating orbital halo in 60-30-10 Deep Violet & Orange CTA
                 Box(
                     modifier = Modifier
                         .size(152.dp)
@@ -139,25 +149,29 @@ fun SplashScreen(
                         .background(
                             Brush.sweepGradient(
                                 colors = listOf(
-                                    ScholarisPrimary.copy(alpha = 0.35f),
-                                    ScholarisAccent.copy(alpha = 0.65f),
-                                    Color(0xFF38BDF8).copy(alpha = 0.45f),
-                                    ScholarisPrimary.copy(alpha = 0.35f)
+                                    ScholarisPrimary.copy(alpha = 0.45f),
+                                    ScholarisAccent.copy(alpha = 0.75f),
+                                    ScholarisOrangeCta.copy(alpha = 0.55f),
+                                    ScholarisPrimary.copy(alpha = 0.45f)
                                 )
                             )
                         )
                 )
 
-                // Crisp circular crest emblem card
+                // Crisp circular crest emblem card with 3D tilt settle
                 Surface(
                     modifier = Modifier
-                        .size(126.dp)
+                        .size(128.dp)
                         .scale(logoScale.value)
-                        .alpha(logoAlpha.value),
+                        .alpha(logoAlpha.value)
+                        .graphicsLayer {
+                            rotationX = (1f - dawnProgress) * 8f
+                            cameraDistance = 12f * density
+                        },
                     shape = CircleShape,
                     color = Color.White,
-                    shadowElevation = 14.dp,
-                    border = BorderStroke(2.5.dp, ScholarisBorder)
+                    shadowElevation = 16.dp,
+                    border = BorderStroke(2.dp, ScholarisBorder)
                 ) {
                     Image(
                         painter = painterResource(id = R.drawable.scholaris_emblem),
@@ -165,13 +179,13 @@ fun SplashScreen(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(5.dp)
+                            .padding(ScholarisSpace8)
                             .clip(CircleShape)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(26.dp))
+            Spacer(modifier = Modifier.height(ScholarisSpace24))
 
             AnimatedVisibility(
                 visible = showTitle,
@@ -179,15 +193,15 @@ fun SplashScreen(
             ) {
                 Text(
                     text = "Scholaris",
-                    fontSize = 34.sp,
+                    fontSize = 36.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = ScholarisTextPrimary,
-                    letterSpacing = (-0.6).sp,
+                    color = titleColor,
+                    letterSpacing = (-0.8).sp,
                     textAlign = TextAlign.Center
                 )
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(ScholarisSpace8))
 
             AnimatedVisibility(
                 visible = showSubtitle,
@@ -198,25 +212,25 @@ fun SplashScreen(
                         text = "Academic Coursework & Assessment Portal",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
-                        color = ScholarisTextSecondary,
+                        color = subtitleColor,
                         textAlign = TextAlign.Center
                     )
-                    Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(ScholarisSpace24))
                     Box(
                         modifier = Modifier
                             .width(160.dp)
-                            .height(5.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(ScholarisPrimary.copy(alpha = 0.14f))
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(ScholarisSpace8))
+                            .background(ScholarisPrimary.copy(alpha = 0.22f))
                     ) {
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth(progressWidth.value)
-                                .height(5.dp)
-                                .clip(RoundedCornerShape(10.dp))
+                                .height(8.dp)
+                                .clip(RoundedCornerShape(ScholarisSpace8))
                                 .background(
                                     Brush.horizontalGradient(
-                                        listOf(ScholarisPrimary, ScholarisAccent, Color(0xFF06B6D4))
+                                        listOf(ScholarisPrimary, ScholarisAccent, ScholarisOrangeCta)
                                     )
                                 )
                         )

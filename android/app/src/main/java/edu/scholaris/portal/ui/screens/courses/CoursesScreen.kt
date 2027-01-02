@@ -15,8 +15,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -44,6 +47,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -66,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import edu.scholaris.portal.data.api.CourseDto
 import edu.scholaris.portal.ui.animation.ScholarisAnimatedOutlinedButton
+import edu.scholaris.portal.ui.animation.ScholarisCtaButton
 import edu.scholaris.portal.ui.animation.ScholarisShinyButton
 import edu.scholaris.portal.ui.animation.StaggeredEntrance
 import edu.scholaris.portal.ui.animation.bounceClick
@@ -73,7 +78,11 @@ import edu.scholaris.portal.ui.screens.auth.authFieldColors
 import edu.scholaris.portal.ui.screens.dashboard.DashboardViewModel
 import edu.scholaris.portal.ui.theme.ScholarisBorder
 import edu.scholaris.portal.ui.theme.ScholarisCardBorder
+import edu.scholaris.portal.ui.theme.ScholarisMinTouchTarget
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
+import edu.scholaris.portal.ui.theme.ScholarisSpace16
+import edu.scholaris.portal.ui.theme.ScholarisSpace24
+import edu.scholaris.portal.ui.theme.ScholarisSpace8
 import edu.scholaris.portal.ui.theme.ScholarisSuccess
 import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
 import edu.scholaris.portal.ui.theme.ScholarisSurface
@@ -276,19 +285,19 @@ fun CoursesScreen(
                                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                         )
                                     }
-                                    Surface(shape = RoundedCornerShape(8.dp), color = Color(0xFFF1F5F9)) {
+                                    Surface(shape = RoundedCornerShape(ScholarisSpace8), color = MaterialTheme.colorScheme.surfaceVariant) {
                                         Text(
-                                            text = "${course.credits} Credits • Sem ${course.semester}",
+                                            text = "${course.credits} Credits · Sem ${course.semester}",
                                             fontSize = 11.sp,
-                                            color = ScholarisTextSecondary,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = ScholarisSpace8, vertical = 4.dp)
                                         )
                                     }
                                 }
 
                                 IconButton(
                                     onClick = { expandedCourseId = if (isExpanded) null else course.id },
-                                    modifier = Modifier.size(28.dp)
+                                    modifier = Modifier.sizeIn(minWidth = ScholarisMinTouchTarget, minHeight = ScholarisMinTouchTarget)
                                 ) {
                                     Icon(
                                         imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
@@ -438,17 +447,19 @@ private fun CreateCourseModalSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = ScholarisSurface,
+        containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = ScholarisSpace24, vertical = ScholarisSpace16),
+            verticalArrangement = Arrangement.spacedBy(ScholarisSpace16)
         ) {
-            Text("Create Academic Course", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = ScholarisTextPrimary)
+            Text("Create Course", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
 
             OutlinedTextField(
                 value = code,
@@ -516,10 +527,10 @@ private fun CreateCourseModalSheet(
                 modifier = Modifier.fillMaxWidth()
             )
 
-            ScholarisShinyButton(
+            ScholarisCtaButton(
                 text = if (viewModel.isActionRunning) "Publishing Course..." else "Save & Publish Course",
                 isLoading = viewModel.isActionRunning,
-                enabled = code.isNotBlank() && name.isNotBlank(),
+                enabled = !viewModel.isActionRunning && code.isNotBlank() && name.isNotBlank(),
                 onClick = {
                     viewModel.saveCourse(
                         courseCode = code,

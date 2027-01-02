@@ -5,6 +5,8 @@ import { useNotifications } from '../../context/NotificationContext';
 import { storage } from '../../services/storage';
 import { Assignment, Submission } from '../../types';
 import { ProgressBar } from '@/components/ui/progress-bar';
+import { ShinyButton } from '@/components/ui/shiny-button';
+import { DuskScrollStage } from '../common/DuskScrollStage';
 import { PullToRefresh } from '../common/PullToRefresh';
 import {
   GraduationCap,
@@ -121,124 +123,113 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
 
   return (
     <PullToRefresh onRefresh={handlePullRefresh}>
-    <div id="student-dashboard" className="space-y-6">
-      {/* Welcome Section */}
-      <motion.div
-        initial={{ opacity: 0, y: 15 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.35, ease: 'easeOut' }}
-        className="p-6 rounded-2xl bg-gradient-to-r from-blue-900 via-blue-800 to-indigo-900 text-white shadow-lg relative overflow-hidden"
-      >
-        <div className="absolute right-0 top-0 w-80 h-80 bg-white/5 rounded-full blur-2xl -translate-y-10 translate-x-10 pointer-events-none" />
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/20 text-blue-200 text-xs font-semibold mb-3 border border-blue-400/20">
-              <Sparkles className="w-3.5 h-3.5 text-amber-300 animate-pulse" />
-              Academic Session 2026–2027 • Fall Term
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-black tracking-tight">
-              Welcome back, {user.name}
-            </h1>
-            <div className="flex flex-wrap items-center gap-3 text-xs text-blue-200 mt-2 font-medium">
-              <span className="flex items-center gap-1.5">
-                <GraduationCap className="w-4 h-4 text-blue-300" />
-                ID: <span className="font-mono text-white font-bold">{user.studentIdNumber || 'CS-2024-001'}</span>
+    <DuskScrollStage
+      id="student-dashboard"
+      eyebrow="Academic Session 2026–2027 · Fall Term"
+      headline={`Welcome, ${user.name.split(' ')[0]}`}
+      subtitle={`${user.departmentName || 'Computer Science & Engineering'} · Semester ${user.semester || 5}`}
+      meta={
+        <>
+          <span className="flex items-center gap-2">
+            <GraduationCap className="w-4 h-4 text-[#FDBA74]" />
+            ID: <span className="font-mono text-[#F8F5FF] font-bold">{user.studentIdNumber || 'CS-2024-001'}</span>
+          </span>
+          <span>·</span>
+          <span>{enrolledCourses.length} Enrolled Courses</span>
+        </>
+      }
+      horizonTitle="From Night Deadlines to Daytime Grades"
+      horizonSubtitle="Interactive workspace synced live with your coursework and faculty reviews."
+      hero3D={{
+        title: 'Student Vault 3D',
+        subtitle: 'Verified Submission Ledger',
+        badgeLabel: pendingAssignments > 0 ? `${pendingAssignments} Due` : 'Up to Date',
+        primaryMetricLabel: 'Submitted Work',
+        primaryMetricValue: submittedCount,
+        secondaryMetricLabel: 'Graded',
+        secondaryMetricValue: gradedCount,
+        footerLeft: `${totalAssignments} Published Tasks`,
+        onCardAction: onOpenQuickSubmit,
+      }}
+      actions={
+        <>
+          <ShinyButton
+            id="student-quick-submit-hero-cta"
+            variant="cta"
+            size="md"
+            onClick={onOpenQuickSubmit}
+            icon={<UploadCloud className="w-4 h-4" />}
+          >
+            Quick Submit
+          </ShinyButton>
+          {onViewCoursesTab && (
+            <ShinyButton
+              id="student-view-courses-cta"
+              variant="primary"
+              size="md"
+              onClick={onViewCoursesTab}
+              icon={<BookOpen className="w-4 h-4" />}
+            >
+              My Courses
+            </ShinyButton>
+          )}
+          <ShinyButton
+            id="student-view-submissions-cta"
+            variant="outline"
+            size="md"
+            onClick={onViewSubmissionsTab}
+            icon={<FileText className="w-4 h-4" />}
+            className="bg-white/10 hover:bg-white/20 text-[#F8F5FF] border-[#874FFF]/50 hover:border-[#F8F5FF]/70"
+          >
+            Submissions
+          </ShinyButton>
+          <ShinyButton
+            id="student-view-grades-cta"
+            variant="outline"
+            size="md"
+            onClick={onViewGradesTab}
+            icon={<Award className="w-4 h-4 text-[#FDBA74]" />}
+            className="bg-white/10 hover:bg-white/20 text-[#F8F5FF] border-[#874FFF]/50 hover:border-[#F8F5FF]/70"
+          >
+            Gradebook
+            {unreadGradeAlerts > 0 && (
+              <span className="ms-1 px-2 py-0.5 rounded-full bg-[#D9480F] text-white text-[10px] font-extrabold leading-none">
+                {unreadGradeAlerts}
               </span>
-              <span>•</span>
-              <span>{user.departmentName || 'Computer Science & Engineering'}</span>
-              <span>•</span>
-              <span>Semester {user.semester || 5}</span>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <motion.button
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
-              id="student-quick-submit-hero-cta"
-              onClick={onOpenQuickSubmit}
-              className="px-4 py-2.5 rounded-xl bg-white text-blue-900 hover:bg-blue-50 text-xs font-bold transition-all shadow-md flex items-center gap-2 cursor-pointer"
-            >
-              <UploadCloud className="w-4 h-4 text-blue-600" />
-              Quick Submit
-            </motion.button>
-            {onViewCoursesTab && (
-              <motion.button
-                whileHover={{ scale: 1.03 }}
-                whileTap={{ scale: 0.97 }}
-                id="student-view-courses-cta"
-                onClick={onViewCoursesTab}
-                className="px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white transition-all shadow-md shadow-indigo-600/30 flex items-center gap-2 cursor-pointer"
-              >
-                <BookOpen className="w-4 h-4 text-indigo-200" />
-                My Courses
-              </motion.button>
             )}
-            <motion.button
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
-              id="student-view-submissions-cta"
-              onClick={onViewSubmissionsTab}
-              className="px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-semibold text-white transition-all shadow-md shadow-blue-600/30 flex items-center gap-2 cursor-pointer"
+          </ShinyButton>
+          {onViewFeedbackTab && (
+            <ShinyButton
+              id="student-view-feedback-cta"
+              variant="outline"
+              size="md"
+              onClick={onViewFeedbackTab}
+              icon={<MessageSquare className="w-4 h-4 text-[#C4B5FD]" />}
+              className="bg-white/10 hover:bg-white/20 text-[#F8F5FF] border-[#874FFF]/50 hover:border-[#F8F5FF]/70"
             >
-              <FileText className="w-4 h-4" />
-              Submissions
-            </motion.button>
-            <motion.button
-              whileHover={{ scale: 1.03 }}
-              whileTap={{ scale: 0.97 }}
-              id="student-view-grades-cta"
-              onClick={onViewGradesTab}
-              className="px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white transition-all backdrop-blur-xs flex items-center gap-2 cursor-pointer"
-            >
-              <Award className="w-4 h-4 text-amber-300" />
-              Gradebook
-              {unreadGradeAlerts > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-extrabold leading-none">
-                  {unreadGradeAlerts}
-                </span>
-              )}
-            </motion.button>
-            {onViewFeedbackTab && (
-              <motion.button
-                whileHover={{ scale: 1.03 }}
-                whileTap={{ scale: 0.97 }}
-                id="student-view-feedback-cta"
-                onClick={onViewFeedbackTab}
-                className="px-3.5 py-2.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-300/30 text-xs font-semibold text-white transition-all backdrop-blur-xs flex items-center gap-2 cursor-pointer"
-              >
-                <MessageSquare className="w-4 h-4 text-cyan-300" />
-                Feedback
-              </motion.button>
-            )}
-          </div>
-        </div>
-      </motion.div>
-
-      {/* Featured Assignment Submission Card */}
+              Feedback
+            </ShinyButton>
+          )}
+        </>
+      }
+    >
+      {/* Flat Coursework Overview Strip (05: Avoid redundant nested cards) */}
       <motion.div
-        initial={{ opacity: 0, y: 15 }}
+        initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.3, delay: 0.1 }}
-        className="p-6 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-sm relative overflow-hidden"
+        transition={{ duration: 0.25, delay: 0.08 }}
+        className="py-4 border-b border-[#5427B4]/15 dark:border-[#874FFF]/20"
       >
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-2 max-w-xl">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 text-xs font-bold border border-blue-200/60 dark:border-blue-800/60">
-              <BookOpen className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-              Online Portal
-            </div>
-            <h2 className="text-xl font-black text-slate-900 dark:text-white flex items-center gap-2">
-              <span>📚 Assignment Submission</span>
+            <h2 className="font-display text-lg font-bold text-[#1B133A] dark:text-[#F8F5FF]">
+              Coursework Overview
             </h2>
-            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed font-medium">
-              View your assignments and submit your work online.
-            </p>
 
-            {/* Small summary badge row */}
-            <div className="pt-2 flex flex-wrap items-center gap-2 text-xs font-semibold">
-              <span className="px-3 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                Total Assignments: <strong className="text-blue-600 dark:text-blue-400">{totalAssignments}</strong>
+            {/* Concise status badge row (status communicated via text + color) */}
+            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+              <span className="px-3 py-1 rounded-lg bg-white dark:bg-[#130E2E] text-[#1B133A] dark:text-[#F8F5FF] border border-[#5427B4]/15">
+                Total: <strong className="text-[#5427B4] dark:text-[#C4B5FD]">{totalAssignments}</strong>
               </span>
               <span className="px-3 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200/60 dark:border-emerald-800/60">
                 Submitted: <strong>{submittedCount}</strong>
@@ -249,35 +240,33 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
               <span className="px-3 py-1 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200/60 dark:border-rose-800/60">
                 Overdue: <strong>{overdueAssignments}</strong>
               </span>
-              <span className="px-3 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60">
-                Unread Notices: <strong>{unreadCount}</strong>
+              <span className="px-3 py-1 rounded-lg bg-[#ECE6FF] dark:bg-[#241054]/80 text-[#5427B4] dark:text-[#C4B5FD] border border-[#5427B4]/20 dark:border-[#874FFF]/35">
+                Notices: <strong>{unreadCount}</strong>
               </span>
             </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-4 shrink-0">
             {onViewCoursesTab && (
-              <motion.button
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.98 }}
-                id="student-view-courses-cta"
+              <ShinyButton
+                id="student-view-courses-cta-card"
+                variant="secondary"
+                size="md"
                 onClick={onViewCoursesTab}
-                className="px-6 py-3.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 font-bold text-xs shadow-xs flex items-center justify-center gap-2 cursor-pointer transition-colors"
+                icon={<BookOpen className="w-4 h-4 text-[#5427B4] dark:text-[#C4B5FD]" />}
               >
-                <BookOpen className="w-4 h-4 text-indigo-500" />
                 Courses & Materials
-              </motion.button>
+              </ShinyButton>
             )}
-            <motion.button
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.98 }}
+            <ShinyButton
               id="dashboard-card-view-assignments-btn"
+              variant="cta"
+              size="md"
               onClick={onOpenQuickSubmit}
-              className="px-6 py-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-md shadow-blue-600/20 flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              icon={<UploadCloud className="w-4 h-4" />}
             >
-              <UploadCloud className="w-4 h-4" />
               Quick Submit
-            </motion.button>
+            </ShinyButton>
           </div>
         </div>
       </motion.div>
@@ -288,23 +277,23 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
           {
             label: 'Total Coursework',
             icon: FileText,
-            iconColor: 'text-blue-500',
+            iconColor: 'text-[#5427B4] dark:text-[#C4B5FD]',
             value: totalAssignments,
-            textColor: 'text-slate-900 dark:text-white',
+            textColor: 'text-[#1B133A] dark:text-[#F8F5FF]',
             sub: 'Enrolled assignments',
           },
           {
             label: 'Pending',
             icon: Clock,
-            iconColor: 'text-amber-500',
+            iconColor: 'text-[#D9480F]',
             value: pendingAssignments,
-            textColor: 'text-amber-600 dark:text-amber-400',
+            textColor: 'text-[#D9480F] dark:text-[#FDBA74]',
             sub: 'Awaiting your upload',
           },
           {
             label: 'Submitted',
             icon: CheckCircle2,
-            iconColor: 'text-emerald-500',
+            iconColor: 'text-emerald-600',
             value: submittedCount,
             textColor: 'text-emerald-600 dark:text-emerald-400',
             sub: 'Delivered to professors',
@@ -312,9 +301,9 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
           {
             label: 'Graded',
             icon: Award,
-            iconColor: 'text-purple-500',
+            iconColor: 'text-[#874FFF]',
             value: gradedCount,
-            textColor: 'text-purple-600 dark:text-purple-400',
+            textColor: 'text-[#5427B4] dark:text-[#C4B5FD]',
             sub: 'Evaluated with feedback',
           },
           {
@@ -335,14 +324,14 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               transition={{ duration: 0.25, delay: 0.05 * i }}
               whileHover={{ y: -3, transition: { duration: 0.15 } }}
-              className={`p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs transition-shadow hover:shadow-md ${stat.className || ''}`}
+              className={`p-4 rounded-2xl bg-white dark:bg-[#130E2E] border border-[#5427B4]/20 dark:border-[#874FFF]/30 shadow-xs transition-shadow hover:shadow-md ${stat.className || ''}`}
             >
-              <div className="flex items-center justify-between text-slate-400 mb-2">
+              <div className="flex items-center justify-between text-[#4C3F78] dark:text-[#B8A9E8] mb-2">
                 <span className="text-xs font-semibold">{stat.label}</span>
                 <StatIcon className={`w-4 h-4 ${stat.iconColor}`} />
               </div>
-              <p className={`text-2xl font-black ${stat.textColor}`}>{stat.value}</p>
-              <p className="text-[11px] text-slate-400 mt-0.5">{stat.sub}</p>
+              <p className={`font-display text-2xl font-bold tabular-nums ${stat.textColor}`}>{stat.value}</p>
+              <p className="text-[11px] text-[#4C3F78]/80 dark:text-[#B8A9E8] mt-1">{stat.sub}</p>
             </motion.div>
           );
         })}
@@ -353,18 +342,18 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.3, delay: 0.15 }}
-        className="p-5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs space-y-3"
+        className="p-6 rounded-2xl bg-white dark:bg-[#130E2E] border border-[#5427B4]/20 dark:border-[#874FFF]/30 shadow-xs space-y-4"
       >
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-              Term Coursework Completion Progress
+            <h2 className="font-display text-sm font-bold text-[#1B133A] dark:text-[#F8F5FF]">
+              Coursework Progress
             </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
+            <p className="text-xs text-[#4C3F78] dark:text-[#CFC3F7]">
               {submittedCount} of {totalAssignments} assignments submitted across all enrolled courses
             </p>
           </div>
-          <span className="text-xs font-semibold px-2.5 py-1 rounded-full bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200/60 dark:border-blue-800/60 self-start sm:self-auto">
+          <span className="text-xs font-semibold px-4 py-1 rounded-full bg-[#ECE6FF] dark:bg-[#241054] text-[#5427B4] dark:text-[#C4B5FD] border border-[#5427B4]/20 dark:border-[#874FFF]/35 self-start sm:self-auto">
             {totalAssignments > 0 ? `${Math.round((submittedCount / totalAssignments) * 100)}% Completed` : 'No Assignments'}
           </span>
         </div>
@@ -384,36 +373,37 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
           initial={{ opacity: 0, y: 15 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3, delay: 0.2 }}
-          className="lg:col-span-2 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden"
+          className="lg:col-span-2 rounded-2xl bg-white dark:bg-[#130E2E] border border-[#5427B4]/20 dark:border-[#874FFF]/30 shadow-xs overflow-hidden"
         >
-          <div className="p-5 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2">
+          <div className="p-6 border-b border-[#5427B4]/15 dark:border-[#874FFF]/20 flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                Upcoming & Active Assignments
+              <h2 className="font-display text-sm font-bold text-[#1B133A] dark:text-[#F8F5FF]">
+                Active Assignments
               </h2>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-[#4C3F78] dark:text-[#B8A9E8]">
                 Sorted by nearest deadline first
               </p>
             </div>
             <div className="flex items-center gap-2">
-              <button
+              <ShinyButton
                 id="dashboard-table-submit-btn"
+                variant="cta"
+                size="sm"
                 onClick={onOpenQuickSubmit}
-                className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                icon={<UploadCloud className="w-3.5 h-3.5" />}
               >
-                <UploadCloud className="w-3.5 h-3.5" />
                 Quick Submit
-              </button>
-              <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-2.5 py-1 rounded-lg">
+              </ShinyButton>
+              <span className="text-xs font-semibold text-[#5427B4] dark:text-[#C4B5FD] bg-[#ECE6FF] dark:bg-[#241054] px-4 py-1.5 rounded-xl">
                 {sortedUpcomingAssignments.length} Assignments
               </span>
             </div>
           </div>
 
           {/* Mobile Card List (360px - 639px) */}
-          <div className="sm:hidden divide-y divide-slate-100 dark:divide-slate-800/80">
+          <div className="sm:hidden divide-y divide-[#5427B4]/10 dark:divide-[#874FFF]/15">
             {sortedUpcomingAssignments.length === 0 ? (
-              <div className="py-10 px-4 text-center text-xs text-slate-400">
+              <div className="py-8 px-4 text-center text-xs text-[#4C3F78] dark:text-[#B8A9E8]">
                 {enrolledCourses.length === 0
                   ? 'No enrolled courses found. Tap "My Courses" to enroll.'
                   : 'No active assignments posted for your enrolled courses.'}
@@ -424,13 +414,13 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                 const isOverdue = now > new Date(asg.dueAt);
 
                 return (
-                  <div key={asg.id} className="p-4 space-y-2.5">
+                  <div key={asg.id} className="p-4 space-y-2">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400 uppercase tracking-wide">
+                        <span className="text-[10px] font-bold text-[#5427B4] dark:text-[#C4B5FD] uppercase tracking-wide">
                           {asg.courseCode}
                         </span>
-                        <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                        <p className="text-xs font-bold text-[#1B133A] dark:text-[#F8F5FF] truncate">
                           {asg.title}
                         </p>
                       </div>
@@ -438,7 +428,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                         className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold ${
                           submission
                             ? submission.status === 'graded'
-                              ? 'bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300'
+                              ? 'bg-[#ECE6FF] dark:bg-[#241054] text-[#5427B4] dark:text-[#C4B5FD]'
                               : 'bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300'
                             : isOverdue
                             ? 'bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300'
@@ -455,14 +445,14 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                      <span className="text-[11px] text-[#4C3F78] dark:text-[#B8A9E8]">
                         Max {asg.maxMarks} marks
                       </span>
                       <div className="flex items-center gap-2">
                         <button
                           type="button"
                           onClick={() => onSelectAssignment(asg)}
-                          className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+                          className="px-4 py-2 rounded-xl border border-[#5427B4]/25 dark:border-[#874FFF]/35 text-[11px] font-semibold text-[#35177A] dark:text-[#E5DAFF] cursor-pointer"
                         >
                           View
                         </button>
@@ -470,7 +460,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                           <button
                             type="button"
                             onClick={() => onOpenSubmitModal(asg)}
-                            className="px-3 py-1.5 rounded-lg bg-blue-600 text-white text-[11px] font-bold cursor-pointer"
+                            className="px-4 py-2 rounded-xl bg-[#D9480F] hover:bg-[#C2410C] text-white text-[11px] font-bold cursor-pointer"
                           >
                             {submission ? 'Resubmit' : 'Submit'}
                           </button>
@@ -485,7 +475,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
 
           <div className="hidden sm:block overflow-x-auto">
             <table className="w-full text-start text-xs">
-              <thead className="bg-slate-50 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[10px] font-bold border-b border-slate-100 dark:border-slate-800">
+              <thead className="bg-[#F8F5FF] dark:bg-[#1B123F] text-[#4C3F78] dark:text-[#C4B5FD] uppercase tracking-wider text-[10px] font-bold border-b border-[#5427B4]/15 dark:border-[#874FFF]/20">
                 <tr>
                   <th className="py-3 px-4">Assignment</th>
                   <th className="py-3 px-4">Course</th>
@@ -494,14 +484,14 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                   <th className="py-3 px-4 text-end">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+              <tbody className="divide-y divide-[#5427B4]/10 dark:divide-[#874FFF]/15">
                 {sortedUpcomingAssignments.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-10 text-center text-slate-400">
+                    <td colSpan={5} className="py-8 text-center text-[#4C3F78] dark:text-[#B8A9E8]">
                       {enrolledCourses.length === 0 ? (
                         <div className="space-y-2">
-                          <p className="font-semibold text-slate-700 dark:text-slate-300">No Enrolled Courses Found</p>
-                          <p className="text-[11px] text-slate-400 max-w-sm mx-auto">
+                          <p className="font-semibold text-[#1B133A] dark:text-[#F8F5FF]">No Enrolled Courses Found</p>
+                          <p className="text-[11px] text-[#4C3F78] dark:text-[#B8A9E8] max-w-sm mx-auto">
                             You have not added any subjects yet. Click &quot;My Courses&quot; &rarr; &quot;Add New Course&quot; to begin.
                           </p>
                         </div>
@@ -516,7 +506,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                     const isOverdue = now > new Date(asg.dueAt);
 
                     let statusBadge = (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#ECE6FF] dark:bg-[#241054] text-[#5427B4] dark:text-[#C4B5FD]">
                         Not Started
                       </span>
                     );
@@ -524,7 +514,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                     if (submission) {
                       if (submission.status === 'graded') {
                         statusBadge = (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300">
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#ECE6FF] dark:bg-[#241054] text-[#5427B4] dark:text-[#C4B5FD]">
                             Graded ({submission.grade?.marksObtained}/{asg.maxMarks})
                           </span>
                         );
@@ -552,32 +542,32 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                     return (
                       <tr
                         key={asg.id}
-                        className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
+                        className="hover:bg-[#F8F5FF]/70 dark:hover:bg-[#1B123F]/50 transition-colors"
                       >
-                        <td className="py-3.5 px-4">
-                          <p className="font-semibold text-slate-900 dark:text-white truncate max-w-[200px]">
+                        <td className="py-4 px-4">
+                          <p className="font-semibold text-[#1B133A] dark:text-[#F8F5FF] truncate max-w-[200px]">
                             {asg.title}
                           </p>
-                          <p className="text-[10px] text-slate-400">Max: {asg.maxMarks} marks</p>
+                          <p className="text-[10px] text-[#4C3F78] dark:text-[#B8A9E8]">Max: {asg.maxMarks} marks</p>
                         </td>
 
-                        <td className="py-3.5 px-4 font-medium text-slate-700 dark:text-slate-300">
+                        <td className="py-4 px-4 font-semibold text-[#5427B4] dark:text-[#C4B5FD]">
                           {asg.courseCode}
                         </td>
 
-                        <td className="py-3.5 px-4 text-slate-600 dark:text-slate-400">
+                        <td className="py-4 px-4 text-[#4C3F78] dark:text-[#CFC3F7]">
                           {new Date(asg.dueAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}
                         </td>
 
-                        <td className="py-3.5 px-4">{statusBadge}</td>
+                        <td className="py-4 px-4">{statusBadge}</td>
 
-                        <td className="py-3.5 px-4 text-end">
+                        <td className="py-4 px-4 text-end">
                           <div className="flex items-center justify-end gap-2">
                             <motion.button
                               whileHover={{ scale: 1.05 }}
                               whileTap={{ scale: 0.95 }}
                               onClick={() => onSelectAssignment(asg)}
-                              className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 font-medium cursor-pointer"
+                              className="px-4 py-2 rounded-xl border border-[#5427B4]/25 dark:border-[#874FFF]/35 text-[#35177A] dark:text-[#E5DAFF] hover:bg-[#ECE6FF] dark:hover:bg-[#241054] font-semibold cursor-pointer"
                             >
                               View
                             </motion.button>
@@ -589,9 +579,9 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                                 onClick={() => {
                                   onOpenSubmitModal(asg);
                                 }}
-                                className="px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center gap-1 shadow-sm cursor-pointer min-h-[36px]"
+                                className="px-4 py-2 rounded-xl bg-[#D9480F] hover:bg-[#C2410C] text-white font-bold text-xs flex items-center gap-1 shadow-sm cursor-pointer min-h-[36px]"
                               >
-                                <span>📄 {submission ? 'Resubmit' : 'Submit'}</span>
+                                <span>{submission ? 'Resubmit' : 'Submit'}</span>
                               </motion.button>
                             )}
                           </div>
@@ -610,23 +600,23 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
           initial={{ opacity: 0, y: 15 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.3, delay: 0.25 }}
-          className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs p-5 space-y-4"
+          className="rounded-2xl bg-white dark:bg-[#130E2E] border border-[#5427B4]/20 dark:border-[#874FFF]/30 shadow-xs p-6 space-y-4"
         >
-          <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+          <div className="flex items-center justify-between pb-4 border-b border-[#5427B4]/15 dark:border-[#874FFF]/20">
             <div className="flex items-center gap-2">
-              <BellRing className="w-4 h-4 text-blue-500" />
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
+              <BellRing className="w-4 h-4 text-[#5427B4] dark:text-[#C4B5FD]" />
+              <h2 className="font-display text-sm font-bold text-[#1B133A] dark:text-[#F8F5FF]">
                 Recent Activity
               </h2>
             </div>
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400">
+            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#ECE6FF] dark:bg-[#241054] text-[#5427B4] dark:text-[#C4B5FD]">
               {unreadCount} unread
             </span>
           </div>
 
-          <div className="space-y-3">
+          <div className="space-y-4">
             {recentNotifications.length === 0 ? (
-              <p className="text-xs text-slate-400 text-center py-6">No recent updates</p>
+              <p className="text-xs text-[#4C3F78] dark:text-[#B8A9E8] text-center py-6">No recent updates</p>
             ) : (
               recentNotifications.map((item, idx) => (
                 <motion.div
@@ -634,13 +624,13 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                   initial={{ opacity: 0, x: 10 }}
                   animate={{ opacity: 1, x: 0 }}
                   transition={{ duration: 0.2, delay: 0.1 + idx * 0.05 }}
-                  className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-800/80 hover:border-slate-200 dark:hover:border-slate-700 transition-colors"
+                  className="p-4 rounded-xl bg-[#F8F5FF] dark:bg-[#1B123F] border border-[#5427B4]/15 dark:border-[#874FFF]/25 hover:border-[#5427B4]/40 transition-colors"
                 >
-                  <p className="text-xs font-bold text-slate-800 dark:text-slate-200">{item.title}</p>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed">
+                  <p className="text-xs font-bold text-[#1B133A] dark:text-[#F8F5FF]">{item.title}</p>
+                  <p className="text-[11px] text-[#4C3F78] dark:text-[#CFC3F7] mt-1 leading-relaxed">
                     {item.message}
                   </p>
-                  <p className="text-[10px] text-slate-400 mt-1 font-mono">
+                  <p className="text-[10px] text-[#4C3F78]/80 dark:text-[#B8A9E8] mt-2 font-mono">
                     {new Date(item.createdAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}
                   </p>
                 </motion.div>
@@ -656,39 +646,38 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.35, delay: 0.3 }}
         id="student-dashboard-submissions-search-section"
-        className="rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs overflow-hidden"
+        className="rounded-2xl bg-white dark:bg-[#130E2E] border border-[#5427B4]/20 dark:border-[#874FFF]/30 shadow-xs overflow-hidden"
       >
         {/* Section Header & Search Input */}
-        <div className="p-5 border-b border-slate-100 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div className="p-6 border-b border-[#5427B4]/15 dark:border-[#874FFF]/20 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
               <FileCheck className="w-4 h-4 text-emerald-500" />
-              <h2 className="text-sm font-bold text-slate-900 dark:text-white">
-                Recent Submissions & Digital Receipts
+              <h2 className="font-display text-sm font-bold text-[#1B133A] dark:text-[#F8F5FF]">
+                Submissions & Receipts
               </h2>
             </div>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className="text-xs text-[#4C3F78] dark:text-[#CFC3F7] mt-1">
               Instantly search coursework submissions by assignment title, receipt ID, or course code
             </p>
           </div>
 
-          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-3 w-full md:w-auto">
-            {/* Search Input Bar */}
+          <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-4 w-full md:w-auto">
             <div className="relative flex-1 min-w-0 sm:min-w-[280px]">
-              <Search className="w-4 h-4 text-slate-400 absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-[#5427B4] dark:text-[#C4B5FD] absolute start-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 id="submission-search-input"
                 type="text"
                 value={submissionSearchQuery}
                 onChange={(e) => setSubmissionSearchQuery(e.target.value)}
                 placeholder="Filter by title or receipt ID (e.g. REC-)..."
-                className="w-full ps-9 pe-8 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 placeholder-slate-400 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all"
+                className="w-full ps-9 pe-8 py-2 rounded-xl text-xs bg-[#F8F5FF] dark:bg-[#1B123F] border border-[#5427B4]/20 dark:border-[#874FFF]/30 text-[#1B133A] dark:text-[#F8F5FF] placeholder-[#4C3F78]/70 focus:outline-hidden focus:ring-2 focus:ring-[#874FFF]/30 focus:border-[#5427B4] transition-all"
               />
               {submissionSearchQuery && (
                 <button
                   type="button"
                   onClick={() => setSubmissionSearchQuery('')}
-                  className="absolute end-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5 cursor-pointer"
+                  className="absolute end-2.5 top-1/2 -translate-y-1/2 text-[#4C3F78] hover:text-[#1B133A] dark:text-[#B8A9E8] dark:hover:text-white p-0.5 cursor-pointer"
                   title="Clear search"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -696,7 +685,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
               )}
             </div>
 
-            <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-2.5 py-1.5 rounded-lg whitespace-nowrap font-mono tabular-nums">
+            <span className="text-[11px] font-semibold text-[#5427B4] dark:text-[#C4B5FD] bg-[#ECE6FF] dark:bg-[#241054] px-4 py-2 rounded-xl whitespace-nowrap font-mono tabular-nums">
               {filteredSubmissions.length} of {studentSubmissions.length}
             </span>
           </div>
@@ -704,29 +693,29 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
 
         {/* Results Empty State or Table */}
         {filteredSubmissions.length === 0 ? (
-          <div className="py-10 px-4 text-center text-slate-400">
+          <div className="py-8 px-4 text-center text-[#4C3F78] dark:text-[#B8A9E8]">
             {submissionSearchQuery ? (
               <div className="space-y-2">
-                <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <p className="text-xs font-semibold text-[#1B133A] dark:text-[#F8F5FF]">
                   No submissions matching &ldquo;{submissionSearchQuery}&rdquo;
                 </p>
-                <p className="text-[11px] text-slate-400 max-w-xs mx-auto">
+                <p className="text-[11px] max-w-xs mx-auto">
                   Check for spelling errors or try searching with a receipt prefix (e.g. REC).
                 </p>
                 <button
                   type="button"
                   onClick={() => setSubmissionSearchQuery('')}
-                  className="mt-2 px-3 py-1 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:underline cursor-pointer"
+                  className="mt-2 px-4 py-2 text-xs font-semibold text-[#5427B4] dark:text-[#FDBA74] hover:underline cursor-pointer"
                 >
                   Clear Search
                 </button>
               </div>
             ) : (
               <div className="space-y-2">
-                <p className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <p className="text-xs font-semibold text-[#1B133A] dark:text-[#F8F5FF]">
                   No Coursework Submissions Yet
                 </p>
-                <p className="text-[11px] text-slate-400 max-w-xs mx-auto">
+                <p className="text-[11px] max-w-xs mx-auto">
                   When you submit assignments, your verifiable digital receipts and file records will appear here.
                 </p>
               </div>
@@ -735,7 +724,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
         ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-start text-xs">
-            <thead className="bg-slate-50 dark:bg-slate-800/50 text-slate-500 dark:text-slate-400 uppercase tracking-wider text-[10px] font-bold border-b border-slate-100 dark:border-slate-800">
+            <thead className="bg-[#F8F5FF] dark:bg-[#1B123F] text-[#4C3F78] dark:text-[#C4B5FD] uppercase tracking-wider text-[10px] font-bold border-b border-[#5427B4]/15 dark:border-[#874FFF]/20">
               <tr>
                 <th className="py-3 px-4">Assignment & Course</th>
                 <th className="py-3 px-4">Receipt ID</th>
@@ -745,7 +734,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                 <th className="py-3 px-4 text-end">Receipt Action</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+            <tbody className="divide-y divide-[#5427B4]/10 dark:divide-[#874FFF]/15">
               {filteredSubmissions.map((sub) => {
                   const evaluator = storage.getAssignedFacultyForCourseOrAssignment(
                     sub.courseId,
@@ -760,7 +749,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
 
                   if (sub.status === 'graded') {
                     statusBadge = (
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300">
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#ECE6FF] dark:bg-[#241054] text-[#5427B4] dark:text-[#C4B5FD]">
                         Graded ({sub.grade?.marksObtained || 0} pts)
                       </span>
                     );
@@ -775,33 +764,33 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                   return (
                     <tr
                       key={sub.id}
-                      className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
+                      className="hover:bg-[#F8F5FF]/70 dark:hover:bg-[#1B123F]/50 transition-colors"
                     >
-                      <td className="py-3.5 px-4">
-                        <p className="font-semibold text-slate-900 dark:text-white truncate max-w-[220px]">
+                      <td className="py-4 px-4">
+                        <p className="font-semibold text-[#1B133A] dark:text-[#F8F5FF] truncate max-w-[220px]">
                           {sub.assignmentTitle}
                         </p>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 mt-0.5">
-                          <span className="font-bold text-blue-600 dark:text-blue-400">{sub.courseCode}</span>
+                        <p className="text-[11px] text-[#4C3F78] dark:text-[#CFC3F7] flex items-center gap-2 mt-0.5">
+                          <span className="font-bold text-[#5427B4] dark:text-[#C4B5FD]">{sub.courseCode}</span>
                           <span>·</span>
                           <span className="truncate max-w-[140px]">{sub.courseName}</span>
                         </p>
-                        <p className="text-[10px] text-indigo-600 dark:text-indigo-400 font-medium mt-0.5 truncate max-w-[220px]">
+                        <p className="text-[10px] text-[#874FFF] dark:text-[#FDBA74] font-medium mt-0.5 truncate max-w-[220px]">
                           Evaluator: {sub.grade?.gradedByName || evaluator.names.join(', ')}
                         </p>
                       </td>
 
-                      <td className="py-3.5 px-4">
-                        <span className="font-mono text-xs font-bold text-slate-800 dark:text-slate-200 bg-slate-100 dark:bg-slate-800/80 px-2 py-1 rounded-md border border-slate-200/60 dark:border-slate-700">
+                      <td className="py-4 px-4">
+                        <span className="font-mono text-xs font-bold text-[#1B133A] dark:text-[#F8F5FF] bg-[#F8F5FF] dark:bg-[#1B123F] px-2 py-1 rounded-lg border border-[#5427B4]/20 dark:border-[#874FFF]/30">
                           {sub.receiptId}
                         </span>
                       </td>
 
-                      <td className="py-3.5 px-4 font-mono text-[11px] text-slate-600 dark:text-slate-400 truncate max-w-[150px]">
+                      <td className="py-4 px-4 font-mono text-[11px] text-[#4C3F78] dark:text-[#CFC3F7] truncate max-w-[150px]">
                         {sub.fileName}
                       </td>
 
-                      <td className="py-3.5 px-4 text-slate-600 dark:text-slate-400 tabular-nums">
+                      <td className="py-4 px-4 text-[#4C3F78] dark:text-[#CFC3F7] tabular-nums">
                         {new Date(sub.submittedAt).toLocaleString([], {
                           month: 'short',
                           day: 'numeric',
@@ -810,14 +799,14 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
                         })}
                       </td>
 
-                      <td className="py-3.5 px-4">{statusBadge}</td>
+                      <td className="py-4 px-4">{statusBadge}</td>
 
-                      <td className="py-3.5 px-4 text-end">
+                      <td className="py-4 px-4 text-end">
                         <motion.button
                           whileHover={{ scale: 1.05 }}
                           whileTap={{ scale: 0.95 }}
                           onClick={() => setSelectedReceiptSubmission(sub)}
-                          className="px-2.5 py-1.5 rounded-lg border border-blue-200 dark:border-blue-900/60 bg-blue-50/60 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/60 font-semibold text-xs flex items-center gap-1.5 ms-auto cursor-pointer"
+                          className="px-4 py-2 rounded-xl border border-[#5427B4]/25 dark:border-[#874FFF]/35 bg-[#ECE6FF]/70 dark:bg-[#241054]/60 text-[#5427B4] dark:text-[#E5DAFF] hover:bg-[#ECE6FF] dark:hover:bg-[#241054] font-semibold text-xs flex items-center gap-2 ms-auto cursor-pointer"
                         >
                           <Receipt className="w-3.5 h-3.5" />
                           View Receipt
@@ -838,7 +827,7 @@ export const StudentDashboard: React.FC<StudentDashboardProps> = ({
         isOpen={!!selectedReceiptSubmission}
         onClose={() => setSelectedReceiptSubmission(null)}
       />
-    </div>
+    </DuskScrollStage>
     </PullToRefresh>
   );
 };

@@ -58,6 +58,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,6 +68,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -81,16 +83,22 @@ import edu.scholaris.portal.ui.animation.ScholarisShinyButton
 import edu.scholaris.portal.ui.animation.StaggeredEntrance
 import edu.scholaris.portal.ui.animation.bounceClick
 import edu.scholaris.portal.ui.components.PasswordStrengthMeter
+import edu.scholaris.portal.ui.components.Scholaris3DGlassHeroCard
 import edu.scholaris.portal.ui.components.ScholarisDatePickerDialog
 import edu.scholaris.portal.ui.components.ScholarisLogoHeader
 import edu.scholaris.portal.ui.theme.ScholarisAccent
 import edu.scholaris.portal.ui.theme.ScholarisBackground
 import edu.scholaris.portal.ui.theme.ScholarisBorder
 import edu.scholaris.portal.ui.theme.ScholarisCardBorder
+import edu.scholaris.portal.ui.theme.ScholarisDuskNight
+import edu.scholaris.portal.ui.theme.ScholarisDuskSky
 import edu.scholaris.portal.ui.theme.ScholarisError
 import edu.scholaris.portal.ui.theme.ScholarisOrangeCta
 import edu.scholaris.portal.ui.theme.ScholarisOrangeCtaPressed
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
+import edu.scholaris.portal.ui.theme.ScholarisSpace16
+import edu.scholaris.portal.ui.theme.ScholarisSpace24
+import edu.scholaris.portal.ui.theme.ScholarisSpace8
 import edu.scholaris.portal.ui.theme.ScholarisSuccess
 import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
 import edu.scholaris.portal.ui.theme.ScholarisSurface
@@ -122,12 +130,21 @@ fun SignInScreen(
         ForgotPasswordDialog(viewModel = viewModel)
     }
 
+    val scrollState = rememberScrollState()
+    val scrollDayProgress by remember {
+        derivedStateOf { (scrollState.value / 360f).coerceIn(0f, 1f) }
+    }
+    val skyTop = lerp(ScholarisDuskNight, ScholarisBackground, scrollDayProgress)
+    val skyBottom = lerp(ScholarisSurfaceVariant, ScholarisDuskSky, scrollDayProgress)
+    val titleColor = lerp(ScholarisDuskSky, ScholarisTextPrimary, scrollDayProgress)
+    val subtitleColor = lerp(Color(0xFFD8CCFF), ScholarisTextSecondary, scrollDayProgress)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    listOf(ScholarisBackground, Color(0xFFF3ECFF), Color.White)
+                    listOf(skyTop, ScholarisSurfaceVariant, skyBottom)
                 )
             )
             .statusBarsPadding()
@@ -136,22 +153,22 @@ fun SignInScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 22.dp, vertical = 20.dp),
+                .verticalScroll(scrollState)
+                .padding(horizontal = ScholarisSpace24, vertical = ScholarisSpace16),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             StaggeredEntrance(index = 0) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    ScholarisLogoHeader(size = 78.dp)
-                    Spacer(modifier = Modifier.height(14.dp))
+                    ScholarisLogoHeader(size = 80.dp)
+                    Spacer(modifier = Modifier.height(ScholarisSpace16))
                     Text(
                         text = if (viewModel.requiresTwoFactor) "Security Verification" else "Welcome to Scholaris",
                         style = MaterialTheme.typography.headlineMedium,
-                        color = ScholarisTextPrimary,
+                        color = titleColor,
                         fontWeight = FontWeight.ExtraBold,
                         textAlign = TextAlign.Center
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(ScholarisSpace8))
                     Text(
                         text = if (viewModel.requiresTwoFactor) {
                             "Complete verification to unlock your academic workspace"
@@ -159,13 +176,27 @@ fun SignInScreen(
                             "Sign in with ID, Email, or +91 Phone & Password or DOB"
                         },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = ScholarisTextSecondary,
+                        color = subtitleColor,
                         textAlign = TextAlign.Center
                     )
+                    if (!viewModel.requiresTwoFactor) {
+                        Spacer(modifier = Modifier.height(ScholarisSpace16))
+                        Scholaris3DGlassHeroCard(
+                            title = "Scholaris 3D App",
+                            subtitle = "Touch-Reactive Academic Vault",
+                            badgeText = "Mobile",
+                            primaryMetricLabel = "Security",
+                            primaryMetricValue = "SHA-256",
+                            secondaryMetricLabel = "Sync",
+                            secondaryMetricValue = "Live DB",
+                            footerLabel = "Dusk Night -> Sky",
+                            dayProgress = scrollDayProgress
+                        )
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(ScholarisSpace24))
 
             AnimatedContent(
                 targetState = viewModel.requiresTwoFactor,

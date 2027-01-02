@@ -501,7 +501,7 @@ export const Layout: React.FC<LayoutProps> = ({
   const isNative = isNativeMobileApp();
 
   return (
-    <div className="min-h-dvh bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col font-sans transition-colors safe-inline">
+    <div className="min-h-dvh bg-[#F8F5FF] dark:bg-[#0B091E] text-[#1B133A] dark:text-[#F8F5FF] flex flex-col font-body transition-colors safe-inline">
       {/* Top Academic Header */}
       <Header
         activeTab={activeTab}
@@ -511,7 +511,7 @@ export const Layout: React.FC<LayoutProps> = ({
         onScanDocument={isNative ? () => setScannerOpen(true) : undefined}
       />
 
-      <div className="flex-1 flex w-full max-w-[1600px] mx-auto px-2 sm:px-4 lg:px-6 py-4 gap-6">
+      <div className="flex-1 flex w-full max-w-[1600px] mx-auto px-4 sm:px-6 py-4 gap-6">
         {/* Sidebar Navigation */}
         <Sidebar
           activeTab={activeTab}
@@ -526,7 +526,7 @@ export const Layout: React.FC<LayoutProps> = ({
           {!isOnline && (
             <div
               role="status"
-              className="mb-3 px-3.5 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800/60 text-amber-800 dark:text-amber-200 text-xs font-semibold flex items-center gap-2 shadow-xs"
+              className="mb-4 px-4 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800/60 text-amber-800 dark:text-amber-200 text-xs font-semibold flex items-center gap-2 shadow-xs"
             >
               <WifiOff className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400" />
               <span>Offline mode — showing saved data</span>
@@ -536,9 +536,9 @@ export const Layout: React.FC<LayoutProps> = ({
           {isOnline && isServerWaking && (
             <div
               role="status"
-              className="mb-3 px-3.5 py-2 rounded-xl bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800/60 text-blue-700 dark:text-blue-200 text-xs font-medium flex items-center gap-2"
+              className="mb-4 px-4 py-2 rounded-xl bg-[#ECE6FF] dark:bg-[#241054]/70 border border-[#5427B4]/25 dark:border-[#874FFF]/35 text-[#35177A] dark:text-[#E5DAFF] text-xs font-medium flex items-center gap-2"
             >
-              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0 text-[#5427B4] dark:text-[#FDBA74]" />
               <span>Waking up portal server...</span>
             </div>
           )}
@@ -546,8 +546,8 @@ export const Layout: React.FC<LayoutProps> = ({
           <div className="flex-1 pb-6">
             <Suspense
               fallback={
-                <div className="p-10 flex items-center justify-center">
-                  <div className="w-7 h-7 rounded-full border-3 border-blue-600 border-t-transparent animate-spin" />
+                <div className="p-12 flex items-center justify-center">
+                  <div className="w-8 h-8 rounded-full border-3 border-[#5427B4] border-t-transparent animate-spin" />
                 </div>
               }
             >
@@ -567,15 +567,15 @@ export const Layout: React.FC<LayoutProps> = ({
 
           {/* Portal Footer Bar (web only; native mobile app uses bottom tab bar) */}
           {!isNative && (
-            <footer className="mt-auto pt-6 pb-6 border-t border-slate-200/80 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+            <footer className="mt-auto pt-6 pb-6 border-t border-[#5427B4]/15 dark:border-[#874FFF]/20 flex flex-wrap items-center justify-between gap-4 text-xs text-[#4C3F78] dark:text-[#B8A9E8]">
               <div className="flex items-center gap-2">
-                <span className="font-semibold text-slate-700 dark:text-slate-300">Scholaris Portal</span>
-                <span className="text-slate-300 dark:text-slate-700">·</span>
+                <span className="font-display font-bold text-[#1B133A] dark:text-[#F8F5FF]">Scholaris Portal</span>
+                <span className="text-[#874FFF]/50">·</span>
                 <span>Online Assignment & Assessment System</span>
               </div>
-              <div className="flex items-center gap-1.5 font-medium ms-auto">
-                <span>made by <strong className="text-slate-800 dark:text-slate-200 font-semibold tracking-wide">⁓SD</strong></span>
-                <span className="inline-block text-red-500 animate-pulse text-sm" role="img" aria-label="love">❤️</span>
+              <div className="flex items-center gap-2 font-medium ms-auto">
+                <span>made by <strong className="text-[#1B133A] dark:text-[#F8F5FF] font-semibold tracking-wide">~SD</strong></span>
+                <span className="inline-block text-[#D9480F] animate-pulse text-sm" role="img" aria-label="love">♥</span>
               </div>
             </footer>
           )}

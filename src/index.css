@@ -28,6 +28,21 @@
   --brand-orange-hover: #C2410C;
   --brand-orange-glow: #F97316;
 
+  /* Semantic UI Color Tokens (Light Theme default) */
+  --color-bg: var(--brand-dusk-day);
+  --color-surface: #FFFFFF;
+  --color-surface-muted: var(--brand-dusk-mid);
+  --color-text-primary: #1B133A;
+  --color-text-secondary: #4C3F78;
+  --color-border: rgba(84, 39, 180, 0.2);
+  --color-brand: var(--brand-violet);
+  --color-brand-accent: var(--brand-violet-accent);
+  --color-cta: var(--brand-orange);
+  --color-focus: var(--brand-violet-accent);
+  --color-success: #059669;
+  --color-warning: #D97706;
+  --color-error: #E11D48;
+
   /* 8-Point Spacing Scale (8, 16, 24, 32, 48) */
   --space-8: 8px;
   --space-16: 16px;
@@ -46,13 +61,64 @@
   --app-safe-right: max(env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px));
 }
 
+.dark {
+  --color-bg: var(--brand-dusk-night);
+  --color-surface: #130E2E;
+  --color-surface-muted: #1B123F;
+  --color-text-primary: var(--brand-dusk-day);
+  --color-text-secondary: #CFC3F7;
+  --color-border: rgba(135, 79, 255, 0.28);
+  --color-brand: var(--brand-violet-accent);
+  --color-focus: #C4B5FD;
+  --color-success: #34D399;
+  --color-warning: #FBBF24;
+  --color-error: #FB7185;
+}
+
 html, body {
   font-family: var(--font-body);
+  background-color: var(--color-bg);
+  color: var(--color-text-primary);
   overflow-x: clip;
   overscroll-behavior-y: contain;
   touch-action: manipulation;
   -webkit-text-size-adjust: 100%;
   -webkit-tap-highlight-color: transparent;
+}
+
+/* Global Button Micro-Interactions (hover lift, tactile press, focus ring & success pulse) */
+button:not(:disabled),
+a[role="button"]:not([aria-disabled="true"]) {
+  transition-property: transform, background-color, border-color, color, box-shadow, opacity;
+  transition-duration: 200ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+button:not(:disabled):active,
+a[role="button"]:not([aria-disabled="true"]):active {
+  transform: scale(0.97);
+}
+
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid var(--brand-violet-accent);
+  outline-offset: 2px;
+}
+
+button[data-state="success"],
+[data-state="success"] {
+  box-shadow: 0 8px 24px -4px rgba(5, 150, 105, 0.35);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  button:not(:disabled),
+  a[role="button"]:not([aria-disabled="true"]) {
+    transition-duration: 1ms;
+  }
+  button:not(:disabled):active,
+  a[role="button"]:not([aria-disabled="true"]):active {
+    transform: none;
+  }
 }
 
 .font-display {

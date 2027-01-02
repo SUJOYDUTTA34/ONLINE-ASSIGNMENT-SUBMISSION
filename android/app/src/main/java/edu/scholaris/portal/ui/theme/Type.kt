@@ -6,36 +6,42 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
+// 2 Brand Fonts: Geometric Display (Space Grotesk pairing) + Clean Body Sans (Plus Jakarta Sans pairing)
 val ScholarisDisplayFont = FontFamily.SansSerif
 val ScholarisBodyFont = FontFamily.SansSerif
+
+// Harmonized 3-Step Brand Display Ratio (124px headline / 30px body / 26px label proportions adapted for Android DP/SP)
+val ScholarisDisplayScaleSp = 48.sp
+val ScholarisBodyScaleSp = 20.sp
+val ScholarisLabelScaleSp = 16.sp
 
 val Typography = Typography(
     displayLarge = TextStyle(
         fontFamily = ScholarisDisplayFont,
         fontWeight = FontWeight.ExtraBold,
-        fontSize = 44.sp,
-        lineHeight = 48.sp,
-        letterSpacing = (-1.0).sp
+        fontSize = ScholarisDisplayScaleSp,
+        lineHeight = 52.sp,
+        letterSpacing = (-1.2).sp
     ),
     headlineLarge = TextStyle(
         fontFamily = ScholarisDisplayFont,
         fontWeight = FontWeight.Bold,
-        fontSize = 28.sp,
-        lineHeight = 34.sp,
-        letterSpacing = (-0.4).sp
+        fontSize = 30.sp,
+        lineHeight = 36.sp,
+        letterSpacing = (-0.5).sp
     ),
     headlineMedium = TextStyle(
         fontFamily = ScholarisDisplayFont,
         fontWeight = FontWeight.Bold,
-        fontSize = 24.sp,
-        lineHeight = 30.sp,
-        letterSpacing = (-0.2).sp
+        fontSize = 26.sp,
+        lineHeight = 32.sp,
+        letterSpacing = (-0.3).sp
     ),
     titleLarge = TextStyle(
         fontFamily = ScholarisDisplayFont,
         fontWeight = FontWeight.SemiBold,
         fontSize = 20.sp,
-        lineHeight = 26.sp,
+        lineHeight = 28.sp,
         letterSpacing = 0.sp
     ),
     titleMedium = TextStyle(
@@ -50,14 +56,14 @@ val Typography = Typography(
         fontWeight = FontWeight.Normal,
         fontSize = 16.sp,
         lineHeight = 24.sp,
-        letterSpacing = 0.25.sp
+        letterSpacing = 0.2.sp
     ),
     bodyMedium = TextStyle(
         fontFamily = ScholarisBodyFont,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 20.sp,
-        letterSpacing = 0.2.sp
+        letterSpacing = 0.15.sp
     ),
     labelLarge = TextStyle(
         fontFamily = ScholarisDisplayFont,
@@ -71,6 +77,6 @@ val Typography = Typography(
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp,
-        letterSpacing = 0.4.sp
+        letterSpacing = 0.3.sp
     )
 )

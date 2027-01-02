@@ -57,9 +57,9 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
   return (
     <nav
       aria-label="Mobile quick navigation"
-      className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border-t border-slate-200 dark:border-slate-800 pb-safe safe-inline shadow-[0_-4px_20px_rgba(15,23,42,0.08)]"
+      className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-[#F8F5FF]/95 dark:bg-[#0B091E]/95 backdrop-blur-md border-t border-[#5427B4]/15 dark:border-[#874FFF]/25 pb-safe safe-inline shadow-[0_-4px_20px_rgba(11,9,30,0.12)]"
     >
-      <div className="grid grid-cols-5 h-16 max-w-xl mx-auto px-1">
+      <div className="grid grid-cols-5 h-16 max-w-xl mx-auto px-2 gap-1">
         {items.map((item) => {
           const Icon = item.icon;
           const isActive =
@@ -72,18 +72,24 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
               type="button"
               aria-current={isActive ? 'page' : undefined}
               onClick={() => onSelectTab(item.id)}
-              className={`flex flex-col items-center justify-center gap-1 rounded-xl my-1 transition-colors cursor-pointer ${
+              className={`flex flex-col items-center justify-center gap-1 rounded-2xl my-1 transition-all duration-200 cursor-pointer hover:-translate-y-0.5 active:scale-[0.95] ${
                 isActive
-                  ? 'text-blue-600 dark:text-blue-400 font-semibold'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                  ? 'text-[#5427B4] dark:text-[#C4B5FD] font-semibold'
+                  : 'text-[#4C3F78]/80 dark:text-[#B8A9E8] hover:text-[#1B133A] dark:hover:text-[#F8F5FF]'
               }`}
             >
               <div
-                className={`px-3 py-1 rounded-full transition-colors ${
-                  isActive ? 'bg-blue-50 dark:bg-blue-950/60' : ''
+                className={`relative px-4 py-1 rounded-full transition-colors duration-200 ${
+                  isActive ? 'bg-[#ECE6FF] dark:bg-[#241054]' : ''
                 }`}
               >
                 <Icon className="w-4.5 h-4.5" />
+                {isActive && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute -top-0.5 end-1 w-1.5 h-1.5 rounded-full bg-[#D9480F]"
+                  />
+                )}
               </div>
               <span className="text-[10px] leading-none truncate max-w-[64px]">
                 {item.label}
@@ -96,9 +102,9 @@ export const MobileBottomNav: React.FC<MobileBottomNavProps> = ({
           id="mobile-bottom-nav-more"
           type="button"
           onClick={onOpenMenu}
-          className="flex flex-col items-center justify-center gap-1 rounded-xl my-1 text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200 transition-colors cursor-pointer"
+          className="flex flex-col items-center justify-center gap-1 rounded-2xl my-1 text-[#4C3F78]/80 dark:text-[#B8A9E8] hover:text-[#1B133A] dark:hover:text-[#F8F5FF] transition-all duration-200 cursor-pointer hover:-translate-y-0.5 active:scale-[0.95]"
         >
-          <div className="px-3 py-1 rounded-full">
+          <div className="px-4 py-1 rounded-full">
             <Menu className="w-4.5 h-4.5" />
           </div>
           <span className="text-[10px] leading-none">More</span>

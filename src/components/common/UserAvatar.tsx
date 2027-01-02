@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { User as UserIcon } from 'lucide-react';
 
 interface UserAvatarProps {
@@ -6,6 +6,7 @@ interface UserAvatarProps {
   name?: string;
   className?: string;
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
+  decorative?: boolean;
 }
 
 export const UserAvatar: React.FC<UserAvatarProps> = ({
@@ -13,10 +14,14 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
   name = 'User',
   className = '',
   size = 'md',
+  decorative = false,
 }) => {
   const [hasError, setHasError] = useState(false);
 
-  // Derive initials
+  useEffect(() => {
+    setHasError(false);
+  }, [src]);
+
   const initials = name
     .split(' ')
     .filter(Boolean)
@@ -35,10 +40,13 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
   if (!src || hasError) {
     return (
       <div
-        className={`rounded-full bg-gradient-to-tr from-blue-600 to-indigo-600 text-white flex items-center justify-center shrink-0 select-none shadow-xs font-semibold ${sizeClasses[size]} ${className}`}
-        title={name}
+        role={decorative ? undefined : 'img'}
+        aria-label={decorative ? undefined : `${name} avatar`}
+        aria-hidden={decorative || undefined}
+        className={`aspect-square rounded-full bg-gradient-to-tr from-[#5427B4] to-[#874FFF] text-white flex items-center justify-center shrink-0 select-none shadow-xs font-semibold ${sizeClasses[size]} ${className}`}
+        title={decorative ? undefined : name}
       >
-        {initials || <UserIcon className="w-1/2 h-1/2" />}
+        {initials || <UserIcon className="w-1/2 h-1/2" aria-hidden="true" />}
       </div>
     );
   }
@@ -46,9 +54,11 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
   return (
     <img
       src={src}
-      alt={name}
+      alt={decorative ? '' : name}
+      aria-hidden={decorative || undefined}
+      decoding="async"
       onError={() => setHasError(true)}
-      className={`rounded-full object-cover shrink-0 ${sizeClasses[size]} ${className}`}
+      className={`aspect-square rounded-full object-cover object-center shrink-0 ${sizeClasses[size]} ${className}`}
       referrerPolicy="no-referrer"
     />
   );

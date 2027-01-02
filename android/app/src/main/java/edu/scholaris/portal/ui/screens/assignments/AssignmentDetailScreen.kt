@@ -39,6 +39,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -62,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import edu.scholaris.portal.data.api.AssignmentDto
 import edu.scholaris.portal.ui.animation.ScholarisAnimatedOutlinedButton
+import edu.scholaris.portal.ui.animation.ScholarisCtaButton
 import edu.scholaris.portal.ui.animation.ScholarisShinyButton
 import edu.scholaris.portal.ui.components.AttachmentBottomSheet
 import edu.scholaris.portal.ui.components.OcrScannerDialog
@@ -259,10 +261,10 @@ fun AssignmentDetailScreen(
                         Text("Submitted: ${sub.effectiveSubmittedAt.take(19).replace("T", " ")}", fontSize = 11.sp, color = ScholarisTextSecondary)
 
                         if (sub.marksValue != null || sub.grade != null) {
-                            Surface(shape = RoundedCornerShape(12.dp), color = Color.White, border = BorderStroke(1.dp, ScholarisBorder)) {
+                            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surface, border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)) {
                                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.Grade, contentDescription = null, tint = ScholarisPrimary, modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Default.Grade, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp))
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text(
                                             text = "Grade: ${sub.marksValue?.toInt() ?: 0}/${sub.grade?.maxMarks?.toInt() ?: assignment.maxMarks} (${sub.grade?.percentage?.toInt() ?: 0}%)",
@@ -271,7 +273,7 @@ fun AssignmentDetailScreen(
                                         )
                                     }
                                     if (!sub.effectiveFeedback.isNullOrBlank()) {
-                                        Text("Feedback: ${sub.effectiveFeedback}", fontSize = 12.sp, color = ScholarisTextPrimary)
+                                        Text("Feedback: ${sub.effectiveFeedback}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)
                                     }
                                 }
                             }
@@ -382,10 +384,14 @@ fun AssignmentDetailScreen(
                             Text(viewModel.noticeMessage.orEmpty(), color = ScholarisSuccessDark, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         }
 
-                        ScholarisShinyButton(
+                        ScholarisCtaButton(
                             text = if (viewModel.isSubmitting) "Uploading & Signing Receipt..." else "Submit Work Now",
                             isLoading = viewModel.isSubmitting,
-                            enabled = viewModel.selectedFileUri != null || viewModel.submissionUrl.isNotBlank(),
+                            isSuccess = !viewModel.isSubmitting &&
+                                viewModel.errorMessage.isNullOrBlank() &&
+                                (viewModel.noticeMessage?.contains("submitted", ignoreCase = true) == true),
+                            successText = "Submitted",
+                            enabled = !viewModel.isSubmitting && (viewModel.selectedFileUri != null || viewModel.submissionUrl.isNotBlank()),
                             onClick = { viewModel.submitWork(assignment) }
                         )
                     }

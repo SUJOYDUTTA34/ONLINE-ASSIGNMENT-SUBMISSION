@@ -14,8 +14,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -30,10 +33,12 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -49,18 +54,26 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import edu.scholaris.portal.data.api.AssignmentDto
+import edu.scholaris.portal.ui.animation.ScholarisCtaButton
 import edu.scholaris.portal.ui.animation.StaggeredEntrance
 import edu.scholaris.portal.ui.animation.bounceClick
 import edu.scholaris.portal.ui.components.BottomTab
 import edu.scholaris.portal.ui.components.CourseCarousel
+import edu.scholaris.portal.ui.components.Scholaris3DGlassHeroCard
 import edu.scholaris.portal.ui.components.ScholarisAvatar
+import edu.scholaris.portal.ui.components.ScholarisNightToDayBridge
 import edu.scholaris.portal.ui.components.SkeletonDashboardList
 import edu.scholaris.portal.ui.components.SwipeableAssignmentCard
 import edu.scholaris.portal.ui.theme.ScholarisAccent
 import edu.scholaris.portal.ui.theme.ScholarisCardBorder
+import edu.scholaris.portal.ui.theme.ScholarisDuskNight
+import edu.scholaris.portal.ui.theme.ScholarisOrangeCta
 import edu.scholaris.portal.ui.theme.ScholarisPendingBadge
 import edu.scholaris.portal.ui.theme.ScholarisPendingText
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
+import edu.scholaris.portal.ui.theme.ScholarisSpace16
+import edu.scholaris.portal.ui.theme.ScholarisSpace24
+import edu.scholaris.portal.ui.theme.ScholarisSpace8
 import edu.scholaris.portal.ui.theme.ScholarisSuccess
 import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
 import edu.scholaris.portal.ui.theme.ScholarisSurface
@@ -113,107 +126,122 @@ fun DashboardScreen(
         return
     }
 
+    val listState = rememberLazyListState()
+    val scrollDayProgress by remember {
+        derivedStateOf {
+            val raw = (listState.firstVisibleItemIndex * 240f + listState.firstVisibleItemScrollOffset) / 520f
+            raw.coerceIn(0f, 1f)
+        }
+    }
+    val pendingCount = viewModel.assignments.count { submissionsMap[it.id] == null }
+
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(bottom = ScholarisSpace32),
+        verticalArrangement = Arrangement.spacedBy(ScholarisSpace16)
     ) {
-        // Greeting & GPA Hero Banner with real Avatar Photo / Scholaris Emblem
+        // Flat Leading-Aligned Greeting Header (01 + 05: Flat section, avoid double hero card)
         item {
             StaggeredEntrance(index = 0) {
-                Box(
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(
-                            Brush.linearGradient(
-                                listOf(ScholarisPrimary, ScholarisAccent, Color(0xFF6366F1))
-                            )
-                        )
-                        .padding(18.dp)
+                        .padding(horizontal = ScholarisSpace16, vertical = ScholarisSpace8),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                ScholarisAvatar(
-                                    name = user?.name,
-                                    avatarUrlOrBase64 = user?.avatarUrl,
-                                    size = 52.dp
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column {
-                                    Text(
-                                        text = "Hello, ${user?.name?.split(" ")?.firstOrNull() ?: "Student"}",
-                                        color = Color.White,
-                                        fontSize = 20.sp,
-                                        fontWeight = FontWeight.ExtraBold
-                                    )
-                                    Text(
-                                        text = "${user?.studentIdNumber ?: "Student"} • Sem ${user?.semester ?: 1}",
-                                        color = Color.White.copy(alpha = 0.85f),
-                                        fontSize = 12.sp
-                                    )
-                                }
-                            }
-
-                            Surface(
-                                shape = RoundedCornerShape(14.dp),
-                                color = Color.White.copy(alpha = 0.2f),
-                                modifier = Modifier.bounceClick { showGradesSheet = true }
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Text(
-                                        text = gpa10?.let { String.format("%.2f GPA", it) } ?: "-- GPA",
-                                        color = Color.White,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 13.sp,
-                                        textAlign = TextAlign.Center
-                                    )
-                                    Text(
-                                        text = avgPct?.let { "${it.toInt()}% Avg" } ?: "View Grades",
-                                        color = Color.White.copy(alpha = 0.85f),
-                                        fontSize = 10.sp,
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
-                            }
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        ScholarisAvatar(
+                            name = user?.name,
+                            avatarUrlOrBase64 = user?.avatarUrl,
+                            size = 48.dp
+                        )
+                        Spacer(modifier = Modifier.width(ScholarisSpace16))
+                        Column {
+                            Text(
+                                text = "Hi, ${user?.name?.split(" ")?.firstOrNull() ?: "Student"}",
+                                color = MaterialTheme.colorScheme.onBackground,
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = "${user?.studentIdNumber ?: "Student"} · Sem ${user?.semester ?: 1}",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
                         }
+                    }
 
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        val pendingCount = viewModel.assignments.count { submissionsMap[it.id] == null }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    Surface(
+                        shape = RoundedCornerShape(ScholarisSpace16),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.bounceClick { showGradesSheet = true }
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = ScholarisSpace16, vertical = ScholarisSpace8),
+                            horizontalAlignment = Alignment.End
                         ) {
-                            HeroMetricPill("Courses", "${enrolledCourses.size}", Modifier.weight(1f))
-                            HeroMetricPill("Pending", "$pendingCount", Modifier.weight(1f))
-                            HeroMetricPill("Submitted", "${mySubmissions.size}", Modifier.weight(1f))
-                            HeroMetricPill("Graded", "${gradedSubmissions.size}", Modifier.weight(1f))
+                            Text(
+                                text = gpa10?.let { String.format("%.2f GPA", it) } ?: "-- GPA",
+                                color = MaterialTheme.colorScheme.primary,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 13.sp
+                            )
+                            Text(
+                                text = avgPct?.let { "${it.toInt()}% Avg" } ?: "Grades",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 11.sp
+                            )
                         }
                     }
                 }
             }
         }
 
-        // Quick Action Row
+        // Single Featured Interactive 3D Glass Hero Card + Primary CTA + Night-to-Day Horizon
         item {
             StaggeredEntrance(index = 1) {
+                Column(
+                    modifier = Modifier.padding(horizontal = ScholarisSpace16),
+                    verticalArrangement = Arrangement.spacedBy(ScholarisSpace16)
+                ) {
+                    Scholaris3DGlassHeroCard(
+                        title = "Student Vault 3D",
+                        subtitle = "SHA-256 Verified Ledger",
+                        badgeText = if (pendingCount > 0) "$pendingCount Due" else "Synced",
+                        primaryMetricLabel = "Submitted Work",
+                        primaryMetricValue = "${mySubmissions.size}",
+                        secondaryMetricLabel = "Courses / Graded",
+                        secondaryMetricValue = "${enrolledCourses.size} / ${gradedSubmissions.size}",
+                        footerLabel = "${viewModel.assignments.size} Published Tasks",
+                        dayProgress = scrollDayProgress
+                    )
+                    ScholarisNightToDayBridge(
+                        dayProgress = scrollDayProgress,
+                        title = "Night Deadlines to Daytime Grades",
+                        subtitle = "Scroll workspace to shift ambient sky"
+                    )
+                    ScholarisCtaButton(
+                        text = if (pendingCount > 0) "Quick Submit ($pendingCount Due)" else "Submit Coursework",
+                        onClick = { onNavigateTab(BottomTab.TASKS) },
+                        leadingIcon = { Icon(Icons.Default.UploadFile, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) }
+                    )
+                }
+            }
+        }
+
+        // Quick Action Row
+        item {
+            StaggeredEntrance(index = 2) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        .padding(horizontal = ScholarisSpace16),
+                    horizontalArrangement = Arrangement.spacedBy(ScholarisSpace8)
                 ) {
-                    QuickActionTile("Submit Task", Icons.Default.UploadFile, Modifier.weight(1f)) {
+                    QuickActionTile("Submit Task", Icons.Default.UploadFile, Modifier.weight(1f), isPrimaryCta = true) {
                         onNavigateTab(BottomTab.TASKS)
                     }
                     QuickActionTile("Courses", Icons.Default.LibraryBooks, Modifier.weight(1f)) {
@@ -387,22 +415,34 @@ private fun QuickActionTile(
     label: String,
     icon: ImageVector,
     modifier: Modifier = Modifier,
+    isPrimaryCta: Boolean = false,
     onClick: () -> Unit
 ) {
     Surface(
         modifier = modifier.bounceClick { onClick() },
-        shape = RoundedCornerShape(16.dp),
-        color = ScholarisSurface,
-        border = BorderStroke(1.dp, ScholarisCardBorder),
-        shadowElevation = 2.dp
+        shape = RoundedCornerShape(ScholarisSpace16),
+        color = if (isPrimaryCta) ScholarisOrangeCta else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, if (isPrimaryCta) ScholarisOrangeCta else MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = if (isPrimaryCta) 4.dp else 2.dp
     ) {
         Column(
-            modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp),
+            modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Icon(icon, contentDescription = label, tint = ScholarisPrimary, modifier = Modifier.size(22.dp))
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = ScholarisTextPrimary, textAlign = TextAlign.Center)
+            Icon(
+                icon,
+                contentDescription = label,
+                tint = if (isPrimaryCta) Color.White else MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp)
+            )
+            Spacer(modifier = Modifier.height(ScholarisSpace8))
+            Text(
+                label,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (isPrimaryCta) Color.White else MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Center
+            )
         }
     }
 }
@@ -417,16 +457,18 @@ fun StudentGradesBreakdownSheet(
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        containerColor = ScholarisSurface,
+        containerColor = MaterialTheme.colorScheme.surface,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = ScholarisSpace16, vertical = ScholarisSpace8),
+            verticalArrangement = Arrangement.spacedBy(ScholarisSpace16)
         ) {
-            Text("Academic Grades & Performance", fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = ScholarisTextPrimary)
+            Text("Grades & Performance", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
 
             Surface(
                 shape = RoundedCornerShape(16.dp),
@@ -465,25 +507,25 @@ fun StudentGradesBreakdownSheet(
                         val max = sub.grade?.maxMarks ?: 100.0
                         val pct = sub.grade?.percentage ?: if (marks != null && max > 0) (marks / max) * 100.0 else 0.0
                         Card(
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color.White),
-                            border = BorderStroke(1.dp, ScholarisCardBorder),
+                            shape = RoundedCornerShape(ScholarisSpace16),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Column(modifier = Modifier.padding(ScholarisSpace16), verticalArrangement = Arrangement.spacedBy(ScholarisSpace8)) {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text("${sub.courseCode} • ${sub.assignmentTitle}", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = ScholarisTextPrimary, modifier = Modifier.weight(1f))
+                                    Text("${sub.courseCode} • ${sub.assignmentTitle}", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
                                     Text(
                                         text = if (marks != null) "${marks.toInt()}/${max.toInt()}" else sub.status.uppercase(),
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = if (marks != null) ScholarisSuccessDark else ScholarisPrimary
+                                        color = if (marks != null) ScholarisSuccessDark else MaterialTheme.colorScheme.primary
                                     )
                                 }
                                 if (marks != null) {
                                     LinearProgressIndicator(
                                         progress = { (pct / 100.0).toFloat().coerceIn(0f, 1f) },
                                         color = ScholarisSuccessDark,
-                                        trackColor = ScholarisSurfaceVariant,
+                                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(6.dp)
@@ -491,7 +533,7 @@ fun StudentGradesBreakdownSheet(
                                     )
                                 }
                                 if (!sub.effectiveFeedback.isNullOrBlank()) {
-                                    Text("Feedback: ${sub.effectiveFeedback}", fontSize = 12.sp, color = ScholarisTextSecondary)
+                                    Text("Feedback: ${sub.effectiveFeedback}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }

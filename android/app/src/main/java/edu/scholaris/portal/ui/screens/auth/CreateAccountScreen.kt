@@ -97,6 +97,9 @@ import edu.scholaris.portal.ui.theme.ScholarisError
 import edu.scholaris.portal.ui.theme.ScholarisOrangeCta
 import edu.scholaris.portal.ui.theme.ScholarisOrangeCtaPressed
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
+import edu.scholaris.portal.ui.theme.ScholarisSpace16
+import edu.scholaris.portal.ui.theme.ScholarisSpace24
+import edu.scholaris.portal.ui.theme.ScholarisSpace8
 import edu.scholaris.portal.ui.theme.ScholarisSuccess
 import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
 import edu.scholaris.portal.ui.theme.ScholarisSurface
@@ -147,13 +150,13 @@ fun CreateAccountScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 22.dp, vertical = 18.dp),
+                .padding(horizontal = ScholarisSpace24, vertical = ScholarisSpace16),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             StaggeredEntrance(index = 0) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    ScholarisLogoHeader(size = 70.dp)
-                    Spacer(modifier = Modifier.height(12.dp))
+                    ScholarisLogoHeader(size = 72.dp)
+                    Spacer(modifier = Modifier.height(ScholarisSpace16))
                     Text(
                         text = "Create Scholaris Account",
                         style = MaterialTheme.typography.headlineMedium,
@@ -161,7 +164,7 @@ fun CreateAccountScreen(
                         fontWeight = FontWeight.ExtraBold,
                         textAlign = TextAlign.Center
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(ScholarisSpace8))
                     Text(
                         text = "Step ${viewModel.currentStep} of 2 • ${
                             if (viewModel.currentStep == 1) "Identity & Department" else "Academic Credentials & Security"

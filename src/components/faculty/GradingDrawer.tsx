@@ -145,26 +145,26 @@ export const GradingDrawer: React.FC<GradingDrawerProps> = ({
   };
 
   return (
-    <div id="grading-drawer-backdrop" className="fixed inset-0 z-50 flex justify-end bg-slate-950/60 backdrop-blur-xs">
+    <div id="grading-drawer-backdrop" className="fixed inset-0 z-50 flex justify-end bg-[#0B091E]/70 backdrop-blur-xs">
       <div
         id="grading-drawer-panel"
-        className="w-full max-w-xl bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 h-full shadow-2xl flex flex-col animate-in slide-in-from-right duration-200"
+        className="w-full max-w-xl bg-white dark:bg-[#130E2E] border-s border-[#5427B4]/20 dark:border-[#874FFF]/30 h-full shadow-2xl flex flex-col pt-safe pb-safe animate-in slide-in-from-right duration-200"
       >
         {/* Drawer Header */}
-        <div className="p-6 border-b border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/40 flex items-start justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-purple-600/10 text-purple-600 flex items-center justify-center font-bold">
+        <div className="p-6 border-b border-[#5427B4]/15 dark:border-[#874FFF]/20 bg-[#F8F5FF]/70 dark:bg-[#181236] flex items-start justify-between">
+          <div className="flex items-center gap-4">
+            <div className="w-10 h-10 rounded-xl bg-[#ECE6FF] dark:bg-[#241054] text-[#5427B4] dark:text-[#C4B5FD] flex items-center justify-center font-bold">
               <Award className="w-6 h-6" />
             </div>
             <div>
-              <span className="text-[10px] font-bold uppercase tracking-wider text-purple-600 dark:text-purple-400">
-                Evaluation & Feedback Studio
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#5427B4] dark:text-[#C4B5FD]">
+                Evaluation Studio
               </span>
-              <h2 className="text-base font-bold text-slate-900 dark:text-white">
+              <h2 className="font-display text-base font-bold text-[#1B133A] dark:text-[#F8F5FF]">
                 Grade: {submission.studentName}
               </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                ID: <span className="font-mono">{submission.studentIdNumber}</span> • {submission.courseCode}
+              <p className="text-xs text-[#4C3F78] dark:text-[#CFC3F7]">
+                ID: <span className="font-mono">{submission.studentIdNumber}</span> · {submission.courseCode}
               </p>
             </div>
           </div>
@@ -188,23 +188,23 @@ export const GradingDrawer: React.FC<GradingDrawerProps> = ({
           {/* Submission Info Box */}
           <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700 space-y-3">
             <div className="flex items-center justify-between">
-              <span className="font-bold text-slate-800 dark:text-slate-200">
+              <span className="font-bold text-[#1B133A] dark:text-[#F8F5FF]">
                 {submission.assignmentTitle}
               </span>
-              <span className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300">
+              <span className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded bg-[#ECE6FF] dark:bg-[#241054] text-[#5427B4] dark:text-[#C4B5FD]">
                 v{submission.version}
               </span>
             </div>
 
-            <div className="flex items-center justify-between text-slate-500 dark:text-slate-400 pt-2 border-t border-slate-200/60 dark:border-slate-700/60">
+            <div className="flex items-center justify-between text-[#4C3F78] dark:text-[#CFC3F7] pt-2 border-t border-[#5427B4]/15 dark:border-[#874FFF]/20">
               <div className="flex items-center gap-2">
-                <FileText className="w-4 h-4 text-blue-500" />
-                <span className="font-medium text-slate-800 dark:text-slate-200 truncate max-w-[200px]">
+                <FileText className="w-4 h-4 text-[#5427B4] dark:text-[#C4B5FD]" />
+                <span className="font-medium text-[#1B133A] dark:text-[#F8F5FF] truncate max-w-[200px]">
                   {submission.fileName}
                 </span>
                 <span>({submission.fileSize})</span>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-2">
                 {(submission.fileKey || submission.storedFileName) && (
                   <a
                     href={getAuthenticatedFileUrl('preview', submission.fileKey || submission.storedFileName || '')}
@@ -220,15 +220,15 @@ export const GradingDrawer: React.FC<GradingDrawerProps> = ({
                         );
                       }
                     }}
-                    className="p-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300"
+                    className="p-2 rounded-lg bg-white dark:bg-[#130E2E] border border-[#5427B4]/20 dark:border-[#874FFF]/30 hover:bg-[#ECE6FF] dark:hover:bg-[#241054] text-[#35177A] dark:text-[#E5DAFF]"
                     title="Open Secure Preview"
                   >
-                    <FileText className="w-3.5 h-3.5 text-red-500" />
+                    <FileText className="w-3.5 h-3.5 text-[#D9480F]" />
                   </a>
                 )}
                 <button
                   onClick={handleDownloadStudentFile}
-                  className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-blue-600 dark:text-blue-400 flex items-center gap-1 font-semibold"
+                  className="px-4 py-1.5 rounded-lg bg-white dark:bg-[#130E2E] border border-[#5427B4]/20 dark:border-[#874FFF]/30 hover:bg-[#ECE6FF] dark:hover:bg-[#241054] text-[#5427B4] dark:text-[#C4B5FD] flex items-center gap-1.5 font-semibold cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5" />
                   Download
@@ -322,8 +322,8 @@ export const GradingDrawer: React.FC<GradingDrawerProps> = ({
 
             {/* Student Feedback */}
             <div>
-              <label className="block font-semibold text-slate-700 dark:text-slate-300 mb-1 flex items-center gap-1.5">
-                <MessageSquare className="w-3.5 h-3.5 text-blue-500" />
+              <label className="block font-semibold text-[#1B133A] dark:text-[#F8F5FF] mb-1 flex items-center gap-2">
+                <MessageSquare className="w-3.5 h-3.5 text-[#5427B4] dark:text-[#C4B5FD]" />
                 <span>Student Feedback & Evaluation Notes *</span>
               </label>
               <textarea
@@ -358,10 +358,10 @@ export const GradingDrawer: React.FC<GradingDrawerProps> = ({
         </div>
 
         {/* Drawer Footer Actions */}
-        <div className="p-6 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between bg-slate-50/50 dark:bg-slate-800/40">
+        <div className="p-6 border-t border-[#5427B4]/15 dark:border-[#874FFF]/20 flex items-center justify-between bg-[#F8F5FF]/70 dark:bg-[#181236]">
           <button
             onClick={onClose}
-            className="px-4 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 font-medium"
+            className="px-4 py-2 rounded-xl border border-[#5427B4]/25 dark:border-[#874FFF]/35 text-[#35177A] dark:text-[#E5DAFF] font-semibold cursor-pointer"
           >
             Cancel
           </button>
@@ -370,7 +370,7 @@ export const GradingDrawer: React.FC<GradingDrawerProps> = ({
             id="save-grade-btn"
             onClick={handleSave}
             disabled={isSaving}
-            className="px-5 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-semibold text-xs shadow-md shadow-purple-600/20 flex items-center gap-2"
+            className="px-6 py-2 rounded-xl bg-[#D9480F] hover:bg-[#C2410C] text-white font-semibold text-xs shadow-md shadow-orange-600/20 flex items-center gap-2 cursor-pointer"
           >
             {isSaving ? 'Recording...' : 'Publish Grade & Feedback'}
             <CheckCircle2 className="w-4 h-4" />

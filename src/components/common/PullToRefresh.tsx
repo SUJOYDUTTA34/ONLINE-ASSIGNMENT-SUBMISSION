@@ -85,9 +85,9 @@ export const PullToRefresh: React.FC<PullToRefreshProps> = ({
         aria-live="polite"
       >
         {activeHeight > 8 && (
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-700 text-[11px] font-semibold text-slate-600 dark:text-slate-300 shadow-xs">
+          <div className="inline-flex items-center gap-2 px-4 py-1 rounded-full bg-[#F8F5FF]/95 dark:bg-[#130E2E]/95 border border-[#5427B4]/25 dark:border-[#874FFF]/35 text-[11px] font-semibold text-[#35177A] dark:text-[#E5DAFF] shadow-xs">
             <RefreshCw
-              className={`w-3.5 h-3.5 text-blue-600 dark:text-blue-400 transition-transform ${
+              className={`w-3.5 h-3.5 text-[#5427B4] dark:text-[#C4B5FD] transition-transform ${
                 refreshing ? 'animate-spin' : readyToTrigger ? 'rotate-180' : ''
               }`}
             />

@@ -7,6 +7,7 @@ import { playAudioEffect } from '../../lib/audio';
 import { openFileUrl, downloadPortalFile } from '../../lib/mobile';
 import { Course, Assignment } from '../../types';
 import { AddCourseModal } from '../common/AddCourseModal';
+import { ShinyButton } from '@/components/ui/shiny-button';
 import {
   BookOpen,
   Search,
@@ -129,52 +130,40 @@ export const StudentCourses: React.FC<StudentCoursesProps> = ({
 
   return (
     <div id="student-courses-view" className="space-y-6">
-      {/* Header Banner */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-gradient-to-r from-blue-900 via-indigo-900 to-slate-900 rounded-2xl p-6 text-white shadow-lg">
+      {/* Flat Page Header (03 Short Title + 05 No Redundant Hero Card + 60-30-10 Orange CTA) */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#5427B4]/15 dark:border-[#874FFF]/20">
         <div>
-          <div className="flex items-center gap-2 mb-2">
-            <span className="px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 text-xs font-semibold border border-blue-400/30">
-              Spring 2026 Academic Term
-            </span>
-          </div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">My Enrolled Courses</h1>
-          <p className="text-sm text-slate-300 mt-1">
-            Access course materials, syllabi, elective enrollment, and submit coursework.
+          <h1 className="font-display text-2xl font-bold tracking-tight text-[#1B133A] dark:text-[#F8F5FF]">
+            Enrolled Courses
+          </h1>
+          <p className="text-xs text-[#4C3F78] dark:text-[#CFC3F7] mt-1">
+            Materials, syllabi, elective enrollment, and coursework status ({studentCourses.length} courses · {totalCredits} credits)
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <button
+        <div className="flex flex-wrap items-center gap-4">
+          <ShinyButton
+            variant="cta"
+            size="md"
             onClick={() => setIsAddCourseModalOpen(true)}
-            className="px-4 py-2.5 rounded-xl bg-blue-500 hover:bg-blue-600 text-white font-bold text-xs flex items-center gap-2 shadow-md transition-colors cursor-pointer"
+            icon={<PlusCircle className="w-4 h-4" />}
           >
-            <PlusCircle className="w-4 h-4" />
-            <span>Enroll in Elective</span>
-          </button>
-
-          <div className="flex items-center gap-3 bg-white/10 backdrop-blur-md px-4 py-2.5 rounded-xl border border-white/10 shrink-0">
-            <GraduationCap className="w-6 h-6 text-blue-300" />
-            <div>
-              <p className="text-[10px] text-slate-300">Registered Load</p>
-              <p className="text-sm font-bold text-white">
-                {studentCourses.length} Courses <span className="text-xs font-normal text-slate-400">({totalCredits} Cr)</span>
-              </p>
-            </div>
-          </div>
+            Enroll in Elective
+          </ShinyButton>
         </div>
       </div>
 
       {/* Filter & Search Toolbar */}
-      <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs">
+      <div className="flex flex-col sm:flex-row gap-4 items-stretch sm:items-center justify-between bg-white dark:bg-[#130E2E] p-4 rounded-2xl border border-[#5427B4]/20 dark:border-[#874FFF]/30 shadow-xs">
         <div className="relative flex-1">
-          <Search className="absolute start-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+          <Search className="absolute start-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#5427B4] dark:text-[#C4B5FD]" />
           <input
             id="courses-search-input"
             type="text"
-            placeholder="Search by course code, title, or instructor name..."
+            placeholder="Search by course code, title, or instructor..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full ps-9 pe-4 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full ps-9 pe-4 py-2 text-xs rounded-xl border border-[#5427B4]/20 dark:border-[#874FFF]/30 bg-[#F8F5FF] dark:bg-[#1B123F] text-[#1B133A] dark:text-[#F8F5FF] focus:outline-none focus:ring-2 focus:ring-[#874FFF]"
           />
         </div>
 
@@ -183,7 +172,7 @@ export const StudentCourses: React.FC<StudentCoursesProps> = ({
             id="courses-dept-filter"
             value={selectedDept}
             onChange={(e) => setSelectedDept(e.target.value)}
-            className="px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="px-4 py-2 text-xs rounded-xl border border-[#5427B4]/20 dark:border-[#874FFF]/30 bg-[#F8F5FF] dark:bg-[#1B123F] text-[#1B133A] dark:text-[#F8F5FF] focus:outline-none focus:ring-2 focus:ring-[#874FFF]"
           >
             <option value="ALL">All Departments</option>
             {departments.map((dept) => (
@@ -197,17 +186,17 @@ export const StudentCourses: React.FC<StudentCoursesProps> = ({
 
       {/* Course Cards Grid */}
       {filteredCourses.length === 0 ? (
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-12 text-center">
-          <div className="w-12 h-12 rounded-full bg-blue-50 dark:bg-blue-950 flex items-center justify-center mx-auto text-blue-600 mb-3">
+        <div className="bg-white dark:bg-[#130E2E] rounded-2xl border border-[#5427B4]/20 dark:border-[#874FFF]/30 p-8 text-center">
+          <div className="w-12 h-12 rounded-full bg-[#ECE6FF] dark:bg-[#241054] flex items-center justify-center mx-auto text-[#5427B4] dark:text-[#C4B5FD] mb-4">
             <BookOpen className="w-6 h-6" />
           </div>
-          <h3 className="text-base font-semibold text-slate-900 dark:text-white">No courses match your search</h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto mt-1">
+          <h3 className="font-display text-base font-bold text-[#1B133A] dark:text-[#F8F5FF]">No courses match your search</h3>
+          <p className="text-xs text-[#4C3F78] dark:text-[#CFC3F7] max-w-sm mx-auto mt-1">
             Try adjusting your search criteria or filter options to view enrolled courses.
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
           {filteredCourses.map((course) => {
             const courseAssignments = allAssignments.filter((a) => a.courseId === course.id);
             const courseSubmissions = allSubmissions.filter((s) => s.courseId === course.id);
@@ -217,40 +206,40 @@ export const StudentCourses: React.FC<StudentCoursesProps> = ({
               <div
                 key={course.id}
                 id={`course-card-${course.id}`}
-                className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs hover:shadow-md hover:border-blue-400 dark:hover:border-blue-700 transition-all flex flex-col justify-between overflow-hidden"
+                className="bg-white dark:bg-[#130E2E] rounded-2xl border border-[#5427B4]/20 dark:border-[#874FFF]/30 shadow-xs hover:shadow-md hover:border-[#874FFF] transition-all flex flex-col justify-between overflow-hidden"
               >
-                <div className="p-5">
-                  <div className="flex items-center justify-between gap-2 mb-3">
-                    <span className="text-xs font-bold px-2.5 py-1 rounded-lg bg-blue-50 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-900">
+                <div className="p-6">
+                  <div className="flex items-center justify-between gap-2 mb-4">
+                    <span className="text-xs font-bold px-2 py-1 rounded-lg bg-[#ECE6FF] dark:bg-[#241054] text-[#5427B4] dark:text-[#C4B5FD] border border-[#5427B4]/20 dark:border-[#874FFF]/35">
                       {course.code || course.courseCode}
                     </span>
-                    <span className="text-xs font-semibold text-slate-500 dark:text-slate-400 bg-slate-100 dark:bg-slate-800 px-2.5 py-0.5 rounded-full">
+                    <span className="text-xs font-semibold text-[#4C3F78] dark:text-[#CFC3F7] bg-[#F8F5FF] dark:bg-[#1B123F] px-2 py-0.5 rounded-full">
                       {course.credits} Credits
                     </span>
                   </div>
 
-                  <h3 className="text-base font-bold text-slate-900 dark:text-white line-clamp-1 mb-1.5">
+                  <h3 className="font-display text-base font-bold text-[#1B133A] dark:text-[#F8F5FF] line-clamp-1 mb-2">
                     {course.title || course.courseName}
                   </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 line-clamp-2 leading-relaxed mb-4">
+                  <p className="text-xs text-[#4C3F78] dark:text-[#CFC3F7] line-clamp-2 leading-relaxed mb-4">
                     {course.description || 'Comprehensive curriculum covering foundational concepts and applied laboratory coursework.'}
                   </p>
 
-                  <div className="space-y-2 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs">
-                    <div className="flex items-center justify-between text-slate-600 dark:text-slate-300">
-                      <span className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+                  <div className="space-y-2 pt-4 border-t border-[#5427B4]/15 dark:border-[#874FFF]/20 text-xs">
+                    <div className="flex items-center justify-between text-[#4C3F78] dark:text-[#CFC3F7]">
+                      <span className="flex items-center gap-2">
                         <Users className="w-3.5 h-3.5" /> Instructor:
                       </span>
-                      <span className="font-semibold text-slate-900 dark:text-white truncate max-w-[160px]">
+                      <span className="font-semibold text-[#1B133A] dark:text-[#F8F5FF] truncate max-w-[160px]">
                         {course.facultyName}
                       </span>
                     </div>
 
-                    <div className="flex items-center justify-between text-slate-600 dark:text-slate-300">
-                      <span className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+                    <div className="flex items-center justify-between text-[#4C3F78] dark:text-[#CFC3F7]">
+                      <span className="flex items-center gap-2">
                         <FileText className="w-3.5 h-3.5" /> Assignments:
                       </span>
-                      <span className="font-semibold text-blue-600 dark:text-blue-400">
+                      <span className="font-semibold text-[#5427B4] dark:text-[#C4B5FD]">
                         {activeAssignments.length} Active / {courseSubmissions.length} Submitted
                       </span>
                     </div>

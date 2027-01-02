@@ -773,21 +773,21 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
                     id="post-submit-evaluator-card"
                     className="pt-2 border-t border-neutral-200/70 dark:border-neutral-800"
                   >
-                    <div className="p-3 rounded-xl bg-blue-50/90 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/70 flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-8 h-8 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
+                    <div className="p-4 rounded-xl bg-[#ECE6FF]/85 dark:bg-[#241054]/70 border border-[#5427B4]/25 dark:border-[#874FFF]/35 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <div className="w-8 h-8 rounded-lg bg-[#5427B4] text-white flex items-center justify-center shrink-0">
                           <GraduationCap className="w-4 h-4" />
                         </div>
                         <div className="min-w-0">
-                          <span className="block text-[9px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">
+                          <span className="block text-[9px] font-bold uppercase tracking-wider text-[#5427B4] dark:text-[#C4B5FD]">
                             Assigned Reviewing Faculty (Evaluator)
                           </span>
-                          <p className="text-xs font-bold text-neutral-900 dark:text-white truncate">
+                          <p className="text-xs font-bold text-[#1B133A] dark:text-[#F8F5FF] truncate">
                             {assignedEvaluator.names.join(', ') || assignedEvaluator.primaryName}
                           </p>
                         </div>
                       </div>
-                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white dark:bg-neutral-900 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 shrink-0">
+                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-white dark:bg-[#130E2E] text-[#5427B4] dark:text-[#C4B5FD] border border-[#5427B4]/25 dark:border-[#874FFF]/35 shrink-0">
                         {assignedEvaluator.departmentName || assignment.courseCode}
                       </span>
                     </div>
@@ -935,10 +935,10 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
                         onDragLeave={handleDragLeave}
                         onDrop={handleDrop}
                         onClick={() => fileInputRef.current?.click()}
-                        className={`border-2 border-dashed rounded-2xl p-4 sm:p-7 text-center transition-all cursor-pointer ${
+                        className={`border-2 border-dashed rounded-2xl p-4 sm:p-6 text-center transition-all cursor-pointer ${
                           isDragging
-                            ? 'border-blue-500 bg-blue-50/50 dark:bg-blue-950/20 scale-[1.01]'
-                            : 'border-neutral-200 dark:border-neutral-700 hover:border-neutral-400 dark:hover:border-neutral-600 bg-neutral-50/50 dark:bg-neutral-900/40'
+                            ? 'border-[#874FFF] bg-[#ECE6FF]/50 dark:bg-[#241054]/40 scale-[1.01]'
+                            : 'border-[#5427B4]/25 dark:border-[#874FFF]/35 hover:border-[#874FFF] bg-[#F8F5FF]/60 dark:bg-[#181236]'
                         }`}
                       >
                         <div className="w-11 h-11 bg-neutral-100 dark:bg-neutral-800 rounded-full flex items-center justify-center mx-auto mb-2.5 text-neutral-600 dark:text-neutral-300">
@@ -1180,31 +1180,31 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
                     value={comments}
                     onChange={(e) => setComments(e.target.value)}
                     placeholder="Add optional notes or comments for your instructor..."
-                    className="w-full px-3 py-2 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-transparent text-sm sm:text-xs text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-400 focus:outline-hidden focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 resize-y"
+                    className="w-full px-4 py-2 rounded-xl border border-[#5427B4]/20 dark:border-[#874FFF]/30 bg-transparent text-sm sm:text-xs text-[#1B133A] dark:text-[#F8F5FF] placeholder:text-neutral-400 focus:outline-hidden focus:ring-2 focus:ring-[#874FFF]/30 focus:border-[#5427B4] resize-y"
                   />
                 </div>
 
                 {/* Pre-Submit Assigned Reviewing Faculty Banner */}
                 <div
                   id="assigned-evaluator-preview"
-                  className="p-3.5 rounded-xl bg-blue-50/80 dark:bg-blue-950/30 border border-blue-200/80 dark:border-blue-900/60 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5"
+                  className="p-4 rounded-xl bg-[#ECE6FF]/80 dark:bg-[#241054]/70 border border-[#5427B4]/25 dark:border-[#874FFF]/35 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2"
                 >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center shrink-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <div className="w-9 h-9 rounded-lg bg-[#5427B4] text-white flex items-center justify-center shrink-0">
                       <GraduationCap className="w-4 h-4" />
                     </div>
                     <div className="min-w-0">
-                      <span className="block text-[10px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">
+                      <span className="block text-[10px] font-bold uppercase tracking-wider text-[#5427B4] dark:text-[#C4B5FD]">
                         Assigned Evaluator (Reviewer)
                       </span>
-                      <p className="text-xs sm:text-sm font-bold text-neutral-900 dark:text-white truncate">
+                      <p className="text-xs sm:text-sm font-bold text-[#1B133A] dark:text-[#F8F5FF] truncate">
                         {assignedEvaluator.names.join(', ') || assignedEvaluator.primaryName}
                       </p>
                     </div>
                   </div>
                   <Badge
                     variant="outline"
-                    className="self-start sm:self-auto text-[10px] font-semibold bg-white dark:bg-neutral-900 border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 shrink-0"
+                    className="self-start sm:self-auto text-[10px] font-semibold bg-white dark:bg-[#130E2E] border-[#5427B4]/25 dark:border-[#874FFF]/35 text-[#5427B4] dark:text-[#C4B5FD] shrink-0"
                   >
                     {assignedEvaluator.departmentName || assignment.courseCode}
                   </Badge>
@@ -1212,7 +1212,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
                 </div>
 
                 {/* Pinned Error Banner & Footer Controls */}
-                <div className="px-4 py-3 sm:px-6 sm:py-4 border-t border-neutral-100 dark:border-neutral-800 bg-white dark:bg-neutral-950 shrink-0 space-y-2.5">
+                <div className="px-4 py-4 sm:px-6 border-t border-[#5427B4]/15 dark:border-[#874FFF]/25 bg-white dark:bg-[#130E2E] shrink-0 space-y-2">
                   {error && (
                     <div role="alert" className="p-2.5 sm:p-3 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 text-red-700 dark:text-red-300 text-xs flex items-start gap-2">
                       <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
@@ -1232,7 +1232,7 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
                       Reset
                     </Button>
 
-                    <div className="flex items-center gap-2 sm:gap-3">
+                    <div className="flex items-center gap-2 sm:gap-4">
                       <Button
                         type="button"
                         variant="outline"
@@ -1245,8 +1245,12 @@ export const SubmitAssignmentModal: React.FC<SubmitAssignmentModalProps> = ({
                       <Button
                         id="modal-final-submit-btn"
                         type="submit"
+                        variant="cta"
+                        isLoading={isUploading}
+                        isSuccess={isSuccess}
+                        successLabel="Submitted"
                         disabled={isUploading || (!file && !urlInput)}
-                        className="rounded-xl bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 hover:bg-neutral-800 dark:hover:bg-neutral-100 text-xs font-semibold px-4 sm:px-5 min-h-10 shadow-sm"
+                        className="rounded-xl text-xs font-semibold px-4 sm:px-6 min-h-10 shadow-sm"
                       >
                         Submit Assignment
                       </Button>

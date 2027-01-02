@@ -17,11 +17,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PendingActions
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
@@ -41,6 +44,8 @@ import edu.scholaris.portal.ui.theme.ScholarisOverdueText
 import edu.scholaris.portal.ui.theme.ScholarisPendingBadge
 import edu.scholaris.portal.ui.theme.ScholarisPendingText
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
+import edu.scholaris.portal.ui.theme.ScholarisSpace16
+import edu.scholaris.portal.ui.theme.ScholarisSpace8
 import edu.scholaris.portal.ui.theme.ScholarisSuccess
 import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
 import edu.scholaris.portal.ui.theme.ScholarisSurface
@@ -138,15 +143,15 @@ fun AssignmentCardContent(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 6.dp)
-            .border(1.dp, ScholarisCardBorder, shape = RoundedCornerShape(20.dp))
+            .padding(vertical = 8.dp)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape = RoundedCornerShape(20.dp))
             .clickable { onClick() },
         shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = ScholarisSurface),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Column(
-            modifier = Modifier.padding(18.dp)
+            modifier = Modifier.padding(ScholarisSpace16)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -156,33 +161,36 @@ fun AssignmentCardContent(
                 // Course Code Badge
                 Box(
                     modifier = Modifier
-                        .background(ScholarisSurfaceVariant, shape = RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(ScholarisSpace8))
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
                         text = assignment.courseCode.ifEmpty { "COURSE" },
-                        color = ScholarisPrimary,
+                        color = MaterialTheme.colorScheme.primary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
 
-                // Status Badge
+                // Status Badge (02: Never rely on color alone; always pair Icon + Text)
+                val statusIcon = when {
+                    isSubmitted -> Icons.Default.CheckCircle
+                    isOverdue -> Icons.Default.WarningAmber
+                    else -> Icons.Default.PendingActions
+                }
                 Box(
                     modifier = Modifier
                         .background(badgeBg, shape = RoundedCornerShape(12.dp))
                         .padding(horizontal = 12.dp, vertical = 4.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (isSubmitted) {
-                            Icon(
-                                Icons.Default.CheckCircle,
-                                contentDescription = null,
-                                tint = badgeText,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                        }
+                        Icon(
+                            statusIcon,
+                            contentDescription = null,
+                            tint = badgeText,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = statusLabel,
                             color = badgeText,
@@ -193,14 +201,14 @@ fun AssignmentCardContent(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(ScholarisSpace8))
 
             // Assignment Title
             Text(
                 text = assignment.title,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
-                color = ScholarisTextPrimary,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2
             )
 
@@ -209,7 +217,7 @@ fun AssignmentCardContent(
                 Text(
                     text = assignment.description,
                     fontSize = 13.sp,
-                    color = ScholarisTextSecondary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2
                 )
             }

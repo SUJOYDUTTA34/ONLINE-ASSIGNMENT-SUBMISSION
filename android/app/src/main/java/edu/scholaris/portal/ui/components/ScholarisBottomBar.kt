@@ -39,7 +39,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import edu.scholaris.portal.ui.animation.bounceClick
 import edu.scholaris.portal.ui.theme.ScholarisBorder
+import edu.scholaris.portal.ui.theme.ScholarisOrangeCta
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
+import edu.scholaris.portal.ui.theme.ScholarisSpace8
 import edu.scholaris.portal.ui.theme.ScholarisSurface
 import edu.scholaris.portal.ui.theme.ScholarisSurfaceVariant
 import edu.scholaris.portal.ui.theme.ScholarisTextSecondary
@@ -102,7 +104,7 @@ fun ScholarisBottomBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                    .padding(horizontal = ScholarisSpace8, vertical = ScholarisSpace8),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -152,7 +154,7 @@ fun ScholarisBottomBar(
                             Icon(
                                 imageVector = tab.iconForRole(role),
                                 contentDescription = tab.labelForRole(role),
-                                tint = contentColor,
+                                tint = if (isSelected) ScholarisOrangeCta else contentColor,
                                 modifier = Modifier.size(20.dp)
                             )
                         }

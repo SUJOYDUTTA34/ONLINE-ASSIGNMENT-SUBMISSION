@@ -155,48 +155,48 @@ export const StudentSubmissions: React.FC<StudentSubmissionsProps> = ({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-white">Submission History</h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Complete archive of your submitted coursework, downloadable files, and grading receipts
+          <h1 className="font-display text-xl font-bold text-[#1B133A] dark:text-[#F8F5FF]">Submission History</h1>
+          <p className="text-xs text-[#4C3F78] dark:text-[#CFC3F7] mt-1">
+            Submitted coursework, downloadable files, and grading receipts
           </p>
         </div>
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-4">
           <button
             id="student-submissions-refresh-btn"
             type="button"
             disabled={syncing}
             onClick={() => void handleManualRefresh()}
-            className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 shadow-xs cursor-pointer"
+            className="px-4 py-2 rounded-xl border border-[#5427B4]/25 dark:border-[#874FFF]/35 bg-white dark:bg-[#130E2E] hover:bg-[#ECE6FF] dark:hover:bg-[#241054] disabled:opacity-60 text-xs font-semibold text-[#35177A] dark:text-[#E5DAFF] flex items-center gap-2 shadow-xs cursor-pointer"
           >
-            <RefreshCw className={`w-3.5 h-3.5 text-blue-600 ${syncing ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 text-[#5427B4] dark:text-[#C4B5FD] ${syncing ? 'animate-spin' : ''}`} />
             {syncing ? 'Syncing...' : 'Refresh'}
           </button>
           {onOpenQuickSubmit && (
             <button
               id="submissions-header-submit-btn"
               onClick={onOpenQuickSubmit}
-              className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs flex items-center gap-2 shadow-sm transition-all cursor-pointer"
+              className="px-4 py-2 rounded-xl bg-[#D9480F] hover:bg-[#C2410C] text-white font-semibold text-xs flex items-center gap-2 shadow-sm transition-all cursor-pointer"
             >
               <UploadCloud className="w-4 h-4" />
               + Submit Assignment
             </button>
           )}
-          <div className="text-xs font-semibold text-slate-500 dark:text-slate-400 bg-white dark:bg-slate-900 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800">
-            {submissions.length} Total Submissions
+          <div className="text-xs font-semibold text-[#5427B4] dark:text-[#C4B5FD] bg-white dark:bg-[#130E2E] px-4 py-2 rounded-xl border border-[#5427B4]/20 dark:border-[#874FFF]/30">
+            {submissions.length} Total
           </div>
         </div>
       </div>
 
       {/* Search Bar */}
-      <div className="p-4 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 shadow-xs">
+      <div className="p-4 rounded-2xl bg-white dark:bg-[#130E2E] border border-[#5427B4]/20 dark:border-[#874FFF]/30 shadow-xs">
         <div className="relative">
-          <Search className="w-4 h-4 text-slate-400 absolute start-3 top-3" />
+          <Search className="w-4 h-4 text-[#5427B4] dark:text-[#C4B5FD] absolute start-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder="Search submissions by assignment title, course, or filename..."
-            className="w-full ps-9 pe-4 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+            className="w-full ps-9 pe-4 py-2 text-xs rounded-xl border border-[#5427B4]/20 dark:border-[#874FFF]/30 bg-[#F8F5FF] dark:bg-[#1B123F] text-[#1B133A] dark:text-[#F8F5FF] focus:outline-none focus:ring-2 focus:ring-[#874FFF]"
           />
         </div>
       </div>

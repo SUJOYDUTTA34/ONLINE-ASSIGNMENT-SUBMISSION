@@ -12,8 +12,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -36,6 +38,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -55,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import edu.scholaris.portal.data.api.CourseDto
 import edu.scholaris.portal.ui.animation.ScholarisAnimatedOutlinedButton
+import edu.scholaris.portal.ui.animation.ScholarisCtaButton
 import edu.scholaris.portal.ui.animation.ScholarisShinyButton
 import edu.scholaris.portal.ui.animation.StaggeredEntrance
 import edu.scholaris.portal.ui.screens.auth.authFieldColors
@@ -62,7 +66,10 @@ import edu.scholaris.portal.ui.screens.dashboard.DashboardViewModel
 import edu.scholaris.portal.ui.theme.ScholarisBorder
 import edu.scholaris.portal.ui.theme.ScholarisCardBorder
 import edu.scholaris.portal.ui.theme.ScholarisError
+import edu.scholaris.portal.ui.theme.ScholarisMinTouchTarget
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
+import edu.scholaris.portal.ui.theme.ScholarisSpace16
+import edu.scholaris.portal.ui.theme.ScholarisSpace8
 import edu.scholaris.portal.ui.theme.ScholarisSuccess
 import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
 import edu.scholaris.portal.ui.theme.ScholarisSurface
@@ -118,9 +125,9 @@ fun FeedbackHubScreen(viewModel: DashboardViewModel) {
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        modifier = Modifier.fillMaxSize().imePadding(),
+        contentPadding = PaddingValues(horizontal = ScholarisSpace16, vertical = ScholarisSpace16),
+        verticalArrangement = Arrangement.spacedBy(ScholarisSpace16)
     ) {
         item {
             Card(
@@ -242,10 +249,13 @@ fun FeedbackHubScreen(viewModel: DashboardViewModel) {
                         }
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Rating:", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = ScholarisTextPrimary)
-                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Rating:", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                            Spacer(modifier = Modifier.width(ScholarisSpace8))
                             (1..5).forEach { star ->
-                                IconButton(onClick = { rating = star }, modifier = Modifier.size(32.dp)) {
+                                IconButton(
+                                    onClick = { rating = star },
+                                    modifier = Modifier.sizeIn(minWidth = ScholarisMinTouchTarget, minHeight = ScholarisMinTouchTarget)
+                                ) {
                                     Icon(
                                         imageVector = if (star <= rating) Icons.Default.Star else Icons.Outlined.StarBorder,
                                         contentDescription = "$star stars",
@@ -276,10 +286,10 @@ fun FeedbackHubScreen(viewModel: DashboardViewModel) {
                             }
                         }
 
-                        ScholarisShinyButton(
+                        ScholarisCtaButton(
                             text = if (viewModel.isActionRunning) "Publishing..." else "Publish Feedback Live",
                             isLoading = viewModel.isActionRunning,
-                            enabled = message.trim().length >= 3,
+                            enabled = !viewModel.isActionRunning && message.trim().length >= 3,
                             onClick = {
                                 viewModel.postFeedback(selectedCourse, composeCategory, rating, message, isAnonymous) {
                                     message = ""
@@ -365,8 +375,11 @@ fun FeedbackHubScreen(viewModel: DashboardViewModel) {
                                         Icon(Icons.Default.Star, contentDescription = null, tint = Color(0xFFF59E0B), modifier = Modifier.size(14.dp))
                                     }
                                     if (canDelete) {
-                                        IconButton(onClick = { viewModel.deleteFeedback(fb.id) }, modifier = Modifier.size(28.dp)) {
-                                            Icon(Icons.Default.DeleteOutline, contentDescription = "Delete", tint = ScholarisError, modifier = Modifier.size(16.dp))
+                                        IconButton(
+                                            onClick = { viewModel.deleteFeedback(fb.id) },
+                                            modifier = Modifier.sizeIn(minWidth = ScholarisMinTouchTarget, minHeight = ScholarisMinTouchTarget)
+                                        ) {
+                                            Icon(Icons.Default.DeleteOutline, contentDescription = "Delete feedback", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                                         }
                                     }
                                 }

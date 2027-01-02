@@ -66,6 +66,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import edu.scholaris.portal.ui.theme.ScholarisAccent
 import edu.scholaris.portal.ui.theme.ScholarisButtonHeight
+import edu.scholaris.portal.ui.theme.ScholarisOrangeCta
+import edu.scholaris.portal.ui.theme.ScholarisOrangeCtaPressed
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
 import kotlinx.coroutines.delay
 
@@ -309,6 +311,33 @@ fun ScholarisShinyButton(
             }
         }
     }
+}
+
+@Composable
+fun ScholarisCtaButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    isLoading: Boolean = false,
+    isSuccess: Boolean = false,
+    successText: String = "Confirmed",
+    height: Dp = ScholarisButtonHeight,
+    leadingIcon: (@Composable () -> Unit)? = null
+) {
+    ScholarisShinyButton(
+        text = text,
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        isLoading = isLoading,
+        isSuccess = isSuccess,
+        successText = successText,
+        height = height,
+        containerColors = listOf(ScholarisOrangeCta, ScholarisOrangeCtaPressed),
+        contentColor = Color.White,
+        leadingIcon = leadingIcon
+    )
 }
 
 @Composable

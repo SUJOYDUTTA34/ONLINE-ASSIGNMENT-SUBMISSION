@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -33,10 +34,12 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,18 +56,24 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import edu.scholaris.portal.data.api.AssignmentDto
 import edu.scholaris.portal.data.api.SubmissionDto
-import edu.scholaris.portal.ui.animation.ScholarisShinyButton
+import edu.scholaris.portal.ui.animation.ScholarisCtaButton
 import edu.scholaris.portal.ui.animation.StaggeredEntrance
 import edu.scholaris.portal.ui.animation.bounceClick
 import edu.scholaris.portal.ui.components.CreateAssignmentDialog
 import edu.scholaris.portal.ui.components.GradingBottomSheet
+import edu.scholaris.portal.ui.components.Scholaris3DGlassHeroCard
 import edu.scholaris.portal.ui.components.ScholarisAvatar
+import edu.scholaris.portal.ui.components.ScholarisNightToDayBridge
 import edu.scholaris.portal.ui.theme.ScholarisAccent
 import edu.scholaris.portal.ui.theme.ScholarisCardBorder
+import edu.scholaris.portal.ui.theme.ScholarisDuskNight
 import edu.scholaris.portal.ui.theme.ScholarisError
 import edu.scholaris.portal.ui.theme.ScholarisPendingBadge
 import edu.scholaris.portal.ui.theme.ScholarisPendingText
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
+import edu.scholaris.portal.ui.theme.ScholarisSpace16
+import edu.scholaris.portal.ui.theme.ScholarisSpace24
+import edu.scholaris.portal.ui.theme.ScholarisSpace8
 import edu.scholaris.portal.ui.theme.ScholarisSuccess
 import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
 import edu.scholaris.portal.ui.theme.ScholarisSurface
@@ -123,53 +132,71 @@ fun FacultyDashboard(
         )
     }
 
+    val listState = rememberLazyListState()
+    val scrollDayProgress by remember {
+        derivedStateOf {
+            ((listState.firstVisibleItemIndex * 240f + listState.firstVisibleItemScrollOffset) / 520f).coerceIn(0f, 1f)
+        }
+    }
+
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        contentPadding = PaddingValues(horizontal = ScholarisSpace16, vertical = ScholarisSpace16),
+        verticalArrangement = Arrangement.spacedBy(ScholarisSpace16)
     ) {
         item {
             StaggeredEntrance(index = 0) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(Brush.linearGradient(listOf(ScholarisPrimary, ScholarisAccent, Color(0xFF4F46E5))))
-                        .padding(18.dp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            ScholarisAvatar(name = user?.name, avatarUrlOrBase64 = user?.avatarUrl, size = 50.dp)
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "Prof. ${user?.name ?: "Faculty"}",
-                                    color = Color.White,
-                                    fontSize = 19.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                )
-                                Text(
-                                    text = "${user?.employeeIdNumber ?: "Faculty"} • ${user?.departmentName ?: "Department"}",
-                                    color = Color.White.copy(alpha = 0.85f),
-                                    fontSize = 12.sp
-                                )
-                            }
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        ScholarisAvatar(name = user?.name, avatarUrlOrBase64 = user?.avatarUrl, size = 48.dp)
+                        Spacer(modifier = Modifier.width(ScholarisSpace16))
+                        Column {
+                            Text(
+                                text = "Prof. ${user?.name ?: "Faculty"}",
+                                color = MaterialTheme.colorScheme.onBackground,
+                                style = MaterialTheme.typography.headlineMedium,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                            Text(
+                                text = "${user?.employeeIdNumber ?: "Faculty"} · ${user?.departmentName ?: "Department"}",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
                         }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                            FacultyHeroStat("Courses", "${myCourses.size}", Modifier.weight(1f))
-                            FacultyHeroStat("Tasks", "${viewModel.assignments.size}", Modifier.weight(1f))
-                            FacultyHeroStat("To Grade", "${pendingSubmissions.size}", Modifier.weight(1f))
-                            FacultyHeroStat("Avg Score", "${avgClassPct.toInt()}%", Modifier.weight(1f))
-                        }
-
-                        ScholarisShinyButton(
-                            text = "Publish New Assignment",
-                            onClick = { showCreateAssignmentDialog = true },
-                            containerColors = listOf(Color(0xFF10B981), Color(0xFF059669)),
-                            leadingIcon = { Icon(Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) }
-                        )
                     }
+                }
+            }
+        }
+
+        item {
+            StaggeredEntrance(index = 1) {
+                Column(verticalArrangement = Arrangement.spacedBy(ScholarisSpace16)) {
+                    Scholaris3DGlassHeroCard(
+                        title = "Faculty Studio 3D",
+                        subtitle = "Live Grading & Analytics Hub",
+                        badgeText = if (pendingSubmissions.isNotEmpty()) "${pendingSubmissions.size} Queue" else "All Graded",
+                        primaryMetricLabel = "Submissions",
+                        primaryMetricValue = "${viewModel.submissions.size}",
+                        secondaryMetricLabel = "Avg Score",
+                        secondaryMetricValue = "${avgClassPct.toInt()}%",
+                        footerLabel = "${myCourses.size} Courses · ${viewModel.assignments.size} Tasks",
+                        dayProgress = scrollDayProgress
+                    )
+                    ScholarisNightToDayBridge(
+                        dayProgress = scrollDayProgress,
+                        title = "Dusk Submissions to Morning Grading",
+                        subtitle = "Scroll roster to illuminate workspace"
+                    )
+                    ScholarisCtaButton(
+                        text = "Publish Assignment",
+                        onClick = { showCreateAssignmentDialog = true },
+                        leadingIcon = { Icon(Icons.Default.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp)) }
+                    )
                 }
             }
         }

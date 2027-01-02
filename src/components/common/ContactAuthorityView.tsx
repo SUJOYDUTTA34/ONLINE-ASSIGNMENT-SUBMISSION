@@ -131,21 +131,21 @@ export const ContactAuthorityView: React.FC<ContactAuthorityViewProps> = ({
     >
       {/* Title Header */}
       {!isEmbeddedInLanding && (
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-slate-200/80 dark:border-slate-800">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-[#5427B4]/15 dark:border-[#874FFF]/20">
           <div>
             <div className="flex items-center gap-2">
-              <ShieldAlert className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-              <h1 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-                Direct Authority Communication Hub
+              <ShieldAlert className="w-5 h-5 text-[#5427B4] dark:text-[#C4B5FD]" />
+              <h1 className="font-display text-xl sm:text-2xl font-bold text-[#1B133A] dark:text-[#F8F5FF] tracking-tight">
+                Contact Authority
               </h1>
             </div>
-            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-              Official escalation channel to the Institutional Registrar & Academic Grievance Cell
+            <p className="text-xs sm:text-sm text-[#4C3F78] dark:text-[#CFC3F7] mt-1">
+              Institutional Registrar &amp; Academic Support
             </p>
           </div>
-          <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800/80 text-xs font-semibold text-blue-700 dark:text-blue-300">
+          <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#ECE6FF] dark:bg-[#241054] border border-[#5427B4]/25 dark:border-[#874FFF]/35 text-xs font-semibold text-[#5427B4] dark:text-[#E5DAFF]">
             <Mail className="w-3.5 h-3.5" />
-            Contact Authority
+            Support Desk
           </div>
         </div>
       )}

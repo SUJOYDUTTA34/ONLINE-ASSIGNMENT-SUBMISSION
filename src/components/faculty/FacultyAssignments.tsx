@@ -137,31 +137,31 @@ export const FacultyAssignments: React.FC<FacultyAssignmentsProps> = ({
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-bold text-slate-900 dark:text-white">
-            Assignment Management Hub
+          <h1 className="font-display text-xl font-bold text-[#1B133A] dark:text-[#F8F5FF]">
+            Course Assignments
           </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-            Configure coursework guidelines, due dates, penalty rules, and submission versions
+          <p className="text-xs text-[#4C3F78] dark:text-[#CFC3F7] mt-1">
+            Due dates, submission formats, and grading policies
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2">
           <button
             id="assignments-refresh-btn"
             type="button"
             onClick={() => void handleSyncFromServer(true)}
             disabled={syncing}
-            className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center gap-1.5 shadow-xs disabled:opacity-60 cursor-pointer"
+            className="px-4 py-2 rounded-xl border border-[#5427B4]/25 dark:border-[#874FFF]/35 bg-white dark:bg-[#130E2E] hover:bg-[#ECE6FF] dark:hover:bg-[#241054] text-xs font-semibold text-[#35177A] dark:text-[#E5DAFF] flex items-center gap-2 shadow-xs disabled:opacity-60 cursor-pointer"
           >
-            <RefreshCw className={`w-4 h-4 text-blue-600 ${syncing ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-4 h-4 text-[#5427B4] dark:text-[#C4B5FD] ${syncing ? 'animate-spin' : ''}`} />
             {syncing ? 'Syncing...' : 'Refresh'}
           </button>
           <button
             onClick={onOpenCreateModal}
-            className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs flex items-center gap-2 cursor-pointer"
+            className="px-4 py-2 rounded-xl bg-[#D9480F] hover:bg-[#C2410C] text-white text-xs font-semibold shadow-xs flex items-center gap-2 cursor-pointer"
           >
             <PlusCircle className="w-4 h-4" />
-            Create New Assignment
+            Create Assignment
           </button>
         </div>
       </div>
@@ -227,10 +227,10 @@ export const FacultyAssignments: React.FC<FacultyAssignmentsProps> = ({
                     <p className="text-xs text-slate-500 mt-1 mb-4">Create coursework, problem sets, or submission deadlines for students.</p>
                     <button
                       onClick={onOpenCreateModal}
-                      className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-sm"
+                      className="px-4 py-2 rounded-xl bg-[#D9480F] hover:bg-[#C2410C] text-white text-xs font-bold inline-flex items-center gap-2 cursor-pointer shadow-sm"
                     >
                       <PlusCircle className="w-4 h-4" />
-                      <span>Create Your First Assignment</span>
+                      <span>Create First Assignment</span>
                     </button>
                   </td>
                 </tr>
