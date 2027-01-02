@@ -73,6 +73,7 @@ import edu.scholaris.portal.ui.theme.ScholarisPendingText
 import edu.scholaris.portal.ui.theme.ScholarisPrimary
 import edu.scholaris.portal.ui.theme.ScholarisSpace16
 import edu.scholaris.portal.ui.theme.ScholarisSpace24
+import edu.scholaris.portal.ui.theme.ScholarisSpace32
 import edu.scholaris.portal.ui.theme.ScholarisSpace8
 import edu.scholaris.portal.ui.theme.ScholarisSuccess
 import edu.scholaris.portal.ui.theme.ScholarisSuccessDark
@@ -271,7 +272,7 @@ fun DashboardScreen(
                         text = "My Courses",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
-                        color = ScholarisTextPrimary
+                        color = MaterialTheme.colorScheme.onBackground
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -282,12 +283,12 @@ fun DashboardScreen(
                             text = "Browse All",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            color = ScholarisPrimary
+                            color = MaterialTheme.colorScheme.primary
                         )
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                             contentDescription = null,
-                            tint = ScholarisPrimary,
+                            tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(14.dp)
                         )
                     }
@@ -340,7 +341,7 @@ fun DashboardScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Coursework & Deadlines", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = ScholarisTextPrimary)
+                Text("Coursework & Deadlines", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
                 Surface(
                     shape = RoundedCornerShape(8.dp),
                     color = ScholarisPendingBadge,
@@ -362,14 +363,14 @@ fun DashboardScreen(
             item {
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = ScholarisSurfaceVariant,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp)
                 ) {
                     Text(
                         text = "No assignments published yet. Pull or tap sync to refresh.",
-                        color = ScholarisTextSecondary,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp,
                         modifier = Modifier.padding(20.dp)
                     )
