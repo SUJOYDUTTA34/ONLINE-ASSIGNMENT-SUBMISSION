@@ -116,6 +116,8 @@ fun FeedbackHubScreen(viewModel: DashboardViewModel) {
         else viewModel.feedbacks.map { it.rating }.average()
     }
 
+    val (succBg, succFg) = scholarisSuccessBadgeColors()
+
     LazyColumn(
         modifier = Modifier.fillMaxSize().imePadding(),
         contentPadding = PaddingValues(horizontal = ScholarisSpace16, vertical = ScholarisSpace16),
@@ -326,7 +328,6 @@ fun FeedbackHubScreen(viewModel: DashboardViewModel) {
                 }
             }
         } else {
-            val (succBg, succFg) = scholarisSuccessBadgeColors()
             itemsIndexed(filtered, key = { _, fb -> fb.id }) { idx, fb ->
                 val catLabel = CATEGORY_META.firstOrNull { it.first == fb.category }?.second ?: fb.category
                 val canDelete = user != null && (user.role == "admin" || fb.authorId == user.id)

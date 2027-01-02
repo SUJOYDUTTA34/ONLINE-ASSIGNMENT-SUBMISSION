@@ -36,14 +36,6 @@ fun shimmerBrush(targetValue: Float = 1000f): Brush {
         shimmerBase.copy(alpha = 0.55f)
     )
 
-@Composable
-fun shimmerBrush(targetValue: Float = 1000f): Brush {
-    val shimmerColors = listOf(
-        Color.LightGray.copy(alpha = 0.3f),
-        Color.LightGray.copy(alpha = 0.1f),
-        Color.LightGray.copy(alpha = 0.3f)
-    )
-
     val transition = rememberInfiniteTransition(label = "ShimmerTransition")
     val translateAnimation = transition.animateFloat(
         initialValue = 0f,

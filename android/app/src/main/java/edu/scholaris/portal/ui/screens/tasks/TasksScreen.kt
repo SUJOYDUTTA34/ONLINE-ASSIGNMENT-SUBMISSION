@@ -95,6 +95,8 @@ fun TasksScreen(
         }
     }
 
+    val (succBg, succFg) = scholarisSuccessBadgeColors()
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
@@ -193,7 +195,6 @@ fun TasksScreen(
                         }
                     }
                 } else {
-                    val (succBg, succFg) = scholarisSuccessBadgeColors()
                     itemsIndexed(mySubmissions, key = { _, s -> s.id }) { idx, sub ->
                         StaggeredEntrance(index = idx) {
                             Card(
@@ -251,7 +252,6 @@ fun TasksScreen(
             else -> {
                 val graded = mySubmissions.filter { it.grade != null || it.marksValue != null }
                 val avgPct = if (graded.isEmpty()) 0.0 else graded.mapNotNull { it.grade?.percentage ?: it.marksValue }.average()
-                val (_, succFg) = scholarisSuccessBadgeColors()
                 item {
                     Card(
                         shape = RoundedCornerShape(20.dp),
